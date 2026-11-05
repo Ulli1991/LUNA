@@ -37,6 +37,7 @@ from .soundwave3d import soundwave_3d
 from .soundwave_advected import soundwave_advected
 from .soundwave_advected2d import soundwave_advected2d
 from .woodward_colella import woodward_colella
+from .yee_vortex import transverse as yee_vortex_transverse, yee_vortex, yee_vortex_3d
 from .disc_planet_2d import disc_planet_2d
 from .keplerian_disc_2d import keplerian_disc_2d
 from .zeldovich import zeldovich_pancake_3d
@@ -66,12 +67,14 @@ _IC_REGISTRY = {
     "KT-Riemann-2D": (kt_riemann_2d, 2),
     "Disc-Planet-2D": (disc_planet_2d, 2),
     "Keplerian-Disc-2D": (keplerian_disc_2d, 2),
+    "Yee-Vortex-2D": (yee_vortex, 2),
     # 3D
     "Sod-Shock-3D": (sod_shock_3d, 3),
     "Sod-Shock-3D-AMR": (sod_shock_3d_amr, 3),
     "Sedov-Blast-3D": (sedov_blast_3d, 3),
     "Kelvin-Helmholtz-3D": (kelvin_helmholtz_3d, 3),
     "Soundwave-3D": (soundwave_3d, 3),
+    "Yee-Vortex-3D": (yee_vortex_3d, 3),
     "Turbulent-Sphere-3D": (turbulent_sphere_3d, 3),
     "Driven-Turbulence-3D": (driven_turbulence_3d, 3),
     "CC85-Wind-3D": (cc85_wind_3d, 3),
@@ -125,6 +128,7 @@ def is_cosmological(test_problem):
 _RESOLVE_REGISTRY = {
     "Sod-Shock-3D": sod3d.transverse,
     "Kelvin-Helmholtz-3D": kh3d.transverse,
+    "Yee-Vortex-3D": yee_vortex_transverse,
 }
 
 
@@ -153,9 +157,9 @@ def initial_conditions(cfg, x_slice=None, y_slice=None, z_slice=None, user=None)
             "      Soundwave, Soundwave-Advected,\n"
             "      Einfeldt-Strong, Einfeldt-Shear\n"
             "  2D: Einfeldt-Transverse, Square-Advected, Rotate-Slotted-Disk, Soundwave-Advected-2D,\n"
-            "      Kelvin-Helmholtz, KH-McNally-2D, Planar-Riemann-2D, KT-Riemann-2D,\n"
+            "      Kelvin-Helmholtz, KH-McNally-2D, Planar-Riemann-2D, KT-Riemann-2D, Yee-Vortex-2D,\n"
             "      Double-Mach-Reflection (refused: not yet implemented)\n"
-            "  3D: Sod-Shock-3D, Sedov-Blast-3D, Kelvin-Helmholtz-3D, Soundwave-3D"
+            "  3D: Sod-Shock-3D, Sedov-Blast-3D, Kelvin-Helmholtz-3D, Soundwave-3D, Yee-Vortex-3D"
         )
 
     ic_fn, ndim = _IC_REGISTRY[cfg.test_problem]

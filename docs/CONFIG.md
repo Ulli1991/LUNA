@@ -605,6 +605,15 @@ The 242 fields of `Config` (`src/luna/template_config.py`) and each test problem
 | `turb_kmax` | `int` | `32` |  |
 | `zero_drift` | `bool` | `True` |  |
 
+### Yee-Vortex-2D, Yee-Vortex-3D (`luna/ic_generation/yee_vortex.py`)
+
+| field | type | default | values |
+|---|---|---|---|
+| `beta` | `float` | `5.0` |  |
+| `vx` | `float` | `0.0` | uniform flow carrying the vortex |
+| `vy` | `float` | `0.0` |  |
+| `quad` | `int` | `8` | Gauss-Legendre points per axis of a cell; 1 samples the centre |
+
 ### Zeldovich-Pancake (`luna/ic_generation/zeldovich.py`)
 
 | field | type | default | values |

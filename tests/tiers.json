@@ -149,6 +149,7 @@
   "tests/test_reference_burn.py": 81.84,
   "tests/test_hydro_accuracy_shocktube.py": 28.1,
   "tests/test_hydro_accuracy_smooth.py": 34.52,
+  "tests/test_hydro_accuracy_yee.py": 56.5,
   "tests/test_hydro_hard_carbuncle.py": 69.2,
   "tests/test_hydro_hard_galilean.py": 90.9,
   "tests/test_hydro_hard_leblanc.py": 11.52,

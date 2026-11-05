@@ -159,6 +159,7 @@ order, an AthenaK matched-method bound, or published data); docs/CLAIMS.md says 
 | `hard_galilean` | square, Sod, KH boosted by 0-100 c_s: L1 and the resolution penalty | Sod penalty at 100 c_s 11.7 (9.0) |
 | `hard_low_mach` | Gresho at M = 0.1-0.001: KE loss and its M exponent | exponent >= -0.52 (-0.42) |
 | `hard_vortex` | isentropic vortex over 1, 10, 100 periods: L1, peak, phase, order | order >= 1.87 (1.97) |
+| `accuracy_yee` | the same vortex at rest to t = 10, registered, 2D and extruded 3D: every norm of rho, v, P and order, per limiter | L1 rho order 64 -> 128: minmod >= 1.86 (1.96), MC >= 2.6 (2.70) |
 | `hard_well_balanced` | n = 1 polytrope under self-gravity at rest for 10 crossing times | drift 0.228 (0.203) |
 | `hard_taylor_green` | Taylor-Green vs a spectral reference: KE loss, L2, enstrophy, M scaling | KE loss t = 2 0.47 (0.36) |
 
