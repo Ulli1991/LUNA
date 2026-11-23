@@ -154,6 +154,11 @@ def main(nx=200, limiter=0, n_steps=250, dt=8e-4, out="sod_theta_luna.npz", cost
     U_init = U0(th0)
     Uf = jax.jit(simulate)(U_init)
     r["dJdU0"] = np.asarray(jax.jit(jax.grad(lambda U: J_of_U(simulate(U))))(U_init)).T / dx
+    # the map again at Sod + 1e-3 sin(2.3 i + v) (|U0| + 1): no cell exactly flat (minmod has no derivative at a flat cell)
+    i, w = np.arange(nx)[None, :], np.arange(3)[:, None]
+    U_noisy = U_init + 1e-3 * jnp.asarray(np.sin(2.3 * i + w)) * (jnp.abs(U_init) + 1.0)
+    r["J_noisy"] = float(jax.jit(lambda U: J_of_U(simulate(U)))(U_noisy))
+    r["dJdU0_noisy"] = np.asarray(jax.jit(jax.grad(lambda U: J_of_U(simulate(U))))(U_noisy)).T / dx
     rho, v = np.asarray(Uf[0]), np.asarray(Uf[1] / Uf[0])
     r.update(x=x, rho=rho, u=v, P=(GAMMA - 1.0) * (np.asarray(Uf[2]) - 0.5 * rho * v * v))
     # 4. the inverse problem
