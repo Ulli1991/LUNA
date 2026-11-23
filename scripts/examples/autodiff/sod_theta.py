@@ -17,7 +17,8 @@ production 1D step runs n_steps fixed steps of dt (to t = 0.2), the setup of ast
   5. time and device peak memory per gradient (after the compile, median of 5).
 
 luna-cpp's hand-written tangent and adjoint run the same problem (its scripts/examples/sod_theta.py); the two npz files compare
-entry by entry. Parameters: nx, limiter (0 minmod, 1 MC, 2 van Leer), n_steps, dt, out.
+entry by entry. Parameters: nx, limiter (0 minmod, 1 MC, 2 van Leer), n_steps, dt, out; cost_sizes=200,16384,... times a
+forward step, a tangent step and a gradient step at each N instead (20 steps, the N = 200 run's CFL).
 """
 import sys
 import time
@@ -90,8 +91,29 @@ def peak_bytes():
     return int(s.get("peak_bytes_in_use", 0))
 
 
-def main(nx=200, limiter=0, n_steps=250, dt=8e-4, out="sod_theta_luna.npz"):
+def cost(sizes, limiter, n_steps=20):
+    """Per step: forward, one tangent (jax.jvp) and the gradient (jax.grad) at each N; dt at the N = 200 run's CFL. Device peak."""
+    rows = []
+    for nx in sizes:
+        dt = 8e-4 * 200.0 / nx
+        x, dx, U0, simulate, J_of_U, _ = build(nx, limiter, n_steps, dt)
+        th0 = jnp.asarray(THETA_SOD)
+        f = jax.jit(lambda th: J_of_U(simulate(U0(th))))
+        e = jnp.zeros(6).at[0].set(1.0)
+        jvp = jax.jit(lambda th: jax.jvp(lambda t: J_of_U(simulate(U0(t))), (th,), (e,)))
+        g = jax.jit(jax.grad(lambda th: J_of_U(simulate(U0(th)))))
+        tf, tj, tg = timed(f, th0) / n_steps, timed(jvp, th0) / n_steps, timed(g, th0) / n_steps
+        rows.append((nx, tf, tj, tg, peak_bytes()))
+        print(f"cost n {nx}: forward step {tf:.4f} ms ({nx / tf * 1e-6:.3f} G cell updates/s), tangent step {tj:.4f} ms "
+              f"({tj / tf:.2f}x), gradient step {tg:.4f} ms ({tg / tf:.2f}x); device peak so far {rows[-1][4] / 2**20:.0f} MiB", flush=True)
+    return np.array(rows)
+
+
+def main(nx=200, limiter=0, n_steps=250, dt=8e-4, out="sod_theta_luna.npz", cost_sizes=""):
     nx, limiter, n_steps, dt = int(nx), int(limiter), int(n_steps), float(dt)
+    if cost_sizes:
+        np.save(out.replace(".npz", "_cost.npy"), cost([int(s) for s in cost_sizes.split(",")], limiter))
+        return
     x, dx, U0, simulate, J_of_U, L_of_U = build(nx, limiter, n_steps, dt)
     J = jax.jit(lambda th: J_of_U(simulate(U0(th))))
     grad = jax.jit(jax.grad(lambda th: J_of_U(simulate(U0(th)))))
