@@ -920,17 +920,17 @@ another stack and limiter and are not comparable.
 
 - The copy race itself is a ROCm runtime bug that LUNA works around; the
   reproducer is `cooldiag.sbatch` (`CASES=s120`, 1 GPU, 30 s).
-- Forward mode through self-gravity and cooling: both are `custom_vjp`.
-  The Poisson solve is linear, so a `jax.lax.custom_linear_solve` (the same
-  FMG as solve and transpose-solve) would give it a JVP and keep today's
-  adjoint; the cooling rate needs a `custom_jvp`. Then the transpose
-  identity can be checked through the multigrid too.
+- Forward mode through self-gravity and cooling: the production gravity
+  adjoint (`solve_poisson_fmg_diff`) and cooling are `custom_vjp` (pinned in
+  `tests/test_autodiff_identities.py` alongside the `custom_linear_solve`
+  both-modes solver `solve_poisson_fmg_bidiff`, which checks the transpose
+  identity); the cooling rate still needs a `custom_jvp`.
 - `HIP_LAUNCH_BLOCKING` stays single-node. Whether `AMD_SERIALIZE_COPY`
-  also closes the radiation gradient's crash (above) is untested: on this
-  branch the differentiable radiation rollout does not trace at all --
-  the dark skip in `sources/radiation.py` (`dispatch.run`) calls
-  `bool(_quiet(c))` on the traced carry whenever dt is a Python float, as
-  autodiff's fixed dt is (TracerBoolConversionError, [11993731, 11993756]).
+  also closes the radiation gradient's crash (above) can now be tested:
+  `sources/radiation.py` (`quiet`) skips `bool(_quiet(c))` on traced carries,
+  and `radiation/ionization.py` (`ionize_implicit`) differentiates its scalar
+  implicit root via an implicit-function-theorem `custom_jvp` instead of
+  unrolling 60 Newton-bisection iterations (`tests/test_radiation_coupled.py`).
 - Start-up failures (above) are rare and unexplained.
 
 ## Solver in the loop at scale

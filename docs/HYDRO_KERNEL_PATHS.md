@@ -3,9 +3,9 @@
 The MUSCL-Hancock step has five interacting switches (`spatial_dim`, `order`,
 `boundary`, `hydro_fused`, `hydro_recon32`) plus one implicit one (single
 device vs `shard_map`). Nothing in the code states which combinations are
-valid, so this file does. Written 2026-09-18 from
-`luna/time_integration/integrators.py` and `luna/hydro/muscl_hancock.py`; update it when
-either changes.
+valid, so this file does. Originally written 2026-09-18 from
+`luna/time_integration/integrators.py` and `luna/hydro/muscl_hancock.py`;
+updated 2026-12-02 to match the live 2-ghost `wide` path in `_hydro_paths`.
 
 XLA is the default and the differentiable reference; Pallas (`hydro_kernel`) is the opt-in
 production fast path that must agree with it (`docs/ARCHITECTURE.md`, two kernel paths).
@@ -16,14 +16,13 @@ production fast path that must agree with it (`docs/ARCHITECTURE.md`, two kernel
 
 | where | expression | effect |
 |---|---|---|
-| `create_muscl_hancock_modular_step` | `exact_wrap = (boundary == 0) and (not use_shardmap)` | single-device periodic gets the telescoping seam |
-| `_hydro_paths` | `fused = fused and order >= 1 and spatial_dim == 3 and boundary in (0, 1)` | fused silently falls back outside 3D / BC 0-1 |
-| `_hydro_paths` | `recon32 = recon32 and order >= 1 and spatial_dim == 3 and not fused` | mixed precision and fused are MUTUALLY EXCLUSIVE |
-| `_step_inner` | `pad_halo_fn(W, boundary, spatial_dim, width=2 if fused or wide else 1)` | halo width follows `fused`/`wide` |
+| `create_muscl_hancock_modular_step` | `exact_wrap = (boundary == 0) and (not use_shardmap)` | legacy 1-ghost periodic wrap (used only when `wide=False` and `fused=False`, e.g. direct `muscl_hancock_divergence` calls in AMR tests) |
+| `_hydro_paths` | `fused = bool(fused and order >= 1 and spatial_dim == 3 and boundary in (0, 1))` | fused silently falls back to `wide` outside 3D / BC 0-1 |
+| `_hydro_paths` | `recon32 = bool(recon32 and order >= 1 and spatial_dim == 3 and not fused)` | mixed precision and fused are MUTUALLY EXCLUSIVE |
+| `_hydro_paths` | `wide = bool((not fused) and order >= 1 and spatial_dim in (1, 2, 3) and (boundary in (0, 1, 2) or (boundary == 4 and spatial_dim == 3)))` | **every dense PLM step in 1D/2D/3D takes the 2-ghost `wide` path**, except 1D/2D `boundary == 4` (diode) |
+| `_step_inner` / `_step_flux` | `pad_halo_fn(W, boundary, spatial_dim, width=2)` when `fused or wide` | 2-ghost halo on all `fused` and `wide` paths |
 
-Two of these fail SILENTLY: asking for `hydro_fused=True` in 2D, or for
-`hydro_recon32=True` together with `hydro_fused=True`, gives you the other
-path with no warning.
+Two switches resolve quietly in `_hydro_paths`: asking for `hydro_fused=True` in 1D/2D (or with `boundary` 2/4), or for `hydro_recon32=True` together with `hydro_fused=True`, runs the 2-ghost `wide` path instead (`hydro_recon32` is ignored when `hydro_fused=True`).
 
 From plain arrays, one device, no mesh (`pad_halo_fn=None` is the local `jnp.pad` halo,
 `luna/utils/halo_local.py`, bitwise the one-device `shard_map` halo):
@@ -37,63 +36,17 @@ machine precision across the seam.
 
 | path | interior face | seam face (shard/periodic) | order at seam | telescopes |
 |---|---|---|---|---|
-| `first_order_divergence` (order 0) | cell-centred pair | cell-centred pair | 1 | YES - piecewise-constant needs no reconstruction, so both sides agree by construction |
-| 3D unfused, `exact_wrap` (1 device, periodic) | two reconstructed states | flux built ONCE from both reconstructed states, used at both ends | 2 | YES |
-| **3D unfused, `shard_map`** | two reconstructed states | reconstructed state on one side vs **raw cell-centred halo** on the other (`_muscl_hancock_3d`, the `else` branch of `_sweep`) | **1** | **NO** |
-| 3D fused (2-ghost) | two reconstructed states | reconstructs into the ghost ring, so both sides are reconstructed and both shards compute identical inputs | 2 | YES |
-| **1D/2D, `boundary == 0`, `shard_map`** | two reconstructed states | this shard's **OWN opposite edge** (the 1D/2D branches of `muscl_hancock.py`) | - | **NO - WRONG RESULT**, the shard wraps onto itself instead of its neighbour |
-| 1D/2D, `boundary != 0` | two reconstructed states | `W_pad` edge = the BC ghost | - | n/a, this is a physical boundary and the ghost carries the BC |
+| `first_order_divergence` (`ORDER=0`) | cell-centred pair | cell-centred pair | 1 | YES - piecewise-constant needs no reconstruction, so both sides agree by construction |
+| **1D/2D/3D dense PLM, `wide=True`** (`boundary` 0, 1, 2, plus 3D `boundary == 4`; includes `recon32` and `shard_map`) | two reconstructed states | 2-ghost halo reconstructs the ghost ring, so both shards compute identical inputs | **2** | **YES (bitwise equal across shard counts)** |
+| **3D `hydro_fused=True`** (2-ghost, `boundary` 0 or 1) | two reconstructed states | 2-ghost halo reconstructs the ghost ring | **2** | **YES** |
+| **1D/2D `boundary == 4` (diode, narrow 1-ghost)** | two reconstructed states | reconstructed state on one side vs **raw cell-centred halo** on the other at shard seams; physical diode wall face is 1st-order | **1** | **NO at shard seams** |
+| **Direct `muscl_hancock_divergence(..., wide=False)`** (`amr/hydro.py` block updates with 1-ghost block halos) | two reconstructed states | `exact_wrap=True`: periodic 1-block wrap (2nd order, telescopes); `exact_wrap=False`: pairs interior reconstructed face with 1-ghost block halo (AMR refluxing corrects coarse-fine faces) | 2 (`exact_wrap`) / 1 (1-ghost block halo) | YES (`exact_wrap` or after AMR reflux) |
 
-The two bold rows are audit items 3 and 4. Both are guarded by warnings in
-`Config.validate()`, not by errors.
+## Practical notes
 
-## Practical consequences
-
-- **Every multi-GPU run to date used the unfused 3D path**, i.e. first order
-  and non-telescoping in the one cell layer next to each shard face
-  (~1.2% of cells at a 512^3 tile). For accuracy an O(dx) error on an O(dx)
-  fraction still contributes O(dx^2) globally, so measured convergence order
-  usually survives. The conservation violation is the part that does NOT
-  cancel: it accumulates as a net drift. **Unmeasured - measure it before
-  quoting a number.**
-- **Mixed-precision numbers are necessarily unfused**, by line 119. Every
-  recon32 rung on viper and JUPITER therefore carries the degraded seam, and
-  we do not know what recon32 costs or gains WITH a conservative seam, because
-  the two have never run together.
-- **Throughput ladders are still valid as throughput.** The seam changes which
-  arithmetic happens in one cell layer, not how much work is done. They do
-  need a kernel label: measured 2026-09-18 at 8 GPUs, FP64, mesh (2,2,2),
-  fused vs unfused is +4.6% at a 256^3 tile (7723 vs 7386 Mcell/s) and -3.2%
-  at a 384^3 tile (7949 vs 8210). So "fused is ~4% slower" is wrong as a
-  general claim; it is tile-dependent.
-- **Separately from all of the above**, FP64 at a 512^3 tile is corrupted by
-  the XLA uint32 offset wrap (`docs/history/JUPITER.md:44`, and sec.16 of
-  `docs/history/AUDIT_2026-09-16.md` for the confirming census). That is an indexing bug,
-  not a seam issue, and it is why no plain-vs-fused comparison exists at the
-  production tile size. FP32 and recon32 escape it because their four-byte
-  elements put the offset at 2^31.
-
-## Open question
-
-At 256^3 and 384^3 tiles the fused and unfused kernels produced **bitwise
-identical** global sums after one Sedov step on a (2,2,2) mesh, with the blast
-sitting on the eight-block corner where seam gradients are largest. That is
-hard to reconcile with a seam treatment that differs, and a non-telescoping
-flux is exactly what should perturb a global sum. The comparison was of sums
-only; the decisive check is a POINTWISE max difference between the two states,
-which the census does not compute. Do not cite the bitwise agreement as
-evidence that the seam is harmless until that is run.
-
-## Intended direction (not yet done)
-
-Keep both kernels, but make their arithmetic consistent: give the unfused path
-the same two-ghost pad so it reconstructs the ghost ring and builds the seam
-flux from two reconstructed states, exactly as fused does. Halo width is
-orthogonal to reconstruction precision, so this keeps recon32 available and
-keeps 1D/2D and boundary types 2/4 on a path that is no longer degraded. The
-alternative, one extra face-sized `ppermute` of the reconstructed face state
-per axis, communicates the same amount and skips the duplicated ghost
-reconstruction.
+- **Dense multi-GPU runs (`shard_map`, including `hydro_recon32=True`) now use the 2-ghost `wide` path** in 1D, 2D and 3D for periodic (`0`), zero-gradient (`1`), reflective (`2`), and 3D diode (`4`) boundaries, so shard seams are second order, conservative, and bitwise identical to a single-device run (`tests/test_hydro_hard_sedov_offaxis.py`, `tests/test_hydro_hard_mcnally_kh.py`, `tests/test_outflow_boundary.py`, `tests/test_hydro_wall_conservation.py`). Only 1D/2D `BOUNDARY=4` diode remains on the 1-ghost narrow path.
+- **Historical throughput comparison (2026-09-18):** measured at 8 GPUs, FP64, mesh `(2,2,2)`, `hydro_fused` vs unfused was `+4.6%` at a `256^3` tile (`7723` vs `7386` Mcell/s) and `-3.2%` at a `384^3` tile (`7949` vs `8210`). On GPUs today, `hydro_kernel="pallas"` runs the 2-ghost `wide` path in Triton and matches wide XLA bitwise (`tests/test_hydro_pallas_matrix.py`).
+- **Separately from all of the above**, plain XLA FP64 at a `512^3` per-GPU tile is corrupted by the XLA `uint32` byte-offset wrap (`5 * 512^3 * 8 = 2^32` at field 4; `docs/history/JUPITER.md:44` and sec.16 of `docs/history/AUDIT_2026-09-16.md`). FP32, `recon32`, and Pallas avoid it.
 
 ## 3-D diode (BOUNDARY 4) on the wide path (2026-09-28, branch wall-m3)
 

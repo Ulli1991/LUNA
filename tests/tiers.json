@@ -59,6 +59,7 @@
   "tests/test_coupling_worker_particles.py": 11.46,
   "tests/test_deposit_fixed_point.py": 4.77,
   "tests/test_external_potential.py": 3.3,
+  "tests/test_hydro_accuracy_advection_3d.py": 273.57,
   "tests/test_hydro_accuracy_linear_waves.py": 57.6,
   "tests/test_hydro_accuracy_lw_smooth.py": 50.42,
   "tests/test_hydro_hard_einfeldt.py": 15.75,
