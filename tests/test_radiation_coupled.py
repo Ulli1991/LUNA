@@ -319,3 +319,62 @@ def test_the_coupled_half_step_is_differentiable():
     gU, gR = jax.jit(jax.grad(loss, argnums=(0, 1)))(U, R)
     assert bool(jnp.all(jnp.isfinite(gU))) and bool(jnp.all(jnp.isfinite(gR)))
     assert float(jnp.max(jnp.abs(gU))) > 0.0 and float(jnp.max(jnp.abs(gR))) > 0.0
+
+
+@pytest.mark.parametrize("ionization", [False, True])
+def test_dark_skip_paths_trace_under_fixed_dt_autodiff(ionization):
+    """Regression for TracerBoolConversionError: when source_off (rad_source=0)
+    or rad_ionization=True and h is a Python float (as in autodiff_fixed_dt),
+    quiet(c, h) must not call bool(_quiet(c)) on a traced carry."""
+    from dataclasses import replace
+    from jax.sharding import NamedSharding, PartitionSpec as P
+    from luna.sources.radiation import setup_radiation
+    n = 8
+    cfg = replace(_rad_cfg(n, autodiff_mode=True), rad_source=0.0)
+    if ionization:
+        cfg = replace(cfg, rad_groups=1, rad_ionization=True, rad_E0=0.0,
+                      rad_kappa_a=0.0, rad_kappa_s=0.0, rad_sigma=50.0,
+                      rad_alpha_B=0.3, rad_m_H=1.0, rad_photon_rate=20.0,
+                      rad_cs2_neutral=0.01, rad_cs2_ionized=1.0,
+                      rad_source_radius=0.1, gamma=5.0 / 3.0)
+    rad = setup_radiation(cfg, NamedSharding(_mesh((1, 1, 1)), P(None, "x", "y", "z")),
+                          is_main=False)
+    U = _gas(n)
+    c0 = rad["R0"] if ionization else _rad(n)
+
+    def loss(U, c):
+        U2, c2 = rad["before"](U, c, 1e-3)
+        r_term = jnp.sum(c2[0][:, 0] ** 2) if ionization else jnp.sum(c2[:, 0] ** 2)
+        return jnp.sum(U2[-1] ** 2) + r_term
+
+    gU, _ = jax.jit(jax.grad(loss, argnums=(0, 1)))(U, c0)
+    assert bool(jnp.all(jnp.isfinite(gU))) and float(jnp.max(jnp.abs(gU))) > 0.0
+
+
+def test_ionize_implicit_gradient_matches_central_differences():
+    """Implicit-function-theorem custom_jvp on ionize_implicit: both JVP and
+    transposed VJP match central differences across thin, thick and dark cells."""
+    from luna.radiation.ionization import ionize_implicit
+    R = _rad(4, g=1, seed=3)
+    rng = np.random.default_rng(4)
+    x = jnp.asarray(rng.uniform(0.05, 0.9, size=(4, 4, 4)))
+    rho = jnp.asarray(rng.uniform(0.5, 2.0, size=(4, 4, 4)))
+    wR = jnp.asarray(rng.normal(size=R.shape))
+    wx = jnp.asarray(rng.normal(size=x.shape))
+
+    def scalar_loss(R_, x_, rho_):
+        R1, x1 = ionize_implicit(R_, x_, rho_, 0.03, chat=CHAT, sigma=12.0,
+                                 alpha_B=0.4, m_H=1.0)
+        return jnp.sum(R1 * wR) + jnp.sum(x1 * wx)
+
+    gR, gx, grho = jax.jit(jax.grad(scalar_loss, argnums=(0, 1, 2)))(R, x, rho)
+    dR = jnp.asarray(rng.normal(size=R.shape))
+    dx = jnp.asarray(rng.normal(size=x.shape))
+    drho = jnp.asarray(rng.normal(size=rho.shape))
+    _, jvp_val = jax.jvp(scalar_loss, (R, x, rho), (dR, dx, drho))
+    vjp_dot = float(jnp.sum(gR * dR) + jnp.sum(gx * dx) + jnp.sum(grho * drho))
+    eps = 1e-6
+    fd = float((scalar_loss(R + eps * dR, x + eps * dx, rho + eps * drho)
+                - scalar_loss(R - eps * dR, x - eps * dx, rho - eps * drho)) / (2.0 * eps))
+    assert abs(float(jvp_val) - vjp_dot) / max(abs(vjp_dot), 1e-30) < 1e-13
+    assert abs(vjp_dot - fd) / max(abs(fd), 1e-30) < 1e-9

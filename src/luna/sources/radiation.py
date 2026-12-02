@@ -262,9 +262,12 @@ def setup_radiation(cfg, sharding, is_main=True):
             args = one(*args)
         return args
 
+    def _traced(x):
+        return any(isinstance(a, jax.core.Tracer) for a in jax.tree.leaves(x))
+
     def quiet(c, h):
         return SKIP_DARK and (ionization or source_off) \
-            and isinstance(h, (int, float, np.floating)) and bool(_quiet(c))
+            and isinstance(h, (int, float, np.floating)) and not _traced(c) and bool(_quiet(c))
 
     def dispatch(make):
         """Return run(U, c, h): the half step as n calls of the one-substep program over h/n."""

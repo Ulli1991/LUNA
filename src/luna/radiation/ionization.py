@@ -3,6 +3,7 @@
 Code units throughout; `starbench_units` converts the benchmark's cgs numbers.
 See docs/RADIATION.md.
 """
+import functools
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -31,23 +32,9 @@ def ionize(R, x, rho, dt, *, chat, sigma, alpha_B, m_H):
     return R, jnp.clip(x, 0.0, 1.0)
 
 
-def ionize_implicit(R, x, rho, dt, *, chat, sigma, alpha_B, m_H, iters=60):
-    """Backward-Euler absorption + recombination per cell; return (R, x).
-
-    Newton on the neutral fraction z = 1 - x in a log-z bracket (equation in docs/RADIATION.md).
-    """
-    from luna.radiation import m1_pallas
-    if (m1_pallas.use_pallas(R) and R.shape[0] == 1
-            and all(isinstance(v, (int, float)) for v in (chat, sigma, alpha_B, m_H))):
-        return m1_pallas.ionize(R, x, rho, dt, chat=chat, sigma=sigma, alpha_B=alpha_B,
-                                m_H=m_H, iters=iters, early=True)
-    n_H = rho / m_H
-    N0 = R[0, 0]
-    P = N0 / jnp.maximum(n_H, 1e-300)
-    a = chat * sigma * n_H * dt
-    b = alpha_B * n_H * dt
-    x0 = jnp.clip(x, 0.0, 1.0)
-
+@functools.partial(jax.custom_jvp, nondiff_argnums=(4,))
+def _solve_z(a, b, P, x0, iters):
+    """Root z in (0, 1] of (1 - z) - x0 - P a z / (1 + a z) + b (1 - z)^2 = 0."""
     def G(z):                                      # decreasing in z
         u = a * z
         y = 1.0 - z
@@ -73,7 +60,39 @@ def ionize_implicit(R, x, rho, dt, *, chat, sigma, alpha_B, m_H, iters=60):
     c = (z0, jnp.full_like(x0, Z_MIN), jnp.ones_like(x0))
     for i in range(iters):
         c = body(i, c)
-    z = c[0]
+    return c[0]
+
+
+@_solve_z.defjvp
+def _solve_z_jvp(iters, primals, tangents):
+    a, b, P, x0 = primals
+    da, db, dP, dx0 = tangents
+    z = _solve_z(a, b, P, x0, iters)
+    u = a * z
+    y = 1.0 - z
+    r = 1.0 / (1.0 + u)
+    r2 = r * r
+    dz = (-dx0 - u * r * dP - P * z * r2 * da + y * y * db) / (1.0 + P * a * r2 + 2.0 * b * y)
+    return z, dz
+
+
+def ionize_implicit(R, x, rho, dt, *, chat, sigma, alpha_B, m_H, iters=60):
+    """Backward-Euler absorption + recombination per cell; return (R, x).
+
+    Newton on the neutral fraction z = 1 - x in a log-z bracket (equation in docs/RADIATION.md).
+    """
+    from luna.radiation import m1_pallas
+    if (m1_pallas.use_pallas(R) and R.shape[0] == 1
+            and all(isinstance(v, (int, float)) for v in (chat, sigma, alpha_B, m_H))):
+        return m1_pallas.ionize(R, x, rho, dt, chat=chat, sigma=sigma, alpha_B=alpha_B,
+                                m_H=m_H, iters=iters, early=True)
+    n_H = rho / m_H
+    N0 = R[0, 0]
+    P = N0 / jnp.maximum(n_H, 1e-300)
+    a = chat * sigma * n_H * dt
+    b = alpha_B * n_H * dt
+    x0 = jnp.clip(x, 0.0, 1.0)
+    z = _solve_z(a, b, P, x0, iters)
     N1 = N0 / (1.0 + a * z)
     keep = N1 / jnp.maximum(N0, 1e-300)
     R = R.at[0, 0].set(N1).at[0, 1:].multiply(keep)
