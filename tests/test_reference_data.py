@@ -33,6 +33,8 @@ def _lock(tmp_path, monkeypatch, commit, manifest_sha):
     p = tmp_path / "test.lock"
     p.write_text(f"# test lock\ncommit = {commit}\nmanifest_sha256 = {manifest_sha}\ntag =\n")
     monkeypatch.setattr(rd, "LOCK", p)
+    monkeypatch.delenv(rd.PRIMARY_ENV, raising=False)
+    monkeypatch.delenv(rd.PRIMARY_UNLOCK_ENV, raising=False)
     monkeypatch.delenv(rd.UNLOCK_ENV, raising=False)
     rd._check_lock.cache_clear()
     return p
@@ -61,6 +63,7 @@ def test_listed_file_resolves(repo):
 
 def test_missing_checkout_names_the_env_var(tmp_path, monkeypatch):
     """No checkout: the error names LUNA_REFERENCE_SOLUTIONS and the path looked in (an error, not a skip)."""
+    monkeypatch.delenv(rd.PRIMARY_ENV, raising=False)
     monkeypatch.setenv(rd.ENV, str(tmp_path / "absent"))
     with pytest.raises(rd.ReferenceDataError, match=f"{rd.ENV}.*absent|absent.*{rd.ENV}"):
         rd.reference_path("luna/p/f.txt")
@@ -136,4 +139,68 @@ def test_the_lock_file_pins_a_full_commit_and_manifest():
     """The committed reference-solutions.lock parses: a 40-hex commit and a 64-hex manifest sha256."""
     lock = rd.read_lock()
     int(lock["commit"], 16), int(lock["manifest_sha256"], 16)
-    assert lock["repository"].endswith("luna-reference-solutions.git")
+    valid_suffixes = (
+        "numerical-reference-solutions",
+        "numerical-reference-solutions.git",
+        "luna-reference-solutions",
+        "luna-reference-solutions.git",
+    )
+    assert lock["repository"].rstrip("/").endswith(valid_suffixes)
+
+
+def test_numerical_env_var_precedence_and_luna_fallback(tmp_path, monkeypatch):
+    """NUMERICAL_REFERENCE_SOLUTIONS takes precedence over LUNA_REFERENCE_SOLUTIONS, falling back cleanly when unset."""
+    num_root = _fake_repo(tmp_path / "num_ref", content=b"abc")
+    luna_root = _fake_repo(tmp_path / "luna_ref", content=b"abc")
+    _lock(tmp_path, monkeypatch, COMMIT, _manifest_sha(num_root))
+
+    monkeypatch.setenv(rd.PRIMARY_ENV, str(num_root))
+    monkeypatch.setenv(rd.ENV, str(luna_root))
+    assert rd.reference_root() == num_root
+    assert rd.reference_path("luna/p/f.txt") == str(num_root / "luna" / "p" / "f.txt")
+
+    monkeypatch.delenv(rd.PRIMARY_ENV)
+    assert rd.reference_root() == luna_root
+    assert rd.reference_path("luna/p/f.txt") == str(luna_root / "luna" / "p" / "f.txt")
+
+
+def test_sibling_and_home_lookup_precedence(tmp_path, monkeypatch):
+    """Without env vars, ../numerical-reference-solutions beats ../luna-reference-solutions, then home fallbacks."""
+    fake_parent = tmp_path / "workspace"
+    fake_luna = fake_parent / "LUNA"
+    fake_luna.mkdir(parents=True)
+    fake_home = tmp_path / "home"
+    fake_home.mkdir(parents=True)
+
+    sib_luna = _fake_repo(fake_parent / "luna-reference-solutions")
+    home_num = _fake_repo(fake_home / "numerical-reference-solutions")
+    _lock(tmp_path, monkeypatch, COMMIT, _manifest_sha(sib_luna))
+    monkeypatch.delenv(rd.PRIMARY_ENV, raising=False)
+    monkeypatch.delenv(rd.ENV, raising=False)
+    monkeypatch.setattr(rd, "_LUNA_ROOT", fake_luna)
+    monkeypatch.setattr(rd.Path, "home", staticmethod(lambda: fake_home))
+
+    # Only ../luna-reference-solutions exists among siblings -> falls back to it before home
+    assert rd.reference_root() == sib_luna
+
+    # Create ../numerical-reference-solutions -> takes precedence over ../luna-reference-solutions
+    sib_num = _fake_repo(fake_parent / "numerical-reference-solutions")
+    assert rd.reference_root() == sib_num
+
+    # Remove both siblings -> falls back to ~/numerical-reference-solutions
+    (sib_num / "MANIFEST.json").unlink()
+    (sib_luna / "MANIFEST.json").unlink()
+    assert rd.reference_root() == home_num
+
+
+def test_primary_unlocked_override_is_logged(tmp_path, monkeypatch, capsys, caplog):
+    """NUMERICAL_REFERENCE_SOLUTIONS_UNLOCKED=1 also accepts an unlocked checkout and logs its variable name."""
+    root = _fake_repo(tmp_path / "num_ref", revision="e" * 40)
+    _lock(tmp_path, monkeypatch, COMMIT, _manifest_sha(root))
+    monkeypatch.setenv(rd.PRIMARY_ENV, str(root))
+    monkeypatch.setenv(rd.PRIMARY_UNLOCK_ENV, "1")
+    with caplog.at_level(logging.WARNING, logger="luna.reference_data"):
+        assert rd.reference_path("luna/p/f.txt") == str(root / "luna" / "p" / "f.txt")
+    err = capsys.readouterr().err
+    assert rd.PRIMARY_UNLOCK_ENV in err and "UNLOCKED" in err
+    assert any(rd.PRIMARY_UNLOCK_ENV in r.getMessage() for r in caplog.records)

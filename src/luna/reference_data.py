@@ -1,9 +1,10 @@
-"""Reference solutions from the luna-reference-solutions repository, pinned by reference-solutions.lock."""
-# Lookup: $LUNA_REFERENCE_SOLUTIONS, a sibling checkout ../luna-reference-solutions of the LUNA repository,
+"""Reference solutions from numerical-reference-solutions (or luna-reference-solutions), pinned by reference-solutions.lock."""
+# Lookup: $NUMERICAL_REFERENCE_SOLUTIONS, else $LUNA_REFERENCE_SOLUTIONS, else sibling checkouts
+# ../numerical-reference-solutions then ../luna-reference-solutions, else ~/numerical-reference-solutions then
 # ~/luna-reference-solutions. The checkout must be the locked commit (its git HEAD, else its REVISION file) with
 # the locked MANIFEST.json, and every file must match its MANIFEST.json sha256; anything else raises (never
-# skips). LUNA_REFERENCE_SOLUTIONS_UNLOCKED=1 accepts another commit or manifest, for work on new references;
-# each checkout accepted that way is logged (logger luna.reference_data, and stderr).
+# skips). NUMERICAL_REFERENCE_SOLUTIONS_UNLOCKED=1 or LUNA_REFERENCE_SOLUTIONS_UNLOCKED=1 accepts another commit
+# or manifest, for work on new references; each checkout accepted that way is logged (logger luna.reference_data, and stderr).
 import hashlib
 import json
 import logging
@@ -13,9 +14,13 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+PRIMARY_ENV = "NUMERICAL_REFERENCE_SOLUTIONS"
 ENV = "LUNA_REFERENCE_SOLUTIONS"
+PRIMARY_UNLOCK_ENV = "NUMERICAL_REFERENCE_SOLUTIONS_UNLOCKED"
 UNLOCK_ENV = "LUNA_REFERENCE_SOLUTIONS_UNLOCKED"
+PRIMARY_REPO_NAME = "numerical-reference-solutions"
 REPO_NAME = "luna-reference-solutions"
+REPO_NAMES = (PRIMARY_REPO_NAME, REPO_NAME)
 _LUNA_ROOT = Path(__file__).resolve().parents[2]    # src/luna/reference_data.py -> the LUNA checkout
 LOCK = _LUNA_ROOT / "reference-solutions.lock"
 _log = logging.getLogger(__name__)
@@ -56,6 +61,14 @@ def checkout_commit(root):
     return None, "not a git checkout and no REVISION file"
 
 
+def _unlocked_env_used():
+    """Return the unlock environment variable name set to '1', or None."""
+    for name in (PRIMARY_UNLOCK_ENV, UNLOCK_ENV):
+        if os.environ.get(name, "") == "1":
+            return name
+    return None
+
+
 @lru_cache(maxsize=None)
 def _check_lock(root, lock_path, unlocked):
     """Refuse a checkout that is not the locked commit and manifest; if unlocked, log it instead."""
@@ -73,32 +86,44 @@ def _check_lock(root, lock_path, unlocked):
     msg = f"{root}: {'; '.join(wrong)} (lock: {lock_path})"
     if not unlocked:
         raise ReferenceDataError(
-            f"{msg}. Check out the locked commit {lock['commit']} of {REPO_NAME}, or, working on new references, "
-            f"set {UNLOCK_ENV}=1 (logged) and update the lock in the commit that needs the new data.")
-    note = f"{UNLOCK_ENV}=1, using an UNLOCKED reference checkout: {msg}"
+            f"{msg}. Check out the locked commit {lock['commit']} of {PRIMARY_REPO_NAME} ({REPO_NAME}), "
+            f"or, working on new references, set {PRIMARY_UNLOCK_ENV}=1 or {UNLOCK_ENV}=1 (logged) "
+            f"and update the lock in the commit that needs the new data.")
+    unlock_var = unlocked if isinstance(unlocked, str) else UNLOCK_ENV
+    note = f"{unlock_var}=1, using an UNLOCKED reference checkout: {msg}"
     _log.warning(note)
     print(f"[luna.reference_data] WARNING {note}", file=sys.stderr)
 
 
 def _candidates():
     """The roots searched, in order, with how each was chosen."""
-    env = os.environ.get(ENV)
-    if env:
-        return [(Path(env).expanduser(), f"${ENV}")]
-    return [(_LUNA_ROOT.parent / REPO_NAME, "sibling of the LUNA checkout"), (Path.home() / REPO_NAME, "home")]
+    primary_env = os.environ.get(PRIMARY_ENV)
+    if primary_env:
+        return [(Path(primary_env).expanduser(), f"${PRIMARY_ENV}")]
+    legacy_env = os.environ.get(ENV)
+    if legacy_env:
+        return [(Path(legacy_env).expanduser(), f"${ENV}")]
+    return [
+        (_LUNA_ROOT.parent / PRIMARY_REPO_NAME, "sibling of the LUNA checkout"),
+        (_LUNA_ROOT.parent / REPO_NAME, "sibling of the LUNA checkout"),
+        (Path.home() / PRIMARY_REPO_NAME, "home"),
+        (Path.home() / REPO_NAME, "home"),
+    ]
 
 
 def reference_root():
-    """The luna-reference-solutions checkout (the directory holding MANIFEST.json), checked against the lock."""
+    """The numerical-reference-solutions (or luna-reference-solutions) checkout, checked against the lock."""
     tried = []
     for root, how in _candidates():
         if (root / "MANIFEST.json").is_file():
-            _check_lock(str(root), str(LOCK), os.environ.get(UNLOCK_ENV, "") == "1")
+            unlock_var = _unlocked_env_used()
+            _check_lock(str(root), str(LOCK), unlock_var or False)
             return root
         tried.append(f"{root} ({how})")
     raise ReferenceDataError(
-        f"luna-reference-solutions not found; looked in: {'; '.join(tried)}. Clone it and set "
-        f"{ENV}=/path/to/{REPO_NAME} (or place it next to the LUNA checkout).")
+        f"{PRIMARY_REPO_NAME} ({REPO_NAME}) not found; looked in: {'; '.join(tried)}. Clone it and set "
+        f"{PRIMARY_ENV}=/path/to/{PRIMARY_REPO_NAME} or {ENV}=/path/to/{REPO_NAME} "
+        f"(or place it next to the LUNA checkout).")
 
 
 @lru_cache(maxsize=None)
@@ -123,10 +148,12 @@ def reference_path(rel):
     root = reference_root()
     entry = _manifest(str(root)).get(rel)
     if entry is None:
-        raise ReferenceDataError(f"{rel} is not listed in {root / 'MANIFEST.json'} (${ENV} or checkout out of date?)")
+        raise ReferenceDataError(
+            f"{rel} is not listed in {root / 'MANIFEST.json'} (${PRIMARY_ENV} / ${ENV} or checkout out of date?)")
     path = root / rel
     if not path.is_file():
-        raise ReferenceDataError(f"{path} is missing although listed in MANIFEST.json; set {ENV} to a complete checkout")
+        raise ReferenceDataError(
+            f"{path} is missing although listed in MANIFEST.json; set {PRIMARY_ENV} (or {ENV}) to a complete checkout")
     st = path.stat()
     got = _sha256(str(path), st.st_mtime_ns, st.st_size)
     if got != entry["sha256"]:
