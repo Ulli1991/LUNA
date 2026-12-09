@@ -39,6 +39,7 @@ def build_cfg():
         cosmo_Omega_m=1.0, cosmo_Omega_L=0.0, cosmo_H0=1.0,
         a_init=0.3, a_end=1.0, dloga_max=0.01, cosmo_p_floor=p_floor,
         problem=zeldovich.Params(a_caustic=1.5, cs_frac=1.0e-2),
+        enable_x64=True,
         PLOT_AFTER_SIM=False,
         clear_output_dir=True,
         output_dir="snapshots/zeldovich_pancake",
@@ -104,8 +105,8 @@ def main_run():
                  v_ana=fin["v_ana"], v_num=fin["v_num"],
                  z=z_arr, l1r=l1r, l1v=l1v)
         # compact layout: density | velocity on top, L1-vs-z spanning the bottom
-        fig = plt.figure(figsize=(10.0, 7.2))
-        gs = fig.add_gridspec(2, 2, height_ratios=[1.05, 1.0], hspace=0.30, wspace=0.24)
+        fig = plt.figure(figsize=(10.4, 7.2))
+        gs = fig.add_gridspec(2, 2, height_ratios=[1.05, 1.0], hspace=0.30, wspace=0.33)
         axd = fig.add_subplot(gs[0, 0])
         axv = fig.add_subplot(gs[0, 1])
         axl = fig.add_subplot(gs[1, :])
@@ -126,8 +127,9 @@ def main_run():
         axl.set_yscale("log"); axl.invert_xaxis()
         axl.set_xlabel("redshift $z$"); axl.set_ylabel(r"$L_1$ vs analytic")
         axl.legend(frameon=False, loc="upper left"); decorate(axl)
+        fig.savefig("code_paper_figs/zeldovich_pancake_main.pdf", bbox_inches="tight")
         fig.savefig("code_paper_figs/zeldovich_pancake_main.png", dpi=200, bbox_inches="tight")
-        print("# wrote figures/zeldovich_pancake_main.png")
+        print("# wrote code_paper_figs/zeldovich_pancake_main.{pdf,png}")
     except Exception as e:
         print(f"# plot skipped: {e}")
 

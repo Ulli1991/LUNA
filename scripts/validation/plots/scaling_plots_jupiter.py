@@ -29,6 +29,12 @@ ROOF = {"fp32":    [91, 638, 1371, 2117, 2193],
 ROOF_MI = {"fp32":    [78, 544, 1706, 2262, 2437],
            "recon32": [83, 554, 1581, 1990, 2181],
            "fp64":    [84, 448, 927, 1131, 1082]}
+# raven A100-SXM4-40GB, post-920df2b Pallas kernel (jobs 33677416 & 33684918, 2026-12-09).
+# Includes 384^3 anchor; 512^3 fp64 exceeds 40 GB VRAM (nan stops curve at 384^3).
+ROOF_A100_N = [32, 64, 128, 256, 384, 512]
+ROOF_A100 = {"fp32":    [203, 527, 1652, 2590, 2932, 2962],
+             "recon32": [113, 475, 1121, 1916, 2068, 2145],
+             "fp64":    [105, 444, 927, 1462, 1617, np.nan]}
 
 # "recon32" = FP32 slopes/predictor/face states, FP64 conserved state+fluxes.
 PREC_LABEL = {"fp32": "fp32",
@@ -55,6 +61,13 @@ GRAV_PART_MI = {"deposit": [400, 3097, 9172, 10723, 10650],
                 "force (cold)": [13, 80, 490, 1977, 2748]}
 GRAV_CELL_MI = {"V-cycle": [50, 379, 2755, 9836, 13323],
                 "FMG": [13, 79, 479, 2371, 5246]}
+# raven A100-SXM4-40GB (job 33684918, 2026-12-09; 512^3 gather/force > 40 GB VRAM -> nan)
+GRAV_PART_A100 = {"deposit": [176, 524, 2113, 2438, 2522],
+                  "gather":  [155, 483, 2079, 2470, np.nan],
+                  "force (warm)": [12, 84, 455, 845, np.nan],
+                  "force (cold)": [4, 21, 126, 402, np.nan]}
+GRAV_CELL_A100 = {"V-cycle": [13, 88, 650, 1857, 2527],
+                  "FMG": [4, 22, 133, 542, 1045]}
 
 # hydro weak scaling, 512^3/GPU tile: GPUs -> aggregate Mcell/s
 WEAK_G = [1, 8, 64, 512, 4096]
@@ -82,11 +95,13 @@ def _logx_cells(ax, ns):
     ax.set_xlabel("mesh size")
 
 
-# ---- 1: single-GPU hydro roofline, GH200 vs MI300A ------------------------
+# ---- 1: single-GPU hydro roofline, GH200 / MI300A (XLA) vs A100 (Pallas) ---
 # Precision is carried by colour, machine by line style + open/filled markers,
 # so the two legends stay short and nothing is annotated onto the curves.
 fig, ax = plt.subplots()
 for name, col, mk in PREC_STYLE:
+    ax.plot(ROOF_A100_N, np.array(ROOF_A100[name], float) / 1e3, marker=mk, ms=6,
+            lw=2.2, color=col, linestyle="-.")
     ax.plot(ROOF_N, np.array(ROOF[name]) / 1e3, marker=mk, ms=6, lw=2,
             color=col, linestyle="-")
     ax.plot(ROOF_N, np.array(ROOF_MI[name]) / 1e3, marker=mk, ms=6, lw=2,
@@ -94,6 +109,7 @@ for name, col, mk in PREC_STYLE:
 _logx_cells(ax, ROOF_N)
 ax.set_ylabel("Gcell / s per GPU")
 ax.set_xlim(28, 640)
+ax.set_ylim(0, 3.25)
 
 prec_leg = ax.legend(
     handles=[Line2D([], [], color=col, lw=2, marker=mk, ms=6,
@@ -101,10 +117,10 @@ prec_leg = ax.legend(
     loc="upper left", frameon=False, fontsize=11)
 ax.add_artist(prec_leg)
 ax.legend(
-    handles=[Line2D([], [], color="0.35", lw=2, linestyle="-", label="GH200"),
-             Line2D([], [], color="0.35", lw=2, linestyle="--",
-                    label="MI300A")],
-    loc="lower right", frameon=False, fontsize=11)
+    handles=[Line2D([], [], color="0.35", lw=2.2, linestyle="-.", label="A100 (Pallas)"),
+             Line2D([], [], color="0.35", lw=2, linestyle="-", label="GH200 (XLA)"),
+             Line2D([], [], color="0.35", lw=2, linestyle="--", label="MI300A (XLA)")],
+    loc="lower right", frameon=False, fontsize=10.5)
 save(fig, f"{OUT}/jupiter_hydro_roofline.pdf", also_png=True, close=True)
 
 # ---- 2: single-GPU gravity kernel roofline (two units, two panels) -------
@@ -116,14 +132,18 @@ for (name, v), mk in zip(GRAV_PART.items(), "os^D"):
             color=PART_C[name], label=name)
     a1.plot(GRAV_N, np.array(GRAV_PART_MI[name]) / 1e3, marker=mk, ms=6, lw=2,
             color=PART_C[name], linestyle="--", markerfacecolor="none")
+    a1.plot(GRAV_N, np.array(GRAV_PART_A100[name], float) / 1e3, marker=mk, ms=5.5,
+            lw=1.9, color=PART_C[name], linestyle="-.")
 a1.set_ylabel("Gpart / s per GPU")
 a1.set_yscale("log")
-a1.legend(loc="lower right", frameon=False, fontsize=11)
+a1.legend(loc="lower right", frameon=False, fontsize=10.5)
 for (name, v), col, mk in zip(GRAV_CELL.items(), [C_FP32, C_FP64], "os"):
     a2.plot(GRAV_N, np.array(v) / 1e3, marker=mk, ms=6, lw=2, color=col,
             label=name)
     a2.plot(GRAV_N, np.array(GRAV_CELL_MI[name]) / 1e3, marker=mk, ms=6, lw=2,
             color=col, linestyle="--", markerfacecolor="none")
+    a2.plot(GRAV_N, np.array(GRAV_CELL_A100[name], float) / 1e3, marker=mk, ms=5.5,
+            lw=1.9, color=col, linestyle="-.")
 a2.set_ylabel("Gcell / s per GPU")
 a2.set_yscale("log")
 for ax in (a1, a2):
@@ -131,8 +151,9 @@ for ax in (a1, a2):
 # Kernel names per panel; the machine key sits once, in the panel with room.
 a2.legend(handles=a2.get_legend_handles_labels()[0] +
           [Line2D([], [], color="0.35", lw=2, linestyle="-", label="GH200"),
-           Line2D([], [], color="0.35", lw=2, linestyle="--", label="MI300A")],
-          loc="lower right", frameon=False, fontsize=11)
+           Line2D([], [], color="0.35", lw=2, linestyle="--", label="MI300A"),
+           Line2D([], [], color="0.35", lw=1.9, linestyle="-.", label="A100")],
+          loc="lower right", frameon=False, fontsize=10.5)
 save(fig, f"{OUT}/jupiter_gravity_roofline.pdf", also_png=True, close=True)
 
 # ---- 3: hydro weak scaling -----------------------------------------------

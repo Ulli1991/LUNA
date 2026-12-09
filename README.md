@@ -227,8 +227,12 @@ SLURM templates for NVIDIA and AMD nodes are in [submit/examples/](submit/exampl
 
 Measured weak scaling (not a test; method, job ids and the strong-scaling data are in
 [docs/GALLERY.md](docs/GALLERY.md)): 3D Sedov blast, 512³ cells per GPU, FP32, on
-JUPITER's NVIDIA GH200 nodes, from 2.19 Gcell-updates/s on one GPU to 7.99 Tcell-updates/s
-on 4096 GPUs (8192³ cells), 88.9 % weak-scaling efficiency. No FP64 run was made at 4096 GPUs.
+JUPITER's NVIDIA GH200 nodes (XLA kernel baseline), from 2.19 Gcell-updates/s on one GPU
+to 7.99 Tcell-updates/s on 4096 GPUs (8192³ cells), 88.9 % weak-scaling efficiency
+(no FP64 run was made at 4096 GPUs). With the unpadded Pallas GPU kernel (`hydro_kernel="pallas"`),
+single-GPU throughput on an NVIDIA A100-SXM4-40GB reaches 2.96–3.02 Gcell-updates/s (FP32),
+2.15–2.36 Gcell-updates/s (`hydro_recon32`), and 1.62 Gcell-updates/s (FP64 at 384³), ~2.3–2.5×
+faster than the XLA path on the same GPU (see [docs/GALLERY.md](docs/GALLERY.md)).
 
 <img src="code_paper_figs/scaling_jupiter.png" alt="LUNA weak and strong scaling on JUPITER GH200">
 

@@ -64,7 +64,7 @@ def main(nx=32, steps=0, dt=0.0, iters=150, lr=0.05, limiter=1, word="LUNA", out
     t_end = 0.5 / MACH
     cfg = Config(SPATIAL_DIMENSION=3, Nx=nx, Ny=nx, Nz=nx, Lx=1.0, Ly=1.0, Lz=1.0, gamma=GAMMA, ORDER=1, LIMITER=limiter,
                  riemann_solver="hllc", BOUNDARY=0, test_problem="Sedov-Blast-3D", t_end=t_end, enable_x64=True,
-                 PLOT_AFTER_SIM=False, enable_checkpointing=False, hydro_kernel="xla")
+                 PLOT_AFTER_SIM=False, enable_checkpointing=False, hydro_kernel="xla", allow_first_order_faces=True)
     cfg.validate()
     devs = np.asarray(jax.devices()[:1]).reshape(1, 1, 1)
     compute_dt, step, _ = create_solver_distributed(cfg, GridParams.from_config(cfg), Mesh(devs, ("x", "y", "z")))

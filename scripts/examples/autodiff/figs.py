@@ -90,8 +90,8 @@ def save_inversion_figure(delta_true, delta_est, rk, res, cfg):
     from mpl_toolkits.axes_grid1.inset_locator import inset_axes
     dt_np = np.asarray(delta_true); de_np = np.asarray(delta_est)
     zc = dt_np.shape[2] // 2
-    fig, ax = plt.subplots(1, 3, figsize=(FIGSIZE[0] * 2.2, FIGSIZE[1]),
-                           gridspec_kw=dict(wspace=0.35))
+    fig, ax = plt.subplots(1, 3, figsize=(FIGSIZE[0] * 2.35, FIGSIZE[1]),
+                           gridspec_kw=dict(wspace=0.52))
     vmax = float(np.max(np.abs(dt_np)))
     for a, fld, lab in ((ax[0], dt_np, r"$\delta_{\rm true}$"),
                         (ax[1], de_np, fr"$\delta_{{\rm recovered}}$ (res {res:.2f})")):
