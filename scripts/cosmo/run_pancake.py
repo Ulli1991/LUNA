@@ -33,6 +33,7 @@ def build_cfg():
         gamma=5.0 / 3.0,
         BOUNDARY=0,                     # periodic
         ORDER=1, LIMITER=1,
+        allow_first_order_faces=True,
         riemann_solver="hllc",
         SELF_GRAVITY=False,             # gravity handled by the cosmo runner
         CosmologicalIntegration=True,
