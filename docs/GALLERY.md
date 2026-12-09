@@ -69,14 +69,6 @@ LUNA evolves the Euler equations with an unsplit, second-order **MUSCL-Hancock**
 
 *Cosmological (super-comoving) integration — the **Zel'dovich pancake**, run end-to-end through `main` with the FMG multigrid self-gravity. A single sinusoidal mode collapses in an Einstein–de Sitter universe; LUNA integrates the **super-comoving** Euler equations (RAMSES / Martel–Shapiro variables ρ̃ = a³ρ, ṽ = a·v_pec, P̃ = a⁵P, super-comoving time dτ = dt/a²) with the gravity source coefficient **4πG → (3/2)Ωₘ a(τ)** and `dloga`-capped timesteps advanced through the cosmological a(τ) table. Evolved from z = 2.33 (a = 0.3) to **z = 0**, deep into the nonlinear regime (ρ̃_max grows 1 → 3, just shy of the caustic at z_c = −1/3): LUNA (red dashed) tracks the exact pre-caustic Zel'dovich solution (black) to **L1 = 2.3×10⁻³ (density), 3.9×10⁻³ (velocity)** in both the collapsing density pancake and the sawtooth peculiar velocity. This validates the comoving time integration and the multigrid Poisson coefficient swap — the gateway test toward cosmological-volume simulations.*
 
-![Particle-mesh force vs 1/r²: LUNA PM force and the PM/Newtonian ratio](../code_paper_figs/pm_force_1overr2.png)
-
-*Particle–mesh **force accuracy** vs the Newtonian 1/r². Two equal point masses are cloud-in-cell deposited onto the PM grid and the force on one is measured as a function of separation (in cells). **Left:** the LUNA PM force (blue) tracks the analytic Gm/r² (dashed) down to ~3–4 cells. **Right:** the PM/Newtonian ratio holds to ~1% for r ≳ 4 cells and rolls off below ~2 cells, where the cloud-in-cell assignment softens the force — the effective force softening is ~1.2 cells, exactly as expected for a CIC–PM scheme.*
-
-![CIC self-force cancellation: sub-cell scan and 64 random positions](../code_paper_figs/pm_self_force.png)
-
-*CIC **self-force cancellation** — a single particle must feel zero force from its own density deposit. Scanning one particle across a cell (blue) and at 64 random positions (orange), the residual self-force stays at ~10⁻⁷ of Gm/Δx² (and falls to machine zero when the particle sits exactly on a grid node), confirming the deposit → FMG-solve → anti-symmetric gradient → gather chain is self-force-free by construction. Together with the 1/r² test above this validates LUNA's gravity solver **end to end**, from the pairwise force law to self-consistency.*
-
 ## Parallel scaling
 
 ![How the shard_map halo exchange works](../code_paper_figs/halo_exchange_shardmap.png)
