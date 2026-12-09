@@ -106,6 +106,57 @@ def _hllc_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
     return F_rho, F_mn, F_mt1, F_mt2, F_E
 
 
+def _hllc_core_fast(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
+                    vt1_L, vt1_R, vt2_L, vt2_R, gamma):
+    """Single-side 4-division HLLC core for the fused Pallas kernel (algebraically equal to ``_hllc_core`` to ~2e-15).
+
+    Selects the upwind side once via ``left``, computes energy and star state on that side only,
+    and uses ``F*_rho = S_M rho*``, ``F*_mn = S_M F*_rho + p*``, ``F*_E = S_M (S (E + p*) - (E + P) vn) / (S - S_M)``,
+    and ``F_mt = F_rho vt`` across all four wave regimes (4 FP64 divisions instead of 7).
+    """
+    if rho_L.dtype == jnp.float32:
+        return _hllc_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R, vt1_L, vt1_R, vt2_L, vt2_R, gamma)
+    inv_gm1 = 1.0 / (gamma - 1.0)
+    c2_L = gamma * P_L / rho_L
+    c2_R = gamma * P_R / rho_R
+    ok = (c2_L >= 0.0) & (c2_R >= 0.0)
+    c_L = jnp.where(c2_L > 0.0, jnp.sqrt(jnp.where(c2_L > 0.0, c2_L, 1.0)), 0.0)
+    c_R = jnp.where(c2_R > 0.0, jnp.sqrt(jnp.where(c2_R > 0.0, c2_R, 1.0)), 0.0)
+    S_L = jnp.minimum(vn_L - c_L, vn_R - c_R)
+    S_R = jnp.maximum(vn_L + c_L, vn_R + c_R)
+    denom_L = rho_L * (S_L - vn_L)
+    denom_R = rho_R * (S_R - vn_R)
+
+    def _nz(d, eps=1e-20):
+        return jnp.where(jnp.abs(d) < eps, jnp.where(d < 0.0, -eps, eps), d)
+
+    S_M = (P_R - P_L + denom_L * vn_L - denom_R * vn_R) / _nz(denom_L - denom_R)
+    left = ok & ((S_L >= 0.0) | (S_M >= 0.0))
+    supersonic = (~ok) | jnp.where(left, S_L >= 0.0, S_R <= 0.0)
+
+    rho = jnp.where(left, rho_L, rho_R)
+    vn = jnp.where(left, vn_L, vn_R)
+    P = jnp.where(left, P_L, P_R)
+    vt1 = jnp.where(left, vt1_L, vt1_R)
+    vt2 = jnp.where(left, vt2_L, vt2_R)
+    S = jnp.where(left, S_L, S_R)
+    denom = jnp.where(left, denom_L, denom_R)
+
+    E = P * inv_gm1 + 0.5 * rho * (vn * vn + vt1 * vt1 + vt2 * vt2)
+    inv_dS = 1.0 / _nz(S - S_M)
+    p_star = P + denom * (S_M - vn)
+    rho_star = denom * inv_dS
+    F_E_side = (E + P) * vn
+    H_star = (S * (E + p_star) - F_E_side) * inv_dS
+
+    F_rho = jnp.where(supersonic, rho * vn, S_M * rho_star)
+    F_mn = jnp.where(supersonic, rho * vn * vn + P, S_M * F_rho + p_star)
+    F_mt1 = F_rho * vt1
+    F_mt2 = F_rho * vt2
+    F_E = jnp.where(supersonic, F_E_side, S_M * H_star)
+    return F_rho, F_mn, F_mt1, F_mt2, F_E
+
+
 def hllc_flux_primitive_1d(W_L, W_R, axis, gamma):
     """HLLC flux for 1D Euler, W = [rho, vx, P]."""
     return solve_in_normal_frame(_hllc_core, W_L, W_R, axis, gamma)

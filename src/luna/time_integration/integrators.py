@@ -179,6 +179,12 @@ def create_muscl_hancock_modular_step(
     gkw = {"face_guard": face_spec(floors, gamma, allow_first_order)}
     axes = ("x", "y", "z")[:spatial_dim] if use_shardmap else None
     sizes = tuple(int(mesh.shape[a]) for a in axes) if use_shardmap else None
+    single_shard = (not use_shardmap) or all(s == 1 for s in sizes)
+    pallas_split = bool(
+        pallas and not n_scalars and spatial_dim > 1
+        and jax.default_backend() in ("gpu", "cuda")
+        and jax.devices()[0].device_kind.upper().startswith("NVIDIA")
+    )
 
     def divergence(W_pad, dt, shape, **kw):
         """(dU or (dU, F), face report or None): the Pallas or XLA divergence."""
@@ -207,8 +213,24 @@ def create_muscl_hancock_modular_step(
             U_new = jax.lax.with_sharding_constraint(U_new, sharding)
         return U_new
 
+    def _pallas_bc(shape):
+        if pallas_split and single_shard and boundary in (0, 1, 2, 4) and all(n >= 2 for n in shape):
+            return boundary
+        return None
+
     def _step_flux(U, dt):
         W = to_prim(U)
+        if pallas_split:
+            bc = _pallas_bc(U.shape[1:])
+            W_in = W if bc is not None else pad_halo_fn(W, boundary, spatial_dim, width=2)
+            out = mhp.step(U, W_in, dt, gamma=gamma, inv=(inv_dx, inv_dy, inv_dz), boundary=bc,
+                           recon32=recon32, riemann_solver=riemann_solver, limiter=limiter,
+                           mass_flux=True, report=face_report, **gkw)
+            if face_report:
+                U_new, F, r = out
+                return (_constrain(U_new), F, _report_from_pallas(r, axes, floors, sizes))
+            U_new, F = out
+            return (_constrain(U_new), F)
         W_pad = (pad_halo_fn(W, boundary, spatial_dim, width=2) if wide
                  else pad_halo_fn(W, boundary, spatial_dim))
         (dU, F), rep = divergence(W_pad, dt, U.shape[1:], mass_flux=True)
@@ -216,6 +238,16 @@ def create_muscl_hancock_modular_step(
 
     def _step_inner(U, dt):
         W = to_prim(U)
+        if pallas_split:
+            bc = _pallas_bc(U.shape[1:])
+            W_in = W if bc is not None else pad_halo_fn(W, boundary, spatial_dim, width=2)
+            out = mhp.step(U, W_in, dt, gamma=gamma, inv=(inv_dx, inv_dy, inv_dz), boundary=bc,
+                           recon32=recon32, riemann_solver=riemann_solver, limiter=limiter,
+                           report=face_report, **gkw)
+            if face_report:
+                U_new, r = out
+                return (_constrain(U_new), _report_from_pallas(r, axes, floors, sizes))
+            return _constrain(out)
         W_pad = (pad_halo_fn(W, boundary, spatial_dim, width=2) if (fused or wide)
                  else pad_halo_fn(W, boundary, spatial_dim))
         dU, rep = divergence(W_pad, dt, U.shape[1:], **({} if pallas else {"fused": fused}))
@@ -315,3 +347,95 @@ def create_boundary_mass_fn(pad_halo_fn, gamma, order, limiter, dx, dy, dz, inv_
 
     return jax.jit(shard_map(_local, mesh=mesh, in_specs=(P(None, *axes), P(), P()),
                              out_specs=P()))
+
+
+def create_muscl_hancock_fast_step(
+    pad_halo_fn,
+    gamma,
+    order,
+    limiter,
+    dx,
+    dy,
+    dz,
+    inv_dx,
+    inv_dy,
+    inv_dz,
+    boundary,
+    spatial_dim,
+    CFL,
+    *,
+    riemann_solver="hllc",
+    use_shardmap=False,
+    mesh=None,
+    fused=False,
+    recon32=False,
+    kernel="xla",
+    autodiff=False,
+    floors=None,
+    allow_first_order=False,
+    face_report=False,
+):
+    """Return (init_prim_dt(U) -> (W, dt_cfl), step_fast(U, W, dt) -> (U_new, W_new, dt_cfl[, rep]))
+    for NVIDIA 2-D/3-D split Pallas: 2-kernel ping-pong W + in-place U (donate_argnums=(0,)) + fused dt;
+    returns (None, None) when not applicable."""
+    from luna.hydro import muscl_hancock_pallas as mhp
+    pallas = mhp.select(kernel, mhp.unsupported(
+        spatial_dim=spatial_dim, order=order, limiter=limiter, riemann_solver=riemann_solver,
+        boundary=boundary, fused=fused, recon32=recon32, autodiff=autodiff, n_scalars=0))
+    if not (pallas and spatial_dim > 1
+            and jax.default_backend() in ("gpu", "cuda")
+            and jax.devices()[0].device_kind.upper().startswith("NVIDIA")):
+        return None, None
+    _, recon32, _ = _hydro_paths(order, spatial_dim, boundary, fused, recon32)
+    if pad_halo_fn is None:
+        if use_shardmap:
+            from luna.utils.halo_exchange_shardmap import make_halo_shardmap
+            pad_halo_fn = make_halo_shardmap(mesh, spatial_dim)
+        else:
+            from luna.utils.halo_local import pad_halo_local as pad_halo_fn
+
+    from luna.hydro.slopes import face_spec
+    gkw = {"face_guard": face_spec(floors, gamma, allow_first_order)}
+    axes = ("x", "y", "z")[:spatial_dim] if use_shardmap else None
+    sizes = tuple(int(mesh.shape[a]) for a in axes) if use_shardmap else None
+    single_shard = (not use_shardmap) or all(s == 1 for s in sizes)
+    dxs = (dx, dy, dz)[:spatial_dim]
+
+    def _init_local(U):
+        W = cons_to_prim(U, gamma) if floors is None else cons_to_prim_floored(U, gamma, *floors)
+        cs = jnp.sqrt(gamma * W[spatial_dim + 1] / W[0])
+        dt_loc = cell_dt([W[1 + d] for d in range(spatial_dim)], cs, dxs, CFL)
+        dt_min = jnp.min(jnp.where(jnp.isnan(dt_loc), -jnp.inf, dt_loc))
+        if use_shardmap:
+            dt_min = jax.lax.pmin(dt_min, axes)
+        W_out = W.astype(jnp.float32) if recon32 else W
+        return W_out, dt_min
+
+    def _fast_local(U, W, dt):
+        bc = (boundary if (single_shard and boundary in (0, 1, 2, 4) and all(n >= 2 for n in U.shape[1:]))
+              else None)
+        W_in = W if bc is not None else pad_halo_fn(W, boundary, spatial_dim, width=2)
+        out = mhp.step(U, W_in, dt, gamma=gamma, inv=(inv_dx, inv_dy, inv_dz), cfl=CFL,
+                       boundary=bc, recon32=recon32, riemann_solver=riemann_solver, limiter=limiter,
+                       floors=floors, report=face_report, in_place_u=True, return_prim_dt=True, **gkw)
+        if face_report:
+            U_new, W_new, dt_loc, r = out
+            dt_min = jax.lax.pmin(dt_loc, axes) if use_shardmap else dt_loc
+            return U_new, W_new, dt_min, _report_from_pallas(r, axes, floors, sizes)
+        U_new, W_new, dt_loc = out
+        dt_min = jax.lax.pmin(dt_loc, axes) if use_shardmap else dt_loc
+        return U_new, W_new, dt_min
+
+    if use_shardmap:
+        from jax.sharding import PartitionSpec as P
+        from luna.utils.shmap import shard_map
+        in_spec = P(None, *axes)
+        rep_spec = {"n": P(), "n_floor": P(), "cells": P(), "faces": P()}
+        init_fn = jax.jit(shard_map(_init_local, mesh=mesh, in_specs=(in_spec,),
+                                    out_specs=(in_spec, P())))
+        out_specs = (in_spec, in_spec, P(), rep_spec) if face_report else (in_spec, in_spec, P())
+        fast_fn = jax.jit(shard_map(_fast_local, mesh=mesh, in_specs=(in_spec, in_spec, P()),
+                                    out_specs=out_specs), donate_argnums=(0,))
+        return init_fn, fast_fn
+
+    return jax.jit(_init_local), jax.jit(_fast_local, donate_argnums=(0,))

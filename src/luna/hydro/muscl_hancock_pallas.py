@@ -8,12 +8,12 @@ import functools
 import jax
 import jax.numpy as jnp
 
-from luna.hydro.fluxes import _hll_core, _hllc_core
+from luna.hydro.fluxes import _hll_core, _hllc_core_fast
 from luna.hydro.jacobian import (primitive_jacobian_rows_1d, primitive_jacobian_rows_2d,
                                  primitive_jacobian_rows_3d_axis)
 from luna.hydro.slopes import face_rule, slope_limiter
 
-_CORES = {"hllc": _hllc_core, "hll": _hll_core}
+_CORES = {"hllc": _hllc_core_fast, "hll": _hll_core}
 LIMITERS = (0, 1, 2)                      # minmod, MC, van Leer: slopes.slope_limiter
 
 
@@ -279,8 +279,61 @@ def _call(shape, gamma, inv, interpret, mat, ns=0, dtype="float64", rdtype="floa
                           compiler_params=_launch(nvidia, interpret, _cells(sizes)))
 
 
+def _load_w(w_ref, base, tile, p, shape, boundary, nc, offset):
+    """Load primitive tile at cell offset `p` from padded `w_ref` (boundary=None) or unpadded `w_ref`
+    with on-the-fly ghost mapping (boundary 0=periodic, 1=outflow, 2=reflective, 4=diode)."""
+    from jax.experimental import pallas as pl
+    ndim = len(tile)
+    if boundary is None:
+        idx = tuple(pl.ds(base[a] + offset + p[a], tile[a]) for a in range(ndim))
+        return [w_ref[(c,) + idx] for c in range(nc)]
+    raw, idxs = [], []
+    for a in range(ndim):
+        c = base[a] + offset + p[a] + jnp.arange(tile[a])
+        n = shape[a]
+        raw.append(c)
+        if boundary == 0:
+            idx = jnp.where(c < 0, c + n, jnp.where(c >= n, c - n, c))
+        elif boundary == 2:
+            idx = jnp.where(c < 0, -1 - c, jnp.where(c >= n, 2 * n - 1 - c, c))
+        else:
+            idx = jnp.clip(c, 0, n - 1)
+        idxs.append(idx.reshape(tuple(tile[k] if k == a else 1 for k in range(ndim))))
+    vals = [w_ref[(c,) + tuple(idxs)] for c in range(nc)]
+    if boundary == 2:
+        for a in range(ndim):
+            c = raw[a]
+            oob = ((c < 0) | (c >= shape[a])).reshape(
+                tuple(tile[k] if k == a else 1 for k in range(ndim)))
+            vals[1 + a] = jnp.where(oob, -vals[1 + a], vals[1 + a])
+    elif boundary == 4:
+        for a in range(ndim):
+            c = raw[a]
+            lo = (c < 0).reshape(tuple(tile[k] if k == a else 1 for k in range(ndim)))
+            hi = (c >= shape[a]).reshape(tuple(tile[k] if k == a else 1 for k in range(ndim)))
+            v = vals[1 + a]
+            vals[1 + a] = jnp.where(lo, jnp.minimum(v, 0.0), jnp.where(hi, jnp.maximum(v, 0.0), v))
+    return vals
+
+
+def _cons_to_prim_tile(Un, gamma, ndim, floors):
+    """Primitive [rho, v..., P] from conservative tile list Un (matches hydro/conversions.py)."""
+    rho = Un[0] if floors is None else jnp.maximum(Un[0], floors[0])
+    inv_rho = 1.0 / rho
+    vs = [Un[1 + d] * inv_rho for d in range(ndim)]
+    ke = 0.5 * rho * sum(v * v for v in vs)
+    if floors is None:
+        P = (gamma - 1.0) * (Un[ndim + 1] - ke)
+    else:
+        _, smallc = floors
+        smalle = smallc ** 2 / gamma / (gamma - 1.0)
+        P = (gamma - 1.0) * jnp.maximum(Un[ndim + 1] - ke, smalle * rho)
+    return [rho] + vs + [P]
+
+
 @functools.lru_cache(maxsize=None)
-def _predict_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, limiter=0):
+def _predict_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, limiter=0,
+                  boundary=None):
     """Pass A: W_half on cells -1 .. N per axis, shape (ndim + 2, N+2, ...), once per cell."""
     from jax.experimental import pallas as pl
     if not interpret:
@@ -290,6 +343,7 @@ def _predict_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, limi
     tile, _ = split_tiles(shape, rdtype != dtype or dtype == "float32")
     nc, mixed = ndim + 2, rdtype != dtype
     grid = tuple(-(-M[a] // tile[a]) for a in range(ndim))
+    off = 1 if boundary is None else -1
 
     def kernel(k_ref, w_ref, o_ref):
         dt = k_ref[0]
@@ -298,10 +352,9 @@ def _predict_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, limi
         base = tuple(jnp.minimum(pl.program_id(a) * tile[a], M[a] - tile[a]) for a in range(ndim))
         Wc_ = {}
 
-        def W(p):                         # cell i of W_half is W_pad index i + 1
+        def W(p):
             if p not in Wc_:
-                idx = tuple(pl.ds(base[a] + 1 + p[a], tile[a]) for a in range(ndim))
-                Wc_[p] = [w_ref[(c,) + idx] for c in range(nc)]
+                Wc_[p] = _load_w(w_ref, base, tile, p, shape, boundary, nc, off)
             return Wc_[p]
 
         o = (0,) * ndim
@@ -319,7 +372,7 @@ def _predict_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, limi
 
 @functools.lru_cache(maxsize=None)
 def _faces_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, solver="hllc",
-                limiter=0, mass_flux=False, guard=False, report=False):
+                limiter=0, mass_flux=False, guard=False, report=False, boundary=None):
     """Pass B: slopes (recomputed, cheap) and W_half (read) -> Riemann faces -> dU (mass_flux: and F_rho; report: and
     _own_faces); guard: slopes.face_guard_fn spec."""
     from jax.experimental import pallas as pl
@@ -327,16 +380,16 @@ def _faces_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, solver
     _, tile = split_tiles(shape, rdtype != dtype or dtype == "float32")
     nc, mixed = ndim + 2, rdtype != dtype
     grid = tuple(shape[a] // tile[a] for a in range(ndim))
+    off = 2 if boundary is None else 0
 
     def kernel(w_ref, wh_ref, o_ref, *f_refs):
         f_refs, r_ref = (f_refs[:-1], f_refs[-1]) if report else (f_refs, None)
         base = tuple(pl.program_id(a) * tile[a] for a in range(ndim))
         Wc_, wh_, sl_ = {}, {}, {}
 
-        def W(p):                         # interior cell p is W_pad index p + 2
+        def W(p):
             if p not in Wc_:
-                idx = tuple(pl.ds(base[a] + 2 + p[a], tile[a]) for a in range(ndim))
-                Wc_[p] = [w_ref[(c,) + idx] for c in range(nc)]
+                Wc_[p] = _load_w(w_ref, base, tile, p, shape, boundary, nc, off)
             return Wc_[p]
 
         def WH(p):                        # and W_half index p + 1
@@ -376,6 +429,139 @@ def _faces_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, solver
                + ((_report_out(shape, mat, guard),) if report else ()))
     return pl.pallas_call(kernel, out_shape=out, grid=grid, interpret=interpret,
                           compiler_params=_launch(nvidia, interpret, _cells(tile)))
+
+
+@functools.lru_cache(maxsize=None)
+def _faces_step_call(shape, gamma, inv, interpret, mat, dtype, rdtype, nvidia, solver="hllc",
+                     limiter=0, mass_flux=False, guard=False, report=False, boundary=None,
+                     in_place_u=False, return_prim_dt=False, cfl=0.0, floors=None):
+    """Fused Pass B: faces -> U_new = U + dt * dU (no dU buffer; optionally aliases U in-place and
+    emits next primitive W_next + per-tile CFL dt_min)."""
+    from jax.experimental import pallas as pl
+    ndim = len(shape)
+    _, tile = split_tiles(shape, rdtype != dtype or dtype == "float32")
+    nc, mixed = ndim + 2, rdtype != dtype
+    grid = tuple(shape[a] // tile[a] for a in range(ndim))
+    off = 2 if boundary is None else 0
+
+    def kernel(k_ref, u_ref, w_ref, wh_ref, uout_ref, *tail_refs):
+        pos = 0
+        if return_prim_dt:
+            wout_ref, dt_ref = tail_refs[pos], tail_refs[pos + 1]
+            pos += 2
+        f_refs = tail_refs[pos:pos + ndim] if mass_flux else ()
+        if mass_flux:
+            pos += ndim
+        r_ref = tail_refs[pos] if report else None
+
+        dt = k_ref[0]
+        pids = tuple(pl.program_id(a) for a in range(ndim))
+        base = tuple(pids[a] * tile[a] for a in range(ndim))
+        Wc_, wh_, sl_ = {}, {}, {}
+
+        def W(p):
+            if p not in Wc_:
+                Wc_[p] = _load_w(w_ref, base, tile, p, shape, boundary, nc, off)
+            return Wc_[p]
+
+        def WH(p):
+            if p not in wh_:
+                idx = tuple(pl.ds(base[a] + 1 + p[a], tile[a]) for a in range(ndim))
+                wh_[p] = [wh_ref[(c,) + idx] for c in range(nc)]
+            return wh_[p]
+
+        def slope(p, d):
+            if (p, d) not in sl_:
+                sl_[(p, d)] = _slope(W(p), W(_sh(p, d, -1)), W(_sh(p, d, 1)), limiter, nc)
+            return sl_[(p, d)]
+
+        def face(p, d):
+            q = _sh(p, d, 1)
+            return _face(WH(p), slope(p, d), WH(q), slope(q, d), d, gamma, nc,
+                         dtype if mixed else None, solver, ndim, W(p), W(q), guard)
+
+        o = (0,) * ndim
+        dU, own = None, []
+        for d in range(ndim):
+            (Fm, _, mR), (Fp, mL, _) = face(_sh(o, d, -1), d), face(o, d)
+            own += [mR, mL]
+            if mass_flux:
+                _store_mass_flux(f_refs, d, base, tile, Fm, Fp)
+            contrib = [(a - b) * inv[d] for a, b in zip(Fm, Fp)]
+            dU = contrib if dU is None else [x + y for x, y in zip(dU, contrib)]
+
+        idx = tuple(pl.ds(base[a], tile[a]) for a in range(ndim))
+        Un = [u_ref[(c,) + idx] + dt * dU[c] for c in range(nc)]
+        for c in range(nc):
+            uout_ref[(c,) + idx] = Un[c]
+        if return_prim_dt:
+            Wn = _cons_to_prim_tile(Un, gamma, ndim, floors)
+            for c in range(nc):
+                wout_ref[(c,) + idx] = Wn[c].astype(rdtype) if mixed else Wn[c]
+            cs = jnp.sqrt(gamma * Wn[ndim + 1] / Wn[0])
+            dt_cell = cfl / sum((jnp.abs(Wn[1 + d]) + cs) * inv[d] for d in range(ndim))
+            dt_ref[pids] = jnp.min(jnp.where(jnp.isnan(dt_cell), -jnp.inf, dt_cell))
+        if report:
+            r_ref[idx] = _own_faces(own)
+
+    outs = [jax.ShapeDtypeStruct((nc,) + tuple(shape), jnp.dtype(dtype), manual_axis_type=mat)]
+    if return_prim_dt:
+        outs.append(jax.ShapeDtypeStruct((nc,) + tuple(shape), jnp.dtype(rdtype), manual_axis_type=mat))
+        outs.append(jax.ShapeDtypeStruct(grid, jnp.dtype(dtype), manual_axis_type=mat))
+    if mass_flux:
+        outs.extend(_faces_out(shape, dtype, mat))
+    if report:
+        outs.append(_report_out(shape, mat, guard))
+    out = outs[0] if len(outs) == 1 else tuple(outs)
+    kw = {"input_output_aliases": {1: 0}} if (in_place_u and not interpret) else {}
+    return pl.pallas_call(kernel, out_shape=out, grid=grid, interpret=interpret,
+                          compiler_params=_launch(nvidia, interpret, _cells(tile)), **kw)
+
+
+def step(U, W, dt, *, gamma, inv, cfl=None, boundary=None, recon32=False,
+         riemann_solver="hllc", limiter=0, mass_flux=False, face_guard=False,
+         floors=None, report=False, in_place_u=False, return_prim_dt=False):
+    """Fused split Pallas hydro update U -> U + dt * dU without allocating dU.
+    boundary=None: W is a 2-ghost pad (nc, N+4, ...); boundary in (0,1,2,4): W is unpadded (nc, N, ...).
+    in_place_u=True: aliases U -> U_new inside Pallas (requires donate_argnums on the enclosing jit).
+    return_prim_dt=True: also returns (W_next, dt_local) from the same pass."""
+    ndim = U.ndim - 1
+    dtype = jnp.dtype(U.dtype)
+    rdtype = jnp.dtype("float32") if recon32 else dtype
+    U = _strong(U, dtype)
+    W = _strong(W, rdtype)
+    shape = tuple(int(n) for n in U.shape[1:])
+    k = jnp.stack([jnp.asarray(dt, dtype), jnp.zeros((), dtype)])
+    mat = getattr(jax.typeof(U), "mat", None)
+    interpret = jax.default_backend() == "cpu"
+    nvidia = not interpret and jax.devices()[0].device_kind.upper().startswith("NVIDIA")
+    g, invt = float(gamma), tuple(float(v) for v in inv[:ndim])
+    lim = int(limiter)
+    bc = None if boundary is None else int(boundary)
+    fl = None if floors is None else (float(floors[0]), float(floors[1]))
+    cfl_f = float(cfl) if return_prim_dt else 0.0
+
+    W_half = _predict_call(shape, g, invt, interpret, mat, dtype.name, rdtype.name, nvidia,
+                           lim, bc)(k, W)
+    out = _faces_step_call(shape, g, invt, interpret, mat, dtype.name, rdtype.name, nvidia,
+                           riemann_solver, lim, bool(mass_flux), face_guard or False,
+                           bool(report), bc, bool(in_place_u), bool(return_prim_dt),
+                           cfl_f, fl)(k, U, W, W_half)
+    if not (return_prim_dt or mass_flux or report):
+        return out
+    pos = 1
+    U_new = out[0]
+    res = [U_new]
+    if return_prim_dt:
+        res.append(out[pos])
+        res.append(jnp.min(out[pos + 1]))
+        pos += 2
+    if mass_flux:
+        res.append(tuple(out[pos:pos + ndim]))
+        pos += ndim
+    if report:
+        res.append(out[pos])
+    return tuple(res)
 
 
 def divergence(W_pad, dt, *, gamma, inv, n_scalars=0, recon32=False, split=None,

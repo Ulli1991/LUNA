@@ -103,9 +103,13 @@ def _muscl_hancock_3d(W_pad, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_
     Wp = W_pad.astype(jnp.float32) if recon32 else W_pad
     Wc = Wp[:, 1:-1, 1:-1, 1:-1]
 
+    n_cells = Wc.shape[1] * Wc.shape[2] * Wc.shape[3]
+    use_barrier = n_cells > 256 ** 3
+
     dWx = compute_slope_x_3d_from_padded(Wp, limiter)
     A_dW = apply_primitive_jacobian_3d_x(Wc, dWx * inv_dx, gamma)
-    A_dW = lax.optimization_barrier(A_dW)
+    if use_barrier:
+        A_dW = lax.optimization_barrier(A_dW)
 
     dWy = compute_slope_y_3d_from_padded(Wp, limiter)
     A_dW = A_dW + apply_primitive_jacobian_3d_y(Wc, dWy * inv_dy, gamma)
@@ -114,10 +118,11 @@ def _muscl_hancock_3d(W_pad, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_
     A_dW = A_dW + apply_primitive_jacobian_3d_z(Wc, dWz * inv_dz, gamma)
 
     W_half = Wc - 0.5 * jnp.asarray(dt, Wp.dtype) * A_dW
+    slopes = None if use_barrier else (dWx, dWy, dWz)
 
     def _sweep(d, Wp, W_half, W_pad):
-        """Axis-``d`` contribution to dU (slope recomputed locally)."""
-        dW = _SLOPE_3D[d](Wp, limiter)
+        """Axis-``d`` contribution to dU (slope recomputed locally when bounding memory)."""
+        dW = _SLOPE_3D[d](Wp, limiter) if slopes is None else slopes[d]
         Wr = guard((W_half + 0.5 * dW).astype(W_pad.dtype), Wc, 4).astype(W_pad.dtype)
         Wl = guard((W_half - 0.5 * dW).astype(W_pad.dtype), Wc, 4).astype(W_pad.dtype)
         if wide:
@@ -149,8 +154,13 @@ def _muscl_hancock_3d(W_pad, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_
             return dU_d, jnp.concatenate([F_l[0], F_int[0], F_r[0]], axis=d)
         return dU_d
 
-    # The y/z inputs go through the barrier with x, else XLA fuses all three sweeps.
     ins = (Wp, W_half, W_pad)
+    if not use_barrier:
+        if mass_flux:
+            (dU, fx), (dy, fy), (dz, fz) = _sweep(0, *ins), _sweep(1, *ins), _sweep(2, *ins)
+            return dU + dy + dz, (fx, fy, fz)
+        return _sweep(0, *ins) + _sweep(1, *ins) + _sweep(2, *ins)
+    # The y/z inputs go through the barrier with x, else XLA fuses all three sweeps.
     if mass_flux:
         (dU, fx), *ins = lax.optimization_barrier((_sweep(0, *ins), *ins))
         (dy, fy), (dz, fz) = _sweep(1, *ins), _sweep(2, *ins)

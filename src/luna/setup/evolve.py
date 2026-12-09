@@ -117,6 +117,32 @@ def release_initial(init, physics):
             stage.carry0 = None
 
 
+def _can_fast_hydro(physics):
+    """Pure hydro with the 2-kernel in-place Pallas stepper (no stages, gravity, projections, scalars, or budgets)."""
+    h = physics.hydro
+    return (h is not None and getattr(h, "step_fast_report", None) is not None
+            and getattr(h, "init_prim_dt", None) is not None
+            and not physics.stages and not physics.projections and physics.gravity is None
+            and getattr(h, "face_mass", None) is None and not getattr(h, "scalars", None)
+            and getattr(h, "step_flux", None) is None)
+
+
+def _clamp_dt(dt, state, physics, target):
+    """Cap `dt` by clock and snap to `target`, raising on non-finite or underflowing dt."""
+    dt = physics.clock.cap(dt, state.t)
+    require_finite(dt, what="dt", step=state.step, t=state.t,
+                   hint="last good snapshot is the newest in the output dir; lower CFL "
+                        "or check the source terms.")
+    remaining = target - state.t
+    if dt >= remaining:
+        return remaining, target
+    t_new = state.t + dt
+    if not t_new > state.t and remaining < float("inf"):
+        raise RuntimeError(f"dt {dt:.3e} at step {state.step} (t={state.t:.6e}) is below the "
+                           "clock's resolution: t + dt == t, the run cannot advance.")
+    return dt, t_new
+
+
 def evolve(cfg, init, physics, mesh, is_main=True):
     """The run from the initial state to the end of the clock (or max_steps)."""
     from luna.setup.outputs import Outputs
@@ -126,6 +152,7 @@ def evolve(cfg, init, physics, mesh, is_main=True):
     release_initial(init, physics)
     if physics.gravity is not None:
         state = physics.gravity.init(state)
+    fast_hydro = _can_fast_hydro(physics)
     if physics.hydro is not None:
         if os.environ.get("LUNA_MEM_REPORT"):
             # what the device holds before the first compiled step, and its
@@ -136,7 +163,7 @@ def evolve(cfg, init, physics, mesh, is_main=True):
             print(f"[mem] rank {jax.process_index()}: in use "
                   f"{m.get('bytes_in_use', 0) / GiB:.2f} GiB of limit "
                   f"{m.get('bytes_limit', 0) / GiB:.2f} GiB before the first step", flush=True)
-        physics.hydro.warmup(state.U, is_main)
+        physics.hydro.warmup(state.U, is_main, fast=fast_hydro)
     out.start(state)
     label_methods(out, "outputs", ("diagnostics", "snapshot", "checkpoint", "progress"))
     every = int(getattr(cfg, "timing_every", 0) or 0)
@@ -146,17 +173,48 @@ def evolve(cfg, init, physics, mesh, is_main=True):
     if physics.hydro is not None and getattr(physics.hydro, "step_report", None) is not None:
         from luna.setup.face_report import FaceLog
         out.face_log = FaceLog(cfg, physics.hydro.grid, is_main)
+    fast_carry = physics.hydro.init_prim_dt(state.U) if fast_hydro else None
     while not physics.clock.finished(state.t) and (max_steps <= 0 or state.step < max_steps):
         timer = timing.timer(state.step + 1) if timing is not None else None
         if timer is None:
-            state, dt = loop_step(state, physics, out)
+            if fast_hydro:
+                state, dt, fast_carry = _loop_step_fast(state, fast_carry, physics, out)
+            else:
+                state, dt = loop_step(state, physics, out)
         else:
             with timer:
-                state, dt = loop_step(state, physics, out, timer)
+                if fast_hydro:
+                    state, dt, fast_carry = _loop_step_fast(state, fast_carry, physics, out, timer)
+                else:
+                    state, dt = loop_step(state, physics, out, timer)
             timing.record(timer, state, dt)
     if getattr(out, "face_log", None) is not None:
         out.face_log.finish()
     return out.finish(state)
+
+
+def _loop_step_fast(state, fast_carry, physics, out, timer=None):
+    """Pure-hydro fast path: reuses W and CFL dt fused into the previous step's faces kernel."""
+    W, dt_cfl = fast_carry
+    log = getattr(out, "face_log", None)
+    try:
+        dt_raw = run_part("dt.hydro", lambda: float(dt_cfl), timer)
+        dt, t_new = _clamp_dt(dt_raw, state, physics, out.target(state.t))
+    except RuntimeError:
+        if log is not None:
+            log.flush()
+        raise
+    if log is not None:
+        log.flush()
+    U0 = state.U
+    state = state.update(U=None)            # release old U reference so donate_argnums reuses its buffer
+    U1, W1, dt_next, rep = run_part("hydro", lambda: physics.hydro.step_fast_report(U0, W, dt), timer)
+    U0 = W = None
+    state = state.update(U=U1, t=t_new, a=physics.clock.scale(t_new), step=state.step + 1)
+    if log is not None:
+        log.push(rep, state.step, float(t_new))
+    run_part("outputs", lambda: out.after_step(state, dt), timer)
+    return state, dt, (W1, dt_next)
 
 
 def loop_step(state, physics, out, timer=None):
