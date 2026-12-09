@@ -129,22 +129,131 @@ def observed(U):
     return jnp.concatenate([jnp.log(U[0] / RHO0)[None], U[1:4] / U[0] / CS])
 
 
-def make_loss(with_params, init, *, n_steps, every, dt, norm, ckpt="revolve", snaps=16):
-    """loss(theta, U0, targets, table): the mean over j = 1..n_steps/every of
-    |obs(U_{j every}) - targets[j]|^2 / norm (norm = var ln rho, var v per
-    component, weighted 1 : 3), rolled out from U0 on the coarse grid."""
+def _fft_shells(n, k_lo=4, k_hi=40, k_nyq=48):
+    """Precomputed integer shell bin indices and counts for rfftn of an n^3 cube."""
+    import jax.numpy as jnp
+    kx = np.fft.fftfreq(n) * n
+    ky = np.fft.fftfreq(n) * n
+    kz = np.fft.rfftfreq(n) * n
+    kk = np.sqrt(kx[:, None, None] ** 2 + ky[None, :, None] ** 2 + kz[None, None, :] ** 2)
+    kb = np.clip(np.rint(kk).astype(np.int32), 0, n // 2)
+    # rfftn weight: kz=0 and kz=n/2 appear once, interior kz modes represent +/- kz
+    wt = np.full(kz.shape, 2.0, dtype=np.float64)
+    wt[0] = 1.0
+    if n % 2 == 0:
+        wt[-1] = 1.0
+    wt3 = np.broadcast_to(wt[None, None, :], kk.shape)
+    cnt = np.bincount(kb.ravel(), weights=wt3.ravel(), minlength=n // 2 + 1)
+    cnt = np.maximum(cnt, 1.0)
+    k_hi = min(k_hi, n // 2 - 1)
+    k_nyq = min(k_nyq, n // 2)
+    return (jnp.asarray(kb.ravel()), jnp.asarray(wt3.ravel()), jnp.asarray(cnt),
+            slice(k_lo, k_hi + 1), slice(k_nyq, n // 2 + 1))
+
+
+def make_loss(with_params, init, *, n_steps, every, dt, norm, ckpt="revolve", snaps=16,
+              w_grad=0.0, w_spec=0.0, w_ring=0.0, k_coh=16.0):
+    """loss(theta, U0, targets, table): rolled out from U0 on the coarse grid.
+
+    Default (`w_grad=w_spec=w_ring=0`) is the exact unweighted mean over
+    j = 1..n_steps/every of |obs(U_{j every}) - targets[j]|^2 / norm.
+    When `w_grad > 0` or `w_spec > 0` (used by 3D SiL training):
+      1. Coherent time-discounted trajectory + spatial-gradient MSE
+         weighted by 1 / (1 + k / k_coh) so chaotic late-step phase drift
+         cannot wash out the flux correction (eliminating double-penalty collapse).
+      2. Phase-invariant 3D Fourier log-power-spectrum + multi-lag increment
+         matching across resolved inertial/bottleneck shells k in [4, 40], plus
+         a high-k (k >= 48) anti-ringing guard against grid-scale checkerboards.
+    """
     import jax
     import jax.numpy as jnp
+    from jax.sharding import NamedSharding, PartitionSpec as P
     from luna.setup.evolve import step
     from luna.time_integration.revolve import revolve_rollout
+    from luna.utils.halo_exchange_shardmap import make_halo_shardmap
+    from luna.utils.shmap import shard_map
     if n_steps % every:
         raise ValueError(f"n_steps={n_steps} not a multiple of every={every}")
     J = n_steps // every
     w = jnp.asarray([1.0 / norm[0]] + [1.0 / (3.0 * norm[1])] * 3)
+    multi_scale = (w_grad > 0.0) or (w_spec > 0.0) or (w_ring > 0.0)
 
-    def mse(U, tgt):
-        d = observed(U) - tgt
-        return jnp.sum(w * jnp.mean(d * d, axis=(1, 2, 3)))
+    if not multi_scale:
+        def step_loss(U, tgt, k_step):
+            d = observed(U) - tgt
+            return jnp.sum(w * jnp.mean(d * d, axis=(1, 2, 3)))
+        denom = float(J)
+    else:
+        mesh = init.U.sharding.mesh
+        halo1 = make_halo_shardmap(mesh, 3)
+        spec4 = P(None, *SPEC)
+        rep4 = NamedSharding(mesh, P())
+        nx = int(init.U.shape[1])
+        kb_flat, wt_flat, cnt_bins, sl_mid, sl_nyq = _fft_shells(nx)
+        n_bins = int(cnt_bins.shape[0])
+
+        def _grad_diff_local(obs, tgt):
+            dg = halo1(obs - tgt, 0, 3, width=1)
+            gx = dg[:, 2:, 1:-1, 1:-1] - dg[:, 1:-1, 1:-1, 1:-1]
+            gy = dg[:, 1:-1, 2:, 1:-1] - dg[:, 1:-1, 1:-1, 1:-1]
+            gz = dg[:, 1:-1, 1:-1, 2:] - dg[:, 1:-1, 1:-1, 1:-1]
+            return gx * gx + gy * gy + gz * gz
+
+        grad_sq = shard_map(_grad_diff_local, mesh=mesh, in_specs=(spec4, spec4), out_specs=spec4)
+
+        def _spectra(obs_rep):
+            # obs_rep is replicated (4, N, N, N): [ln(rho/rho0), vx/cs, vy/cs, vz/cs]
+            rho_r = jnp.exp(obs_rep[0])
+            dr = rho_r / jnp.mean(rho_r) - 1.0
+            n3 = float(nx ** 3)
+            fr = jnp.abs(jnp.fft.rfftn(dr) / n3) ** 2
+            pr = jnp.bincount(kb_flat, weights=(fr.ravel() * wt_flat), length=n_bins)
+            pv = jnp.zeros((n_bins,), dtype=obs_rep.dtype)
+            for c in range(1, 4):
+                fv = jnp.abs(jnp.fft.rfftn(obs_rep[c]) / n3) ** 2
+                pv = pv + jnp.bincount(kb_flat, weights=(fv.ravel() * wt_flat), length=n_bins)
+            return pr, pv
+
+        # Normalize time-discounted trajectory weights across j = 1..J so magnitude is O(1)
+        ks = np.arange(1, J + 1) * every
+        tw_np = 1.0 / (1.0 + (ks - every) / float(k_coh))
+        tw_sum = float(np.sum(tw_np))
+
+        def step_loss(U, tgt, k_step):
+            obs = observed(U)
+            d = obs - tgt
+            l_pt = jnp.sum(w * jnp.mean(d * d, axis=(1, 2, 3)))
+            gsq = grad_sq(obs, tgt)
+            l_gr = jnp.sum(w * jnp.mean(gsq, axis=(1, 2, 3)))
+            wt_t = (1.0 / (1.0 + (k_step.astype(U.dtype) - float(every)) / float(k_coh))) * (float(J) / tw_sum)
+            total = wt_t * (l_pt + w_grad * l_gr)
+            if w_spec > 0.0 or w_ring > 0.0:
+                obs_g = jax.lax.with_sharding_constraint(obs, rep4)
+                tgt_g = jax.lax.with_sharding_constraint(tgt, rep4)
+                pr, pv = _spectra(obs_g)
+                pr_t, pv_t = _spectra(tgt_g)
+                eps = 1.0e-12
+                dl_r = jnp.log(pr[sl_mid] + eps) - jnp.log(pr_t[sl_mid] + eps)
+                dl_v = jnp.log(pv[sl_mid] + eps) - jnp.log(pv_t[sl_mid] + eps)
+                # Also match multi-lag S2(l) increments (lags 1, 2, 4, 8) and sigma_s^2
+                l_s2 = jnp.zeros((), U.dtype)
+                for lag in (1, 2, 4, 8):
+                    for ax in (0, 1, 2):
+                        dv = jnp.mean(jnp.sum((jnp.roll(obs_g[1:4], -lag, axis=ax + 1) - obs_g[1:4]) ** 2, axis=0))
+                        dv_t = jnp.mean(jnp.sum((jnp.roll(tgt_g[1:4], -lag, axis=ax + 1) - tgt_g[1:4]) ** 2, axis=0))
+                        ds = jnp.mean((jnp.roll(obs_g[0], -lag, axis=ax) - obs_g[0]) ** 2)
+                        ds_t = jnp.mean((jnp.roll(tgt_g[0], -lag, axis=ax) - tgt_g[0]) ** 2)
+                        l_s2 = l_s2 + (jnp.log(dv + eps) - jnp.log(dv_t + eps)) ** 2 \
+                                    + 0.5 * (jnp.log(ds + eps) - jnp.log(ds_t + eps)) ** 2
+                l_s2 = l_s2 / 12.0
+                l_sp = 0.5 * (jnp.mean(dl_r * dl_r) + jnp.mean(dl_v * dl_v)) + 0.5 * l_s2
+                # High-k anti-ringing penalty: penalize ONLY excess power above target at k >= 48
+                ex_r = jax.nn.relu(jnp.log(pr[sl_nyq] + eps) - jnp.log(pr_t[sl_nyq] + eps))
+                ex_v = jax.nn.relu(jnp.log(pv[sl_nyq] + eps) - jnp.log(pv_t[sl_nyq] + eps))
+                l_rg = 0.5 * (jnp.mean(ex_r * ex_r) + jnp.mean(ex_v * ex_v))
+                total = total + w_spec * l_sp + w_ring * l_rg
+            return total
+        denom = float(J)
 
     def one(carry, theta, targets):
         st, L = carry
@@ -152,7 +261,7 @@ def make_loss(with_params, init, *, n_steps, every, dt, norm, ckpt="revolve", sn
         k = st.step
         L = L + jax.lax.cond(
             k % every == 0,
-            lambda: mse(st.U, jax.lax.dynamic_index_in_dim(targets, k // every, 0, False)),
+            lambda: step_loss(st.U, jax.lax.dynamic_index_in_dim(targets, k // every, 0, False), k),
             lambda: jnp.zeros((), st.U.dtype))
         return st, L
 
@@ -164,7 +273,7 @@ def make_loss(with_params, init, *, n_steps, every, dt, norm, ckpt="revolve", sn
         def loss(theta, U0, targets, table):
             st = state0(phys0, init, U0, table)
             _, L = roll(theta, (st, jnp.zeros((), U0.dtype)), targets)
-            return L / J
+            return L / denom
     else:
         def loss(theta, U0, targets, table):
             st = state0(phys0, init, U0, table)
@@ -174,7 +283,7 @@ def make_loss(with_params, init, *, n_steps, every, dt, norm, ckpt="revolve", sn
                 return one(c, theta, targets), None
             (_, L), _ = jax.lax.scan(body, (st, jnp.zeros((), U0.dtype)), None,
                                     length=n_steps)
-            return L / J
+            return L / denom
     return loss
 
 
@@ -522,8 +631,9 @@ def mode_train(argv, offline=False):
     from luna.sources.ml_corrector import (adam_init, adam_step, cnn3d_init, param_count,
                                            save_corrector3d)
     p = _args(argv, ref="", out="", mesh="1,1,1", unroll="8,32,128", iters="200,200,200",
-              every="4", width="16", depth="3", amp="1.0", lr="3e-4", seed="0",
-              train="", snaps="16", ckpt="revolve", init="", log_every="10", kind="sep")
+              every="4", width="32", depth="4", amp="1.0", lr="1e-3", seed="0",
+              train="", snaps="16", ckpt="revolve", init="", log_every="10", kind="dense",
+              w_grad="0.5", w_spec="0.4", w_ring="1.0", k_coh="16.0", reset_opt="1")
     ref, out = p["ref"], p["out"]
     meta = load_meta(ref)
     depth, width = int(p["depth"]), int(p["width"])
@@ -534,6 +644,9 @@ def mode_train(argv, offline=False):
     dt = meta["dtc"]
     norm = _norm(ref, meta, lo, sh)
     unrolls = [1] if offline else [int(x) for x in p["unroll"].split(",")]
+    lr_vals = [float(x) for x in p["lr"].split(",")]
+    if len(lr_vals) == 1:
+        lr_vals = lr_vals * len(unrolls)
     iters = [int(x) for x in p["iters"].split(",")]
     every = 1 if offline else int(p["every"])
     key = jax.random.PRNGKey(int(p["seed"]))
@@ -550,16 +663,25 @@ def mode_train(argv, offline=False):
     rng = np.random.default_rng(int(p["seed"]))
     if jax.process_index() == 0:
         os.makedirs(out, exist_ok=True)
+    w_grad = float(p["w_grad"])
+    w_spec = 0.0 if offline else float(p["w_spec"])
+    w_ring = 0.0 if offline else float(p["w_ring"])
+    k_coh = float(p["k_coh"])
     _say(f"TRAIN {'offline' if offline else 'sil'} nc={meta['nc']} mach={meta['mach']} "
-         f"params={param_count(theta)} unroll={unrolls} iters={iters} every={every} "
+         f"kind={p['kind']} width={width} depth={depth} params={param_count(theta)} "
+         f"unroll={unrolls} iters={iters} every={every} lr={lr_vals} "
+         f"w_grad={w_grad} w_spec={w_spec} w_ring={w_ring} k_coh={k_coh} "
          f"window n0 in [{lo},{hi}) norm={norm} devices={jax.device_count()} "
          f"processes={jax.process_count()}")
     hist = []
     it_all = 0
-    for K, n_it in zip(unrolls, iters):
+    for stg_idx, (K, n_it, lr_base) in enumerate(zip(unrolls, iters, lr_vals)):
+        if stg_idx > 0 and p["reset_opt"] == "1":
+            opt = adam_init(theta)
         J = K // every
         loss = make_loss(with_params, init, n_steps=K, every=every, dt=dt, norm=norm,
-                         ckpt=p["ckpt"], snaps=int(p["snaps"]))
+                         ckpt=p["ckpt"], snaps=int(p["snaps"]),
+                         w_grad=w_grad, w_spec=w_spec, w_ring=w_ring, k_coh=k_coh)
         vg = jax.jit(jax.value_and_grad(loss))
         for it in range(n_it):
             n0 = int(rng.integers(lo, hi - K + 1))
@@ -579,7 +701,7 @@ def mode_train(argv, offline=False):
                 continue
             gn = float(jnp.sqrt(sum(jnp.sum(x ** 2) for x in jax.tree.leaves(g))))
             g = jax.tree.map(lambda x: x * min(1.0, 1.0 / (gn + 1e-30)), g)
-            lr = float(p["lr"]) * min(1.0, (it_all + 1) / 20.0)
+            lr = lr_base * min(1.0, (it + 1) / 15.0)
             theta, opt = adam_step(g, theta, opt, lr)
             hist.append([it_all, K, n0, L, gn, t_g, t_io, _peak_gib()])
             if it % int(p["log_every"]) == 0 or it == n_it - 1:
@@ -608,9 +730,12 @@ def mode_eval(argv):
     meta = load_meta(ref)
     names = ["coarse"] + [w for w in p["weights"].split(",") if w]
     depth = int(p["depth"])
+    amp_eval = "1.0"
     if len(names) > 1:
-        depth = len(load_corrector3d(names[1])[0])
-    cfgc, init, with_params, _ = _coarse_setup(p, meta, depth)
+        th0, m0 = load_corrector3d(names[1])
+        depth = len(th0)
+        amp_eval = str(m0["amp"])
+    cfgc, init, with_params, _ = _coarse_setup(dict(p, amp=amp_eval), meta, depth)
     sh = init.U.sharding
     A = np.load(os.path.join(ref, "forcing.npy"))
     n0, steps, every = int(p["n0"]), int(p["steps"]), int(p["every"])
