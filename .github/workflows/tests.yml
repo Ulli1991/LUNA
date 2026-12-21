@@ -290,3 +290,37 @@ jobs:
             cpu8.json
             dev2.json
 
+  alarm:
+    # One open issue labelled ci-red while a CPU job fails on main: a comment per red run naming the failed
+    # jobs and the last green commit (the first bad one is in that range), closed by the next green run.
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [fast, sharded, lint, full-cpu8, multi-dev2, amuse-cpu8, coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      actions: read
+    steps:
+      - name: Open, update or close the ci-red issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          failed=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.key != "coverage" and .value.result == "failure") | .key' | xargs)
+          cov=$(echo "$NEEDS" | jq -r '.coverage.result')
+          issue=$(gh issue list --label ci-red --state open --json number --jq '.[0].number // empty')
+          if [ -z "$failed" ]; then
+            if [ -n "$issue" ]; then gh issue close "$issue" --comment "Green at ${GITHUB_SHA::9}: $RUN_URL (coverage: $cov)"; fi
+            exit 0
+          fi
+          green=$(gh run list --workflow tests --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          body="$GITHUB_EVENT_NAME run at ${GITHUB_SHA::9} failed: $failed (coverage: $cov). $RUN_URL
+          Last green run on main: ${green:0:9}; the first bad commit is in git log ${green:0:9}..${GITHUB_SHA::9}."
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh label create ci-red --color B60205 --description "a CPU job of the tests workflow fails on main" --force
+            gh issue create --title "CI red on main" --label ci-red --body "$body"
+          fi
