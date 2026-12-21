@@ -110,3 +110,50 @@ def test_muscl_hancock_hot_halo_arepo_vs_cgs_bitwise():
         out.append(np.asarray(U) / np.array([sa, sa * sb, sa * sb * sb])[:, None])
     assert np.all(np.isfinite(out[0]))
     assert np.array_equal(out[0], out[1]), np.max(np.abs(out[0] - out[1]) / (np.abs(out[0]) + 1e-300))
+
+
+def _cloud(n=16, seed=3):
+    """A lumpy off-centre cloud, O(1) density (positive)."""
+    rng = np.random.default_rng(seed)
+    x = (np.arange(n) + 0.5) / n
+    X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
+    r2 = (X - 0.6) ** 2 + (Y - 0.45) ** 2 + 2.0 * (Z - 0.4) ** 2
+    return np.exp(-r2 / 0.02) * (1.0 + 0.1 * rng.random((n, n, n)))
+
+
+@pytest.mark.parametrize("a", [2.0 ** -100, 2.0 ** -70, 2.0 ** 70])
+@pytest.mark.parametrize("c", [1.0, 2.0 ** 10])
+def test_multipole_faces_are_unit_covariant(a, c):
+    """faces(a rho, c dx) == a c^2 faces(rho, dx) bit for bit (was off by 0.16 to 800 with `+ 1e-30`)."""
+    from luna.gravity.poisson_bc import multipole_dirichlet_face_values as faces
+    rho, dx = _cloud(), 1.0 / 16
+    ref = np.asarray(faces(jnp.asarray(rho), dx, 1.0))
+    out = np.asarray(faces(jnp.asarray(a * rho), c * dx, 1.0)) / (a * c * c)
+    assert np.array_equal(out, ref), np.max(np.abs(out - ref)) / np.max(np.abs(ref))
+    assert np.all(np.asarray(faces(jnp.zeros_like(jnp.asarray(rho)), dx, 1.0)) == 0.0)
+
+
+def test_sharded_multipole_faces_are_unit_covariant():
+    """The shard_map face values (gravity/isolated.py) scale with the source bit for bit, also on 2 x 1 x 1."""
+    from jax.sharding import Mesh, PartitionSpec as P
+
+    from luna.gravity.isolated import _face_phi
+    try:
+        from jax import shard_map
+    except ImportError:                       # older jax
+        from jax.experimental.shard_map import shard_map
+    n_dev = 2 if len(jax.devices()) >= 2 else 1
+    mesh = Mesh(np.array(jax.devices()[:n_dev]).reshape(n_dev, 1, 1), ("x", "y", "z"))
+    rho, dx = _cloud(), 1.0 / 16
+    keys = [(ax, side) for ax in range(3) for side in range(2)]
+
+    def body(r_l):
+        f = _face_phi(r_l, dx, 1.0, mesh, rho.shape)
+        return tuple(f[k][None] for k in keys)
+    specs = (P("x"), P("x"), P(None, "x"), P(None, "x"), P(None, "x"), P(None, "x"))
+    faces = jax.jit(shard_map(body, mesh=mesh, in_specs=P("x", "y", "z"), out_specs=specs, check_vma=False))
+    ref = [np.asarray(x) for x in faces(jnp.asarray(rho))]
+    for a in (2.0 ** -100, 2.0 ** 70):
+        out = [np.asarray(x) for x in faces(jnp.asarray(a * rho))]
+        for k, r_, o in zip(keys, ref, out):
+            assert np.array_equal(o / a, r_), (a, k, np.max(np.abs(o / a - r_)) / np.max(np.abs(r_)))

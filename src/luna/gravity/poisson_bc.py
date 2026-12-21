@@ -101,6 +101,12 @@ def tree_sum(a):
     return a[0]
 
 
+def _inv_or_zero(s):
+    """1/s, and 0 for s == 0 (no mass: the moments vanish, the centre does not matter); no unitful epsilon."""
+    nz = s != 0
+    return jnp.where(nz, 1.0 / jnp.where(nz, s, 1.0), 0.0)
+
+
 def multipole_dirichlet_face_values(rho, dx, fourpiG, l_max=2):
     """Multipole Φ at the box faces (Guillet & Teyssier 2011 §3); l_max=0 monopole, >=2 adds the quadrupole.
 
@@ -113,7 +119,7 @@ def multipole_dirichlet_face_values(rho, dx, fourpiG, l_max=2):
     # width, and the faces amplified it to 1e-11 between one device and the same grid gathered on a mesh
     w = rho * (dx ** 3)
     M_total = tree_sum(w)
-    inv_mass = 1.0 / (tree_sum(rho) + 1e-30)
+    inv_mass = _inv_or_zero(tree_sum(rho))
     x = (jnp.arange(Nx, dtype=jnp.float64) + 0.5) * dx
     y = (jnp.arange(Ny, dtype=jnp.float64) + 0.5) * dx
     z = (jnp.arange(Nz, dtype=jnp.float64) + 0.5) * dx
