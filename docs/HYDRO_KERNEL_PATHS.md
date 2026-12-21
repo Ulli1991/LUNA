@@ -123,7 +123,8 @@ its gain there is FP32 (1.3-1.6x) and memory.
 Default False; off, the step traces no new op (bitwise main's, `docs/history/CODE_NOTES.md`).
 
 - **`preserve_face_states`**: mini-ramses's positivity floors with `hydro_smallr`, `hydro_smallc` (code
-  units): floored primitives (`conversions.cons_to_prim_floored`, also for the CFL dt), the face trace
+  units; by default 1e-10 in Arepo units converted to `cfg.units`, the same gas in every unit system,
+  `units.ramses_floors`): floored primitives (`conversions.cons_to_prim_floored`, also for the CFL dt), the face trace
   guard and the Riemann-input floors (`slopes.ramses_face`, switched by `slopes.face_guard_fn`). Every dense
   path: 3-D narrow/wide/fused, face mass fluxes, `domain_face_fluxes_3d`, 1-D/2-D, Pallas fused and split
   (`_face` with the cell centres `W(p)`, `W(q)`). U is not floored. Refused with AMR and ORDER=0.

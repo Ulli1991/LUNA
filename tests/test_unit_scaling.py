@@ -242,3 +242,58 @@ def test_amr_flags_are_scale_invariant(crit):
         a = 2.0 ** k
         assert np.array_equal(flags(data * np.array([a, a, a * a])[None, :, None]), ref), (crit, k)
     assert not flags(0.0 * data).any()
+
+
+def _arepo_pow2(k_len, k_mass, k_vel):
+    """Arepo units with the base units times powers of two (exact factors between the two systems)."""
+    from luna.units import UnitSystem, arepo_unit_system
+    A = arepo_unit_system()
+    return UnitSystem(UnitLength_in_cm=A.UnitLength_in_cm * 2.0 ** k_len,
+                      UnitMass_in_g=A.UnitMass_in_g * 2.0 ** k_mass,
+                      UnitVelocity_in_cm_per_s=A.UnitVelocity_in_cm_per_s * 2.0 ** k_vel)
+
+
+def test_default_ramses_floors_are_the_same_gas_in_every_unit_system():
+    """smallr, smallc by default: 1e-10 in Arepo units and without units, converted to any other cfg.units."""
+    from dataclasses import replace
+
+    from luna.setup.hydro import hydro_floors
+    from luna.template_config import Config
+    from luna.units import UnitSystem, arepo_unit_system
+    base = replace(Config(), preserve_face_states=True)
+    assert hydro_floors(base) == (1e-10, 1e-10)                                  # units off: unchanged
+    assert hydro_floors(replace(base, units=arepo_unit_system())) == (1e-10, 1e-10)   # Arepo: bitwise unchanged
+    A = arepo_unit_system()
+    cgs = UnitSystem(1.0, 1.0, 1.0)
+    r, c = hydro_floors(replace(base, units=cgs))
+    assert abs(r / (1e-10 * A.UnitDensity_in_cgs) - 1) < 1e-15 and abs(c / 1e-5 - 1) < 1e-15
+    assert hydro_floors(replace(base, units=cgs, hydro_smallr=3.0, hydro_smallc=2.0)) == (3.0, 2.0)
+    replace(base, units=cgs).validate()
+
+
+def test_floored_primitives_are_unit_covariant_with_the_default_floors():
+    """cons_to_prim_floored with the default floors of two unit systems 2^k apart: the same state, bit for bit."""
+    from dataclasses import replace
+
+    from luna.hydro.conversions import cons_to_prim_floored, prim_to_cons
+    from luna.setup.hydro import hydro_floors
+    from luna.template_config import Config
+    from luna.units import arepo_unit_system
+    base = replace(Config(), preserve_face_states=True)
+    U2 = _arepo_pow2(10, -27, 17)                        # density x 2^57, velocity x 2^-17 in code numbers
+    a, b = 2.0 ** 57, 2.0 ** -17
+    rng = np.random.default_rng(9)
+    rho = 10.0 ** rng.uniform(-13, -7, 4000)              # straddles smallr = 1e-10
+    v = rng.normal(0.0, 1.0, 4000)
+    P = rho * 10.0 ** rng.uniform(-24, 2, 4000)           # straddles smalle rho
+    W = np.stack([rho, v, P])                            # 1-D: (rho, v, P)
+    U = np.asarray(prim_to_cons(jnp.asarray(W), GAMMA))
+    sA = hydro_floors(replace(base, units=arepo_unit_system()))
+    s2 = hydro_floors(replace(base, units=U2))
+    ref = np.asarray(cons_to_prim_floored(jnp.asarray(U), GAMMA, *sA))
+    us = np.array([a, a * b, a * b * b])[:, None]
+    ws = np.array([a, b, a * b * b])[:, None]
+    out = np.asarray(cons_to_prim_floored(jnp.asarray(U * us), GAMMA, *s2)) / ws
+    assert np.any(ref[0] != rho)                          # the floor fires
+    assert np.array_equal(out, ref)
+

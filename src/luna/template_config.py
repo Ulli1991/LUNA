@@ -38,8 +38,8 @@ class Config:
     hydro_fused: bool = False
     hydro_recon32: bool = False
     preserve_face_states: bool = False    # RAMSES floors: primitives, face trace guard, Riemann inputs, dt (U is not floored)
-    hydro_smallr: float = 1e-10           # preserve_face_states density floor, code units (RAMSES smallr)
-    hydro_smallc: float = 1e-10           # preserve_face_states sound-speed floor, code units (RAMSES smallc)
+    hydro_smallr: float = None            # preserve_face_states density floor, code units (RAMSES smallr); None: units.ramses_floors
+    hydro_smallc: float = None            # preserve_face_states sound-speed floor, code units (RAMSES smallc); None: units.ramses_floors
     allow_first_order_faces: bool = False  # audit C8: unphysical Hancock face (rho or p <= 0) -> cell-centre state, logged; False: the run stops
     boundary_mass_budget: bool = False
 
@@ -418,7 +418,8 @@ class Config:
             if self.AMR or self.ORDER < 1:
                 errs.append("preserve_face_states: the dense MUSCL-Hancock step only (ORDER=1, no AMR; "
                             "the refinement runner has its own hydro)")
-            if not (float(self.hydro_smallr) > 0 and float(self.hydro_smallc) > 0):
+            from luna.units import ramses_floors
+            if not all(v > 0 for v in ramses_floors(self.units, self.hydro_smallr, self.hydro_smallc)):
                 errs.append(f"preserve_face_states: hydro_smallr={self.hydro_smallr} and "
                             f"hydro_smallc={self.hydro_smallc} must be > 0 (code units)")
         if float(self.sink_star_T_max) < 0.0:

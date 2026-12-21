@@ -234,3 +234,16 @@ def arepo_unit_system():
     return UnitSystem(UnitLength_in_cm=KILOPARSEC_CGS,
                       UnitMass_in_g=1e10 * SOLAR_MASS_CGS,
                       UnitVelocity_in_cm_per_s=1e5)
+
+
+def ramses_floors(units, smallr=None, smallc=None):
+    """(smallr, smallc) in code units: given values as they are; None is 1e-10 Arepo units (6.8e-32 g/cm^3,
+    1e-10 km/s) converted to ``units``, or 1e-10 when units are off, so the default is the same gas in every
+    unit system and exactly 1e-10 in Arepo units."""
+    if units is not None and units.is_enabled:
+        A = arepo_unit_system()
+        r = 1e-10 * (A.UnitDensity_in_cgs / units.UnitDensity_in_cgs)
+        c = 1e-10 * (A.UnitVelocity_in_cm_per_s / units.UnitVelocity_in_cm_per_s)
+    else:
+        r = c = 1e-10
+    return (r if smallr is None else float(smallr)), (c if smallc is None else float(smallc))

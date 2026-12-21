@@ -34,8 +34,8 @@ The 242 fields of `Config` (`src/luna/template_config.py`) and each test problem
 | `hydro_fused` | `bool` | `False` |  |
 | `hydro_recon32` | `bool` | `False` |  |
 | `preserve_face_states` | `bool` | `False` | RAMSES floors: primitives, face trace guard, Riemann inputs, dt (U is not floored) |
-| `hydro_smallr` | `float` | `1e-10` | preserve_face_states density floor, code units (RAMSES smallr) |
-| `hydro_smallc` | `float` | `1e-10` | preserve_face_states sound-speed floor, code units (RAMSES smallc) |
+| `hydro_smallr` | `float` | `None` | preserve_face_states density floor, code units (RAMSES smallr); None: 1e-10 Arepo units (6.8e-32 g/cm^3) in `units`, 1e-10 without units |
+| `hydro_smallc` | `float` | `None` | preserve_face_states sound-speed floor, code units (RAMSES smallc); None: 1e-10 km/s in `units`, 1e-10 without units |
 | `allow_first_order_faces` | `bool` | `False` | audit C8: unphysical Hancock face (rho or p <= 0) -> cell-centre state, logged; False: the run stops |
 | `boundary_mass_budget` | `bool` | `False` |  |
 
