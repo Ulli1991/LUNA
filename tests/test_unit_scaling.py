@@ -297,3 +297,50 @@ def test_floored_primitives_are_unit_covariant_with_the_default_floors():
     assert np.any(ref[0] != rho)                          # the floor fires
     assert np.array_equal(out, ref)
 
+
+
+def _m82_g(units, L):
+    """The M82 kick's g on a 16^3 box of side L (code units), in code units."""
+    from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
+
+    from luna.sources import external_gravity
+    from tests._helpers import accuracy_cfg
+    n = 16
+    cfg = accuracy_cfg(test_problem="Sedov-Blast-3D", SPATIAL_DIMENSION=3, Nx=n, Ny=n, Nz=n, Lx=L, Ly=L, Lz=L,
+                       BOUNDARY=1, m82_use_external_gravity=True, units=units)
+    mesh = Mesh(np.asarray(jax.devices()[:1]).reshape(1, 1, 1), ("x", "y", "z"))
+    apply = external_gravity.setup_external_gravity(cfg, NamedSharding(mesh, P(None, "x", "y", "z")), False)["apply"]
+    U = jnp.zeros((5, n, n, n)).at[0].set(1.0).at[4].set(1.0)
+    return np.asarray(apply(U, 1.0))[1:4]
+
+
+def test_m82_gravity_follows_cfg_units():
+    """The same 4 kpc box in Arepo units, in Arepo units 2^k apart (bit for bit) and in pc (round-off)."""
+    from luna.units import UnitSystem, arepo_unit_system
+    A = arepo_unit_system()
+    ref = _m82_g(A, 4.0)
+    k_len, k_vel = 10, -3
+    g2 = _m82_g(_arepo_pow2(k_len, 5, k_vel), 4.0 * 2.0 ** -k_len)
+    assert np.array_equal(g2 * 2.0 ** (2 * k_vel - k_len), ref)
+    pc = UnitSystem(A.UnitLength_in_cm / 1000.0, A.UnitMass_in_g / 1e10, A.UnitVelocity_in_cm_per_s)
+    g_pc = _m82_g(pc, 4000.0) * 1000.0                    # (km/s)^2/pc -> (km/s)^2/kpc
+    assert np.max(np.abs(g_pc - ref)) / np.max(np.abs(ref)) < 1e-13
+
+
+def _m82_ic(units, L, n=16):
+    from luna.ic_generation.m82_disk_3d import m82_disk_3d
+    from tests._helpers import accuracy_cfg
+    cfg = accuracy_cfg(test_problem="M82-Disk-3D", SPATIAL_DIMENSION=3, Nx=n, Ny=n, Nz=n, Lx=L, Ly=L, Lz=L,
+                       BOUNDARY=1, units=units)
+    return np.asarray(m82_disk_3d(cfg))
+
+
+def test_m82_disk_ic_follows_cfg_units():
+    """The M82 disk in Arepo units and in Arepo units 2^k apart: the same gas, bit for bit."""
+    from luna.units import arepo_unit_system
+    ref = _m82_ic(arepo_unit_system(), 8.0)
+    kl, km, kv = 10, 5, -3
+    a, b = 2.0 ** (3 * kl - km), 2.0 ** -kv                    # code density and velocity factors
+    out = _m82_ic(_arepo_pow2(kl, km, kv), 8.0 * 2.0 ** -kl)
+    s = np.array([a, a * b, a * b, a * b, a * b * b])[:, None, None, None]
+    assert np.array_equal(out / s, ref) and np.any(ref[1] != 0)
