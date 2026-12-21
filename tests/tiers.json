@@ -129,6 +129,7 @@
   "tests/test_turbulence.py": 5.78,
   "tests/test_turbulence_ic_state.py": 3.1,
   "tests/test_units.py": 4.5,
+  "tests/test_unit_scaling.py": 17.91,
   "tests/test_wind_first_step.py": 11.0,
   "tests/test_chemistry_integrator_net17.py": 122.0,
   "tests/test_chemistry_integrator_net17_teeth.py": 61.0,
