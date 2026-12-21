@@ -21,10 +21,15 @@ def _closure(E, Fvec, chat):
     s2 = sum(Fi * Fi for Fi in Fvec) + (F_SOFT * cE) * (F_SOFT * cE)
     live, lit = s2 > 0, cE > 0                                 # F = 0 and E <= 0: no radiation, P = 0
     Fmag = jnp.sqrt(jnp.where(live, s2, 1.0))
-    q = 1.0 / (jnp.where(lit, cE, 1.0) * Fmag)
-    f = jnp.where(lit & live, Fmag * Fmag * q, jnp.where(live, 1.0, 0.0))   # |F| / (c_hat E); E <= 0: streaming
+    cEs = jnp.where(lit, cE, 1.0)
+    p = cEs * Fmag
+    # c_hat E |F| below the smallest normal (or flushed to 0): one reciprocal would be inf, so divide twice there
+    wide = p < jnp.finfo(p.dtype).tiny
+    q = 1.0 / jnp.where(wide, 1.0, p)
+    f = jnp.where(lit & live, jnp.where(wide, Fmag / cEs, Fmag * Fmag * q),
+                  jnp.where(live, 1.0, 0.0))                           # |F| / (c_hat E); E <= 0: streaming
     f = jnp.clip(f, 0.0, 1.0 - 1e-10)
-    inv = jnp.where(live, jnp.where(lit, cE, 1.0) * q, 0.0)            # 1/|F|; isotropic fallback where |F| ~ 0
+    inv = jnp.where(live, jnp.where(wide, 1.0 / Fmag, cEs * q), 0.0)   # 1/|F|; isotropic fallback where |F| ~ 0
     return jnp.sqrt(4.0 - 3.0 * f * f), inv
 
 
