@@ -207,7 +207,7 @@ def test_advance_is_differentiable_end_to_end():
 
 def test_the_division_free_closure_is_levermore_to_round_off():
     """chi = (5 - 2s)/3 and one reciprocal for f and 1/|F| (the guards kept) against the textbook form."""
-    from luna.radiation.m1 import E_FLOOR, _closure
+    from luna.radiation.m1 import F_SOFT, _closure
     rng = np.random.default_rng(11)
     chat = 7.0
     E = np.concatenate([np.exp(rng.normal(scale=20.0, size=4000)), [0.0, 1e-40, 1.0, 1.0]])
@@ -215,9 +215,11 @@ def test_the_division_free_closure_is_levermore_to_round_off():
     F[:, -2] = 0.0                                          # |F| = 0: the isotropic fallback
     F[:, -1] = [chat, 0.0, 0.0]                             # f = 1: free streaming
     s, inv = (np.asarray(v) for v in _closure(jnp.asarray(E), [jnp.asarray(c) for c in F], chat))
-    Fmag = np.sqrt((F ** 2).sum(axis=0) + E_FLOOR ** 2)
-    f = np.clip(Fmag / (chat * np.maximum(E, E_FLOOR)), 0.0, 1.0 - 1e-10)
+    Fmag = np.sqrt((F ** 2).sum(axis=0) + (F_SOFT * chat * E) ** 2)     # relative softening, no unitful floor
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f = np.clip(np.where(E > 0, Fmag / (chat * E), 0.0), 0.0, 1.0 - 1e-10)
+        inv_ref = np.where(Fmag > 0, 1.0 / Fmag, 0.0)                    # E = F = 0: no radiation, 0
     chi = (3.0 + 4.0 * f * f) / (5.0 + 2.0 * np.sqrt(4.0 - 3.0 * f * f))
     np.testing.assert_allclose((5.0 - 2.0 * s) / 3.0, chi, rtol=1e-15, atol=0)
-    np.testing.assert_allclose(inv, 1.0 / np.maximum(Fmag, E_FLOOR), rtol=1e-15, atol=0)
+    np.testing.assert_allclose(inv, inv_ref, rtol=1e-15, atol=0)
     assert abs((5.0 - 2.0 * s[-2]) / 3.0 - 1.0 / 3.0) < 1e-16 and abs((5.0 - 2.0 * s[-1]) / 3.0 - 1.0) < 1e-9

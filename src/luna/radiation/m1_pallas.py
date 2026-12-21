@@ -8,7 +8,7 @@ import functools
 import jax
 import jax.numpy as jnp
 
-from luna.radiation.m1 import E_FLOOR, _closure
+from luna.radiation.m1 import _closure, flux_limit_scale
 
 KERNEL = "auto"     # "auto" (Pallas on a GPU), "pallas", "xla"; setup_radiation sets it
 
@@ -89,8 +89,7 @@ def _floored(R0, fm, fp, lam, chat):
     """Return the conservative update of R0 by the faces fm, fp, floored as `m1.m1_floor`."""
     out = [R0[c] - lam * (fp[c] - fm[c]) for c in range(4)]
     E = jnp.maximum(out[0], 0.0)
-    Fmag = jnp.sqrt(out[1] * out[1] + out[2] * out[2] + out[3] * out[3] + E_FLOOR * E_FLOOR)
-    scale = jnp.minimum(1.0, chat * E / Fmag)
+    scale = flux_limit_scale(E, out[1] * out[1] + out[2] * out[2] + out[3] * out[3], chat)
     return [E] + [o * scale for o in out[1:]]
 
 

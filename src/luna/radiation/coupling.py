@@ -6,7 +6,7 @@ See docs/RADIATION.md.
 import jax
 import jax.numpy as jnp
 
-from luna.radiation.m1 import E_FLOOR, _as_group_field, m1_damp, m1_exchange, m1_step
+from luna.radiation.m1 import _as_group_field, m1_damp, m1_exchange, m1_step
 from luna.radiation.m2_stage import add_isotropic, is_m2
 
 
@@ -56,7 +56,8 @@ def apply_force(U, R, dF, *, chat, c_true=None):
     p_new = p_old + dp
     dkin = jnp.sum(p_new ** 2 - p_old ** 2, axis=0) / (2.0 * rho)
     w = jnp.sum(jnp.abs(dF), axis=1)                      # (G, N...)
-    frac = w / jnp.maximum(jnp.sum(w, axis=0), E_FLOOR)   # 0 where nothing moved
+    tot = jnp.sum(w, axis=0)
+    frac = jnp.where(tot > 0, w / jnp.where(tot > 0, tot, 1.0), 0.0)    # 0 where nothing moved
     if is_m2(R):                                          # M2: the work is isotropic
         R = add_isotropic(R, -frac * dkin)
     else:

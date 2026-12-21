@@ -157,3 +157,63 @@ def test_sharded_multipole_faces_are_unit_covariant():
         out = [np.asarray(x) for x in faces(jnp.asarray(a * rho))]
         for k, r_, o in zip(keys, ref, out):
             assert np.array_equal(o / a, r_), (a, k, np.max(np.abs(o / a - r_)) / np.max(np.abs(r_)))
+
+
+def _radiation_field(shape, kind):
+    """(E, F...) on a periodic grid, |F| <= c_hat E with c_hat = 3."""
+    x = np.meshgrid(*[(np.arange(n) + 0.5) / n for n in shape], indexing="ij")
+    if kind == "O(1)":
+        E = 1.0 + 0.5 * np.sin(2 * np.pi * x[0])
+    elif kind == "front":
+        E = np.where(x[0] < 0.5, 1.0, 1e-25)
+    elif kind == "dark":
+        E = 1e-32 * (1.0 + 0.5 * np.sin(2 * np.pi * x[0]))
+    else:
+        raise ValueError(kind)
+    F = [0.5 * 3.0 * E * np.cos(2 * np.pi * x[-1] + k) for k in range(len(shape))]
+    F[0] = np.where(x[0] > 0.75, 0.0, F[0])                    # some cells with F = 0
+    return np.stack([E, *F])
+
+
+@pytest.mark.parametrize("scheme", ["rk2", "hancock_split"])
+@pytest.mark.parametrize("kind", ["O(1)", "front", "dark"])
+@pytest.mark.parametrize("e, b", [(2.0 ** -37, 2.0 ** 17), (2.0 ** 40, 2.0 ** -10), (2.0 ** -100, 1.0)])
+def test_m1_step_is_unit_covariant(scheme, kind, e, b):
+    """m1_step(e E, e b F; b c_hat, c dx, c/b dt) == scaled m1_step(E, F), bit for bit (dark field was 0.5 off)."""
+    from luna.radiation import m1
+    shape, chat, c = (32, 32), 3.0, 2.0 ** 5
+    R0 = _radiation_field(shape, kind)
+    dt, dx = 0.2 / shape[0] / chat, 1.0 / shape[0]
+    s = np.array([e, e * b, e * b])[:, None, None]
+    ref = np.asarray(m1.m1_step(jnp.asarray(R0), dt, dx, chat=chat, scheme=scheme))
+    out = np.asarray(m1.m1_step(jnp.asarray(R0 * s), dt * c / b, dx * c, chat=chat * b, scheme=scheme)) / s
+    assert np.all(np.isfinite(ref))
+    assert np.array_equal(out, ref), np.max(np.abs(out - ref) / (np.abs(ref) + 1e-300))
+
+
+def test_m1_closure_and_force_split_are_unit_covariant():
+    """_closure (f, 1/|F|), m1_floor and the force split of apply_force under E -> e E, F -> e b F."""
+    from luna.radiation import coupling, m1
+    rng = np.random.default_rng(5)
+    E = np.concatenate([10.0 ** rng.uniform(-45, 5, 2000), [0.0, 0.0, 1e-40]])
+    F = 3.0 * E[None] * rng.uniform(-0.7, 0.7, (2, E.size))
+    F[:, -3] = 0.0
+    F[:, -1] = 0.0
+    for e, b in ((2.0 ** -60, 2.0 ** 17), (2.0 ** 40, 1.0)):
+        s, inv = m1._closure(jnp.asarray(E), [jnp.asarray(f) for f in F], 3.0)
+        s2, inv2 = m1._closure(jnp.asarray(e * E), [jnp.asarray(e * b * f) for f in F], 3.0 * b)
+        assert np.array_equal(np.asarray(s2), np.asarray(s))
+        assert np.array_equal(np.asarray(inv2) * (e * b), np.asarray(inv))
+        R = np.concatenate([E[None], 1.3 * F])                      # some cells over the flux limit
+        fl = np.asarray(m1.m1_floor(jnp.asarray(R), 3.0))
+        sc = np.array([e, e * b, e * b])[:, None]
+        assert np.array_equal(np.asarray(m1.m1_floor(jnp.asarray(R * sc), 3.0 * b)) / sc, fl)
+    # apply_force: the share of the work each group takes is dimensionless (dF tiny, as in a dark region)
+    U = np.stack([np.ones(8), np.zeros(8), np.zeros(8), np.ones(8)])          # 2-D: rho, mx, my, E
+    R = np.zeros((2, 3, 8))
+    dF = 1e-32 * rng.uniform(0.0, 1.0, (2, 2, 8))
+    dF[:, :, 0] = 0.0
+    a = 2.0 ** -40
+    U1, R1 = coupling.apply_force(jnp.asarray(U), jnp.asarray(R), jnp.asarray(dF), chat=1.0)
+    U2, R2 = coupling.apply_force(jnp.asarray(U * a), jnp.asarray(R * a), jnp.asarray(dF * a), chat=1.0)
+    assert np.array_equal(np.asarray(R2) / a, np.asarray(R1)) and np.any(np.asarray(R1) != 0)
