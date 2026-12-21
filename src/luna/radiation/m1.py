@@ -8,18 +8,29 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
-E_FLOOR = 1e-30
+# |F| is softened by F_SOFT c_hat E, relative and in F's units, so no unit system is special (an absolute
+# E_FLOOR = 1e-30 on E and on |F| moved dark cells, research_notes/LUNA/unit_scaling_audit_2026-12-21.md):
+# below f = 2^-27 the closure is isotropic to the last bit (s = 2), above it F_SOFT^2 is below round-off of f^2
+F_SOFT = 2.0 ** -60
 
 
 def _closure(E, Fvec, chat):
     """Return (s, 1/|F|), s = sqrt(4 - 3 f^2), f = |F| / (c_hat E); Levermore chi = (5 - 2s) / 3."""
     # softened inside the sqrt: d|F|/dF is infinite at F=0 and reverse mode gives NaN
-    Fmag = jnp.sqrt(sum(Fi * Fi for Fi in Fvec) + E_FLOOR * E_FLOOR)
-    Em = jnp.maximum(E, E_FLOOR)
-    Fm = jnp.maximum(Fmag, E_FLOOR)
-    q = 1.0 / (chat * Em * Fm)
-    f = jnp.clip(Fmag * Fm * q, 0.0, 1.0 - 1e-10)              # |F| / (c_hat E)
-    return jnp.sqrt(4.0 - 3.0 * f * f), chat * Em * q          # 1/|F|; isotropic fallback where |F| ~ 0
+    cE = chat * jnp.maximum(E, 0.0)
+    s2 = sum(Fi * Fi for Fi in Fvec) + (F_SOFT * cE) * (F_SOFT * cE)
+    live, lit = s2 > 0, cE > 0                                 # F = 0 and E <= 0: no radiation, P = 0
+    Fmag = jnp.sqrt(jnp.where(live, s2, 1.0))
+    q = 1.0 / (jnp.where(lit, cE, 1.0) * Fmag)
+    f = jnp.where(lit & live, Fmag * Fmag * q, jnp.where(live, 1.0, 0.0))   # |F| / (c_hat E); E <= 0: streaming
+    f = jnp.clip(f, 0.0, 1.0 - 1e-10)
+    inv = jnp.where(live, jnp.where(lit, cE, 1.0) * q, 0.0)            # 1/|F|; isotropic fallback where |F| ~ 0
+    return jnp.sqrt(4.0 - 3.0 * f * f), inv
+
+
+def flux_limit_scale(E, F2, chat):
+    """Return min(1, c_hat E / |F|) from E >= 0 and F2 = |F|^2; any value where F = 0 (F times it is 0)."""
+    return jnp.minimum(1.0, chat * E / jnp.sqrt(jnp.where(F2 > 0, F2, 1.0)))
 
 
 def _pressure_row(E, Fvec, d, chat, ndim):
@@ -200,8 +211,7 @@ def m1_floor(R, chat):
     """Clip to the closure's domain: E >= 0 and |F| <= c_hat E (F rescaled)."""
     R, grey = _grouped(R)
     E = jnp.maximum(R[:, 0], 0.0)
-    Fmag = jnp.sqrt(jnp.sum(R[:, 1:] ** 2, axis=1) + E_FLOOR * E_FLOOR)
-    scale = jnp.minimum(1.0, chat * E / Fmag)
+    scale = flux_limit_scale(E, jnp.sum(R[:, 1:] ** 2, axis=1), chat)
     out = jnp.concatenate([E[:, None], R[:, 1:] * scale[:, None]], axis=1)   # one pass, not two updates
     return out[0] if grey else out
 
@@ -210,7 +220,7 @@ def m1_step(R, dt, dx, *, chat, boundary=0, order=2, pad=None, floor=True,
             scheme="rk2"):
     """One transport step: scheme "rk2" (unsplit, SSP-RK2 at order 2) or "hancock_split"."""
     if scheme == "hancock_split":
-        # every sweep already floors; a last floor only moves cells with c_hat E < E_FLOOR (CODE_NOTES.md)
+        # every sweep already floors; a last floor only moved cells with c_hat E < 1e-30 (CODE_NOTES.md)
         return m1_split_step(R, dt, dx, chat=chat, boundary=boundary, pad=pad)
     if scheme != "rk2":
         raise ValueError(f"rad_scheme={scheme!r}: 'rk2' or 'hancock_split'")

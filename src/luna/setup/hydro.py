@@ -111,7 +111,8 @@ def hydro_floors(cfg):
     """(smallr, smallc) in code units when cfg.preserve_face_states, else None (RAMSES floors, slopes.ramses_face)."""
     if not getattr(cfg, "preserve_face_states", False):
         return None
-    return float(cfg.hydro_smallr), float(cfg.hydro_smallc)
+    from luna.units import ramses_floors
+    return ramses_floors(getattr(cfg, "units", None), cfg.hydro_smallr, cfg.hydro_smallc)
 
 
 def build_face_mass(cfg, grid, mesh):

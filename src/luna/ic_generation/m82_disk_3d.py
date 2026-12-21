@@ -1,6 +1,7 @@
 """M82-like rotating isothermal disk in vertical HSE in an MN + NFW potential, in a hot CGM.
 
-Schneider+ 2018. Units 1e10 Msun / kpc / km/s; the CC85 injection is a runner source.
+Schneider+ 2018. Built in Arepo units (1e10 Msun / kpc / km/s), like the m82_* potential, and converted to
+cfg.units at the end (bitwise as before in Arepo units); the CC85 injection is a runner source.
 """
 
 from dataclasses import dataclass
@@ -59,7 +60,11 @@ def _nfw_potential(R, z, M_200, c):
 def m82_disk_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     """U for the M82-like disk from cfg.problem and the m82_* potential."""
     if not cfg.units.is_enabled:
-        raise ValueError("m82_disk_3d requires cfg.units enabled (Arepo system).")
+        raise ValueError("m82_disk_3d requires cfg.units enabled (its parameters are kpc, 1e10 Msun, K, cm^-3).")
+    from luna.sources.external_gravity import arepo_factors
+    from luna.units import arepo_unit_system
+    A, u = arepo_unit_system(), cfg.units
+    f_len, _ = arepo_factors(u)                    # code length -> kpc; every factor is 1.0 in Arepo units
 
     Nx, Ny, Nz = cfg.Nx, cfg.Ny, cfg.Nz
     gamma = cfg.gamma
@@ -78,7 +83,7 @@ def m82_disk_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     x = (jnp.arange(x_start, x_end) + 0.5) * dx - cx
     y = (jnp.arange(y_start, y_end) + 0.5) * dy - cy
     z = (jnp.arange(z_start, z_end) + 0.5) * dz - cz
-    X, Y, Z = jnp.meshgrid(x, y, z, indexing="ij")
+    X, Y, Z = jnp.meshgrid(x * f_len, y * f_len, z * f_len, indexing="ij")
     R = jnp.sqrt(X * X + Y * Y)
 
     M_disk_MN = cfg.m82_stellar_MN_M
@@ -124,8 +129,8 @@ def m82_disk_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     mu = cfg.cooling_mu
     rho_amb_cgs = n_amb * mu * _PROTON_MASS
     p_amb_cgs = n_amb * _BOLTZMANN * T_amb
-    rho_amb = rho_amb_cgs / cfg.units.UnitDensity_in_cgs
-    p_amb = p_amb_cgs / cfg.units.UnitPressure_in_cgs
+    rho_amb = rho_amb_cgs / A.UnitDensity_in_cgs
+    p_amb = p_amb_cgs / A.UnitPressure_in_cgs
 
     rho = jnp.maximum(rho_disk, rho_amb)
     p_disk = rho_disk * cs2
@@ -138,6 +143,12 @@ def m82_disk_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     vx = -v_circ * Y / R_safe * in_disk
     vy = v_circ * X / R_safe * in_disk
     vz = jnp.zeros_like(rho)
+
+    # Arepo units -> cfg.units
+    f_rho = A.UnitDensity_in_cgs / u.UnitDensity_in_cgs
+    f_v = A.UnitVelocity_in_cm_per_s / u.UnitVelocity_in_cm_per_s
+    f_p = A.UnitPressure_in_cgs / u.UnitPressure_in_cgs
+    rho, p, vx, vy = rho * f_rho, p * f_p, vx * f_v, vy * f_v
 
     mom_x = rho * vx
     mom_y = rho * vy

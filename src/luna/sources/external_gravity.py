@@ -1,5 +1,8 @@
 """External static potentials as an operator-split source: the M82 Miyamoto-Nagai disk + NFW halo
-(Arepo units: kpc, 1e10 Msun, km/s; NFW from (M_200, c)), and analytic ones (sin, uniform, point mass)."""
+(Arepo units: kpc, 1e10 Msun, km/s; NFW from (M_200, c)), and analytic ones (sin, uniform, point mass).
+
+The M82 potential is evaluated in Arepo units whatever cfg.units is: coordinates go in as kpc and g comes
+out in code units (`arepo_factors`), so a run in pc or cgs feels the same field as one in Arepo units."""
 
 from __future__ import annotations
 
@@ -15,6 +18,18 @@ G_CODE = arepo_unit_system().GravityConstant
 
 # Critical density at z=0 in Arepo code units (1e10 Msun / kpc^3).
 RHO_CRIT_CODE = 1.4e-8
+
+
+def arepo_factors(units):
+    """(code length in kpc, Arepo acceleration (km/s)^2/kpc in code units); both exactly 1.0 in Arepo units,
+    and 1.0 with units off (the m82_* parameters and coordinates are then read as Arepo units)."""
+    if units is None or not units.is_enabled:
+        return 1.0, 1.0
+    A = arepo_unit_system()
+    f_len = units.UnitLength_in_cm / A.UnitLength_in_cm
+    g_A = A.UnitVelocity_in_cm_per_s * A.UnitVelocity_in_cm_per_s / A.UnitLength_in_cm
+    g_U = units.UnitVelocity_in_cm_per_s * units.UnitVelocity_in_cm_per_s / units.UnitLength_in_cm
+    return f_len, g_A / g_U
 
 
 def _miyamoto_nagai_accel(X, Y, Z, M, a, b):
@@ -125,6 +140,7 @@ def setup_external_gravity(cfg, sharding, is_main_process: bool = True):
 
     dx, dy, dz = cfg.Lx / cfg.Nx, cfg.Ly / cfg.Ny, cfg.Lz / cfg.Nz
     cx, cy, cz = 0.5 * cfg.Lx, 0.5 * cfg.Ly, 0.5 * cfg.Lz
+    f_len, f_acc = arepo_factors(getattr(cfg, "units", None))      # 1.0, 1.0 in Arepo units: bitwise as before
     global_shape = (cfg.Nx, cfg.Ny, cfg.Nz)
     coord_sharding = NamedSharding(sharding.mesh, PartitionSpec("x", "y", "z"))
 
@@ -136,16 +152,16 @@ def setup_external_gravity(cfg, sharding, is_main_process: bool = True):
         y_loc = (_np.arange(ys[0], ys[1], dtype=fdt) + 0.5) * dy - cy
         z_loc = (_np.arange(zs[0], zs[1], dtype=fdt) + 0.5) * dz - cz
         Xl, Yl, Zl = _np.meshgrid(x_loc, y_loc, z_loc, indexing="ij")
-        gx_loc, gy_loc, gz_loc = combined_acceleration(
-            Xl,
-            Yl,
-            Zl,
+        gx_loc, gy_loc, gz_loc = (f_acc * g for g in combined_acceleration(
+            Xl * f_len,
+            Yl * f_len,
+            Zl * f_len,
             cfg.m82_stellar_MN_M,
             cfg.m82_stellar_MN_a_kpc,
             cfg.m82_stellar_MN_b_kpc,
             cfg.m82_halo_NFW_M_vir,
             cfg.m82_halo_NFW_c,
-        )
+        ))
         local_dev = jax.local_devices()[0]
 
         def _assemble(local_arr):
@@ -162,16 +178,16 @@ def setup_external_gravity(cfg, sharding, is_main_process: bool = True):
         y_full = (jnp.arange(cfg.Ny, dtype=fdt) + 0.5) * dy - cy
         z_full = (jnp.arange(cfg.Nz, dtype=fdt) + 0.5) * dz - cz
         X, Y, Z = jnp.meshgrid(x_full, y_full, z_full, indexing="ij")
-        gx, gy, gz = combined_acceleration(
-            X,
-            Y,
-            Z,
+        gx, gy, gz = (f_acc * g for g in combined_acceleration(
+            X * f_len,
+            Y * f_len,
+            Z * f_len,
             cfg.m82_stellar_MN_M,
             cfg.m82_stellar_MN_a_kpc,
             cfg.m82_stellar_MN_b_kpc,
             cfg.m82_halo_NFW_M_vir,
             cfg.m82_halo_NFW_c,
-        )
+        ))
         coord_spec = PartitionSpec(*sharding.spec[1:])
         coord_sharding = NamedSharding(sharding.mesh, coord_spec)
         gx = jax.device_put(gx, coord_sharding)

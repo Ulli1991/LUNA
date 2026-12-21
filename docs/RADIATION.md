@@ -46,7 +46,7 @@ thread, tile 1x4x32 with 4 warps: 1.4x the radiation step on an A100, bitwise). 
 runs after every split sweep, not once per step, because the Hancock
 predictor overshoots to E < 0 at a sharp front and that compounds across
 sweeps; since 2026-10-11 there is no second floor after the last sweep (XLA and Pallas
-alike), which only ever moved cells with c_hat E below E_FLOOR (round-off; CODE_NOTES.md).
+alike), which only ever moved cells with c_hat E below the then absolute floor 1e-30 (round-off; CODE_NOTES.md).
 
 On an axis one device holds whole (all of them on one device; the unsharded ones of a
 mesh, `pad.local_axes`) the fused split step (`m1_pallas.split_step`) does without the XLA

@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from luna.gravity.poisson_bc import pad_inplace
+from luna.gravity.poisson_bc import _inv_or_zero, pad_inplace
 from luna.utils.halo_exchange_shardmap import _axis_ghosts
 
 AXES = ("x", "y", "z")
@@ -88,7 +88,7 @@ def _face_phi(rho_l, dx, fourpiG, mesh, n_glob):
     w = rho_l * dx ** 3
     ps = partial(jax.lax.psum, axis_name=AXES)
     M = ps(jnp.sum(w))
-    inv = 1.0 / (ps(jnp.sum(rho_l)) + 1e-30)
+    inv = _inv_or_zero(ps(jnp.sum(rho_l)))
     cx = ps(jnp.sum(rho_l * X)) * inv
     cy = ps(jnp.sum(rho_l * Y)) * inv
     cz = ps(jnp.sum(rho_l * Z)) * inv
