@@ -245,7 +245,10 @@ jobs:
 
   coverage:
     # No test may be skipped in every config: CPU-8, 2 devices, and Raven's GPU reports.
+    # Shown red but not failing the run: it stays red until the Raven reports are regenerated on a main
+    # commit (docs/TESTING.md), and from 2026-11-02 that alone kept every run red, hiding three CPU regressions.
     if: always() && github.event_name != 'pull_request'
+    continue-on-error: true
     needs: [full-cpu8, multi-dev2, amuse-cpu8]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -286,3 +289,4 @@ jobs:
           path: |
             cpu8.json
             dev2.json
+
