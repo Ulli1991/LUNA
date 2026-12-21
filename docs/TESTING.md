@@ -184,7 +184,7 @@ prints a `RUN` line with the test id, t reached, t_end and the step count.
 
 ## GitHub runs the whole CPU suite; Raven runs the GPU tests
 
-On every push to main and nightly, `.github/workflows/tests.yml` runs the full
+On every push, pull request and nightly, `.github/workflows/tests.yml` runs the full
 tier in 12 shards on CPU-8 (`--tier full --shard I/12`, balanced by the
 measured costs in `tests/tiers.json`; a pair `X_a.py`/`X_b.py` stays in one
 shard) and the multidevice files in 4 shards on 2 devices. Files GitHub

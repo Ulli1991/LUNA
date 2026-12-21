@@ -5,10 +5,13 @@ name: tests
 # Every push and PR:
 #   python tools/run_tests.py --tier fast               # the measured-cost fast tier
 #   python tools/run_tests.py --tier fast --devices 2   # the smallest sharded mesh
-# Every push to main, nightly (schedule) and by hand (workflow_dispatch), the whole CPU suite:
+# Every push and PR as well (a PR that skipped them merged two regressions, #8: the M1 stage hashes and a
+# NaN Stromgren sphere, red only after the merge), the whole CPU suite:
 #   full-cpu8   --tier full --shard I/12   CPU, 8 virtual devices (conftest's default)
 #   multi-dev2  --tier multidevice --devices 2 --shard I/4   the files that ask for the
 #               device count, on the smallest mesh with a halo exchange
+# Every push to main, nightly (schedule) and by hand (workflow_dispatch):
+#   amuse-cpu8  the AMUSE coupling files, with AMUSE built from its release
 #   coverage    merges each config's shards and runs --check-coverage over them plus
 #               the committed GPU reports (tests/reports/raven_*.json, viper_*.json): it fails
 #               if a test is skipped in every config.
@@ -117,7 +120,6 @@ jobs:
 
   full-cpu8:
     # The whole CPU suite in 12 shards balanced by measured cost (tests/tiers.json).
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -156,7 +158,6 @@ jobs:
 
   multi-dev2:
     # The multidevice files (they ask jax for the device count) on 2 devices.
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
