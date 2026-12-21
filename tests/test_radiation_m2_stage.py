@@ -263,6 +263,9 @@ def test_the_sharded_m2_half_step_is_the_single_device_one(ionization, shape):
 # (radiation as on main), Raven login node (Intel Xeon, AVX-512), 2026-11-02. jax 0.10.2 is GitHub CI's
 # version; its hashes are the same with XLA limited to AVX2. With jax 0.10.1 the three ionising outputs
 # change under AVX2, so that entry holds on AVX-512 CPUs.
+# 0847653 (M1 closure softened relative to c_hat E) moved R_*, U_ion and x_ion by at most 3.3e-16 relative
+# (expression rounding); the jax 0.10.2 CPU entry is re-recorded at 3a98665 (Intel AVX2 laptop, luna-test image,
+# old entry reproduced at 1f6c46c first). The jax 0.10.1 and MI300A entries predate 0847653: re-record them there.
 DEFAULT_SHA = {
     ("cpu", "0.10.1"): {
         "R_after": "ded117354a642646c12aaa28bfa62d7ae2d1a485f68143dd8b3b9750f91cc812",
@@ -274,13 +277,13 @@ DEFAULT_SHA = {
         "x_ion": "4a5ee272d2b39450f4810ef650b35be2950d150364b05fc496e79f4834a87662",
     },
     ("cpu", "0.10.2"): {
-        "R_after": "6cac172b8ae4943ec782099e4bda3b40a262147269a586a9cbd442a202f5579e",
-        "R_before": "76316a754b75f52ac32cef00da057af464774ba5331563935c301af8fe0b7356",
-        "R_ion": "e4ebc8fc328e8ae17e5a139ce41aa8534f1c690d249adb4776a3852445ec8aa3",
+        "R_after": "7020ea0c789093ba7b3b34707cd8600947b2df92e113a48d0b5c8cd0832fb9a0",
+        "R_before": "011aa98451098208cf9658c2afbcf4d5e378c41d6e5caaa6d7237d025913b4ee",
+        "R_ion": "036e00942b1a3e79a0c674257bedc2a75e676e24d00cd9394474711264a3ffa9",
         "U_after": "ef312f39bba54e9e0c64911f4aa51d01927220ecd29db7c6ee305ce60671df9d",
         "U_before": "fba657cb0773648d4fade84a08734d421412233221de2086cbf27bab9aedc74a",
-        "U_ion": "3b796fbc553649acb475177267074b5bd5bf87096c9af3e6f666cb6b504cebda",
-        "x_ion": "e77bd4c405a06c52add8a00c9530a77fe927534df99f1052cabed6537cf3595b",
+        "U_ion": "ee180aa761e906cee4bcbc52266d2c4d8ae7728261cf4a41ad57dd246d48d162",
+        "x_ion": "29b4723defc7cf2f7db48dd984812202cc44e30a6a92599cdc45953375956a97",
     },
     # MI300A, fused M1 kernels. No U_ion: main itself gave two different
     # hashes for it in two jobs (every other output reproduced in five runs)
