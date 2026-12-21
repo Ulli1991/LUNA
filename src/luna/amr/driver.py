@@ -90,7 +90,8 @@ def _relgrad_flag(field, neighbors, cfg, threshold):
         hi = gh[sl_hi]
         lo = gh[sl_lo]
         diff = hi - lo
-        rel = jnp.abs(diff) / (jnp.abs(hi) + jnp.abs(lo) + 1e-30)
+        s = jnp.abs(hi) + jnp.abs(lo)                     # 0 only where diff is 0: no unitful epsilon
+        rel = jnp.where(s > 0, jnp.abs(diff) / jnp.where(s > 0, s, 1.0), 0.0)
         grad = grad + jnp.where(jnp.isnan(diff), 0.0, rel)
     return grad[:, 0] > threshold
 
@@ -241,7 +242,9 @@ def flag_lohner(data, neighbors, n_active, cfg, threshold, buffer=None):
         den = jnp.where(jnp.isnan(den), 0.0, den)
         num2 = num2 + num * num
         den2 = den2 + den * den
-    E = jnp.sqrt(num2 / (den2 + 1e-30))
+    # den2 = 0 only where num2 = 0 (a flat zero field, or eps = 0 and a flat one): E = 0 there, and no unitful
+    # epsilon, so the flags do not change under u -> a u (a 1e-30 switched them all off for |u| < 1e-14)
+    E = jnp.sqrt(num2 / jnp.where(den2 > 0, den2, 1.0))
 
     cell_flag = (E[:, 0] > threshold).astype(jnp.float32)
     return _finish_flags(cell_flag, neighbors, n_active, cfg, buffer)

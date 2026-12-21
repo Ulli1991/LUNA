@@ -217,3 +217,28 @@ def test_m1_closure_and_force_split_are_unit_covariant():
     U1, R1 = coupling.apply_force(jnp.asarray(U), jnp.asarray(R), jnp.asarray(dF), chat=1.0)
     U2, R2 = coupling.apply_force(jnp.asarray(U * a), jnp.asarray(R * a), jnp.asarray(dF * a), chat=1.0)
     assert np.array_equal(np.asarray(R2) / a, np.asarray(R1)) and np.any(np.asarray(R1) != 0)
+
+
+@pytest.mark.parametrize("crit", ["lohner", "pressure_gradient"])
+def test_amr_flags_are_scale_invariant(crit):
+    """The flagged blocks do not change under u -> 2^k u (Löhner flagged none below |u| ~ 1e-14 with `+ 1e-30`)."""
+    from luna.amr import driver
+    from luna.amr.config import AMRConfig
+    cfg = AMRConfig(ndim=1, box=(1.0,), base_grid=(256,), block_shape=(8,), n_ghost=2)
+    nb = 32
+    nbrs = jnp.asarray([[(i + 1) % nb, (i - 1) % nb] for i in range(nb)])
+    x = (np.arange(256) + 0.5) / 256
+    u = (1.0 + 0.3 * np.sin(2 * np.pi * x) + 0.2 * np.sin(14 * np.pi * x) ** 3).reshape(nb, 1, 8)
+    u[20:] = 1.0                                                  # a flat part that must stay unflagged
+    data = np.concatenate([u, 0 * u, u / 0.4], axis=1)            # rho, m = 0, E: e_int = u / 0.4
+
+    def flags(d):
+        if crit == "lohner":
+            return np.asarray(driver.flag_lohner(jnp.asarray(d), nbrs, nb, cfg, 0.05))
+        return np.asarray(driver.flag_pressure_gradient(jnp.asarray(d), nbrs, nb, cfg, 0.02))
+    ref = flags(data)
+    assert 0 < ref.sum() < nb
+    for k in (-50, -70, -100, 40):                                # rho -> a rho, e_int -> a e_int
+        a = 2.0 ** k
+        assert np.array_equal(flags(data * np.array([a, a, a * a])[None, :, None]), ref), (crit, k)
+    assert not flags(0.0 * data).any()
