@@ -372,13 +372,14 @@ def shard(files, i, n):
     """Shard i of n (1-based): longest-first greedy on measured cost, deterministic. A pair
     X_a.py / X_b.py (b reads what a wrote) stays in one shard, a before b."""
     costs = load_costs()
+    untimed = max(costs.values(), default=1.0)      # the costliest timed file: UNKNOWN_COST would give it a shard alone
     groups = {}
     for f in files:
         groups.setdefault(re.sub(r"_[ab]\.py$", "", f), []).append(f)
     load, out = [0.0] * n, [[] for _ in range(n)]
-    for key in sorted(groups, key=lambda k: (-sum(costs.get(f, UNKNOWN_COST) for f in groups[k]), k)):
+    for key in sorted(groups, key=lambda k: (-sum(costs.get(f, untimed) for f in groups[k]), k)):
         k = min(range(n), key=lambda j: (load[j], j))
-        load[k] += sum(costs.get(f, UNKNOWN_COST) for f in groups[key])
+        load[k] += sum(costs.get(f, untimed) for f in groups[key])
         out[k] += groups[key]
     return sorted(out[i - 1])
 
