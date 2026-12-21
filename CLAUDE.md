@@ -11,6 +11,8 @@ Differentiable astrophysical hydrodynamics in JAX (no MHD yet), one CPU to thous
 - Measure before claiming: hardware, size, precision (`docs/history/CODE_NOTES.md`).
 - One-line docstrings: `src/luna/time_integration/integrators.py:12`.
 - Commits: one short plain sentence (~50 characters), no prefix; details go in the PR or docs.
+- Before any push: `python tools/run_tests.py` green (a run script without a two-step case reached main this way).
+  An open `ci-red` issue means main is red: fix that first.
 
 ## Where to read next
 
