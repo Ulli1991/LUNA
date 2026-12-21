@@ -48,6 +48,18 @@ def solve_in_normal_frame(core, W_L, W_R, axis, gamma):
     return unrotate_flux(*F, axis=axis, ndim=ndim)
 
 
+def _nz(d):
+    """``d`` off exact zero, so the VJP of an unselected branch cannot NaN; no epsilon, so no unit system is special.
+
+    The old absolute 1e-20 changed fluxes wherever rho c < 1e-20 in run units (cgs gas). A threshold relative to
+    the terms of ``d`` (a difference or a product of one) below round-off fires only at ``d == 0``, and a computed
+    one changed XLA's FMA contraction of the default step (1.6e-15), so the guard is the exact zero itself. There
+    the quotient never reaches the flux (numerator 0, or its branch unselected), and 1, not ``finfo.tiny``, keeps
+    ``(P_R - P_L) / d`` finite at c^2 < 0. Gradients still overflow where ``d^2`` underflows (|d| < 1e-154).
+    """
+    return jnp.where(d == 0, 1.0, d)
+
+
 def _hllc_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
                vt1_L, vt1_R, vt2_L, vt2_R, gamma):
     """HLLC flux (F_rho, F_mn, F_mt1, F_mt2, F_E) in the normal frame (Toro 2009, ch. 10)."""
@@ -67,10 +79,7 @@ def _hllc_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
     denom_L = rho_L * (S_L - vn_L)
     denom_R = rho_R * (S_R - vn_R)
 
-    # Divisions are kept off exact zero so the VJP of unselected branches cannot NaN.
-    def _nz(d, eps=1e-20):
-        return jnp.where(jnp.abs(d) < eps, jnp.where(d < 0, -eps, eps), d)
-
+    # Divisions are kept off exact zero so the VJP of unselected branches cannot NaN (_nz, no unitful epsilon).
     S_M = (P_R - P_L + denom_L * vn_L - denom_R * vn_R) / _nz(denom_L - denom_R)
     rho_star_L = denom_L / _nz(S_L - S_M)
     rho_star_R = denom_R / _nz(S_R - S_M)
@@ -108,7 +117,10 @@ def _hllc_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
 
 def _hllc_core_fast(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
                     vt1_L, vt1_R, vt2_L, vt2_R, gamma):
-    """Single-side 4-division HLLC core for the fused Pallas kernel (algebraically equal to ``_hllc_core`` to ~2e-15).
+    """Single-side 4-division HLLC core for the fused Pallas kernel, algebraically equal to ``_hllc_core``.
+
+    Float64 difference from ``_hllc_core``: at most 4e-16 of the face's flux scale (rho, P and the wave speeds),
+    but up to 3e-12 of the face's largest flux component where the fluxes nearly cancel (log-normal states).
 
     Selects the upwind side once via ``left``, computes energy and star state on that side only,
     and uses ``F*_rho = S_M rho*``, ``F*_mn = S_M F*_rho + p*``, ``F*_E = S_M (S (E + p*) - (E + P) vn) / (S - S_M)``,
@@ -126,9 +138,6 @@ def _hllc_core_fast(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
     S_R = jnp.maximum(vn_L + c_L, vn_R + c_R)
     denom_L = rho_L * (S_L - vn_L)
     denom_R = rho_R * (S_R - vn_R)
-
-    def _nz(d, eps=1e-20):
-        return jnp.where(jnp.abs(d) < eps, jnp.where(d < 0.0, -eps, eps), d)
 
     S_M = (P_R - P_L + denom_L * vn_L - denom_R * vn_R) / _nz(denom_L - denom_R)
     left = ok & ((S_L >= 0.0) | (S_M >= 0.0))

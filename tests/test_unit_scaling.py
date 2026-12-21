@@ -1,0 +1,112 @@
+"""Results do not depend on the unit system: kernels under rho -> a rho, v -> b v (powers of two), bit for bit.
+
+Every absolute epsilon on a unitful quantity breaks this where the quantity is small in the run's units (cgs
+gas: rho ~ 1e-24, rho c ~ 1e-18); research_notes/LUNA/unit_scaling_audit_2026-12-21.md. The scale factors are
+the powers of two nearest Arepo units (kpc, 1e10 Msun, km/s) -> cgs, so covariance is exact, not round-off.
+"""
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from luna.hydro import fluxes
+
+GAMMA = 5.0 / 3.0
+A_CGS, B_CGS = 2.0 ** -70, 2.0 ** 17        # density and velocity, Arepo -> cgs
+
+
+def _logu(rng, lo, hi, n):
+    return 10.0 ** rng.uniform(np.log10(lo), np.log10(hi), n)
+
+
+def _faces(regime, n=4000, seed=20261221):
+    """Primitive face pairs (rho_L, rho_R, vn_L, vn_R, P_L, P_R, vt1_L, vt1_R, vt2_L, vt2_R)."""
+    rng = np.random.default_rng(seed)
+    if regime == "near_vacuum":
+        r = (_logu(rng, 1e-14, 1e-6, n), _logu(rng, 1e-3, 1e1, n))
+        P = (_logu(rng, 1e-18, 1e-8, n), _logu(rng, 1e-3, 1e1, n))
+    elif regime == "both_vacuum":
+        r = (_logu(rng, 1e-14, 1e-8, n), _logu(rng, 1e-14, 1e-8, n))
+        P = (_logu(rng, 1e-20, 1e-12, n), _logu(rng, 1e-20, 1e-12, n))
+    elif regime == "cold":
+        r = (_logu(rng, 1e-2, 1e2, n), _logu(rng, 1e-2, 1e2, n))
+        P = (r[0] * _logu(rng, 1e-16, 1e-10, n), r[1] * _logu(rng, 1e-16, 1e-10, n))
+    elif regime == "generic":
+        r = (_logu(rng, 1e-3, 1e3, n), _logu(rng, 1e-3, 1e3, n))
+        P = (_logu(rng, 1e-3, 1e3, n), _logu(rng, 1e-3, 1e3, n))
+    else:
+        raise ValueError(regime)
+    v = [rng.normal(0.0, 1.0, n) for _ in range(6)]
+    return r[0], r[1], v[0], v[1], P[0], P[1], v[2], v[3], v[4], v[5]
+
+
+def _scale_faces(s, a, b):
+    rL, rR, vL, vR, PL, PR, t1L, t1R, t2L, t2R = s
+    p = a * b * b
+    return a * rL, a * rR, b * vL, b * vR, p * PL, p * PR, b * t1L, b * t1R, b * t2L, b * t2R
+
+
+@pytest.mark.parametrize("core", ["_hllc_core", "_hllc_core_fast"])
+@pytest.mark.parametrize("regime", ["near_vacuum", "both_vacuum", "cold", "generic"])
+@pytest.mark.parametrize("a, b", [(A_CGS, B_CGS), (1.0 / A_CGS, 1.0 / B_CGS)])
+def test_hllc_flux_is_unit_covariant(core, regime, a, b):
+    """F(a rho, b v, a b^2 P) == (a b, a b^2, a b^2, a b^2, a b^3) F, bit for bit (was 0.46 off near vacuum)."""
+    f = jax.jit(getattr(fluxes, core), static_argnums=(10,))
+    s = _faces(regime)
+    ref = f(*map(jnp.asarray, s), GAMMA)
+    out = f(*map(jnp.asarray, _scale_faces(s, a, b)), GAMMA)
+    for i, k in enumerate((a * b, a * b * b, a * b * b, a * b * b, a * b ** 3)):
+        back = np.asarray(out[i]) / k
+        bad = back != np.asarray(ref[i])
+        assert not bad.any(), (core, regime, i, int(bad.sum()))
+
+
+EDGE_FACES = {
+    "exact contact": (1.0, 0.1, 0.5, 0.5, 1.0, 1.0),
+    "cold at rest": (1.0, 0.5, 0.0, 0.0, 0.0, 0.0),
+    "cold colliding": (1.0, 0.5, 1.0, -1.0, 0.0, 0.0),
+    "negative P at rest": (1.0, 1.0, 0.0, 0.0, -1.0, 0.0),
+    "near vacuum": (1e-30, 1.0, 0.0, 0.0, 1e-40, 1.0),
+    "both near vacuum": (1e-30, 1e-30, 0.1, -0.1, 1e-45, 1e-45),
+    "cgs IGM": (2.3e-31, 2.0e-31, 1e6, -1e6, 3e-19, 2.9e-19),
+}
+
+
+@pytest.mark.parametrize("core", ["_hllc_core", "_hllc_core_fast"])
+@pytest.mark.parametrize("face", list(EDGE_FACES))
+def test_hllc_vjp_finite_at_edge_faces(core, face):
+    """The guard's purpose: no NaN in the VJP of unselected branches (contact, cold, c^2 < 0, vacuum)."""
+    fn = getattr(fluxes, core)
+    x = jnp.asarray(EDGE_FACES[face] + (0.3, -0.2, 0.1, 0.0), dtype=jnp.float64)
+    g = jax.grad(lambda x: sum(jnp.sum(o) for o in fn(*[x[i] for i in range(10)], GAMMA)))(x)
+    assert np.all(np.isfinite(np.asarray(g))), (core, face, g)
+
+
+def _hot_halo_1d(n=256, seed=7):
+    """A hot halo in Arepo units (n_H 1e-6..1e-3, c 30..300 km/s): rho 1e-8..1e-5, as (rho, v, P)."""
+    rng = np.random.default_rng(seed)
+    rho = 10.0 ** rng.uniform(-8, -5, n)
+    return np.stack([rho, 100.0 * rng.normal(0.0, 1.0, n), rho * 10.0 ** rng.uniform(3, 5, n)])
+
+
+def test_muscl_hancock_hot_halo_arepo_vs_cgs_bitwise():
+    """20 HLLC steps of a hot halo in Arepo units and in the powers of two of cgs agree bit for bit."""
+    from luna.hydro.conversions import prim_to_cons
+    from luna.time_integration import integrators
+
+    a, b, c = A_CGS, B_CGS, 2.0 ** 71
+    W = _hot_halo_1d()
+    out, dt_ref = [], None
+    for sa, sb, sc in ((1.0, 1.0, 1.0), (a, b, c)):
+        dx = sc / W.shape[1]
+        cdt, step = integrators.create_muscl_hancock_modular_step(
+            None, GAMMA, 2, 0, dx, dx, dx, 1.0 / dx, 1.0 / dx, 1.0 / dx, 0, 1, 0.4,
+            riemann_solver="hllc", allow_first_order=True)
+        U = prim_to_cons(jnp.asarray(W * np.array([sa, sb, sa * sb * sb])[:, None]), GAMMA)
+        dt_ref = float(cdt(U)) if dt_ref is None else dt_ref
+        dt = (sc / sb) * dt_ref                   # the same physical dt in both unit systems
+        for _ in range(20):
+            U = step(U, dt)
+        out.append(np.asarray(U) / np.array([sa, sa * sb, sa * sb * sb])[:, None])
+    assert np.all(np.isfinite(out[0]))
+    assert np.array_equal(out[0], out[1]), np.max(np.abs(out[0] - out[1]) / (np.abs(out[0]) + 1e-300))
