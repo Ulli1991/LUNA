@@ -266,6 +266,8 @@ def test_the_sharded_m2_half_step_is_the_single_device_one(ionization, shape):
 # 0847653 (M1 closure softened relative to c_hat E) moved R_*, U_ion and x_ion by at most 3.3e-16 relative
 # (expression rounding); the jax 0.10.2 CPU entry is re-recorded at 3a98665 (Intel AVX2 laptop, luna-test image,
 # old entry reproduced at 1f6c46c first). The jax 0.10.1 and MI300A entries predate 0847653: re-record them there.
+# After 9c884e0 the ionising outputs take one of two hashes on x86 CPUs (the laptop and some CI runners give
+# the first, other CI runners the second; sums agree to all 16 digits), so those entries hold both.
 DEFAULT_SHA = {
     ("cpu", "0.10.1"): {
         "R_after": "ded117354a642646c12aaa28bfa62d7ae2d1a485f68143dd8b3b9750f91cc812",
@@ -279,11 +281,14 @@ DEFAULT_SHA = {
     ("cpu", "0.10.2"): {
         "R_after": "7020ea0c789093ba7b3b34707cd8600947b2df92e113a48d0b5c8cd0832fb9a0",
         "R_before": "011aa98451098208cf9658c2afbcf4d5e378c41d6e5caaa6d7237d025913b4ee",
-        "R_ion": "036e00942b1a3e79a0c674257bedc2a75e676e24d00cd9394474711264a3ffa9",
+        "R_ion": ("036e00942b1a3e79a0c674257bedc2a75e676e24d00cd9394474711264a3ffa9",
+                  "cd83c8111fb5cd1d4fec1e2a828609c302e09fafe2d473b7992e8d530f66e742"),
         "U_after": "ef312f39bba54e9e0c64911f4aa51d01927220ecd29db7c6ee305ce60671df9d",
         "U_before": "fba657cb0773648d4fade84a08734d421412233221de2086cbf27bab9aedc74a",
-        "U_ion": "ee180aa761e906cee4bcbc52266d2c4d8ae7728261cf4a41ad57dd246d48d162",
-        "x_ion": "29b4723defc7cf2f7db48dd984812202cc44e30a6a92599cdc45953375956a97",
+        "U_ion": ("ee180aa761e906cee4bcbc52266d2c4d8ae7728261cf4a41ad57dd246d48d162",
+                  "f9f8c61f38522b90530704f702397ee58ae164db446b52670c7564cda0ada26f"),
+        "x_ion": ("29b4723defc7cf2f7db48dd984812202cc44e30a6a92599cdc45953375956a97",
+                  "b2bae318485c2600a3323c9990655f3a6ae1b4dcd64f0f58dd36ad6a246a5211"),
     },
     # MI300A, fused M1 kernels. No U_ion: main itself gave two different
     # hashes for it in two jobs (every other output reproduced in five runs)
@@ -344,9 +349,12 @@ def test_the_default_stage_is_bitwise_what_it_was():
     ref = DEFAULT_SHA.get(key, {})
     if not ref:
         pytest.skip(f"no reference recorded for {key}")
-    got = {k: sha(v) for k, v in default_outputs().items()}
-    bad = [k for k in ref if got[k] != ref[k]]
-    assert not bad, f"the default stage changed: {bad} (jax {jax.__version__})"
+    out = default_outputs()
+    got = {k: sha(v) for k, v in out.items()}
+    # an entry is one hash, or a tuple of the hashes of the x86 code paths that legitimately differ
+    bad = [k for k in ref if got[k] not in ((ref[k],) if isinstance(ref[k], str) else ref[k])]
+    detail = {k: (got[k], float(np.sum(np.asarray(out[k], np.float64)))) for k in bad}
+    assert not bad, f"the default stage changed: {bad} (jax {jax.__version__}); got (sha, sum): {detail}"
 
 
 def test_the_config_refuses_m2_where_it_does_not_apply():
