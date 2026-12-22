@@ -223,3 +223,17 @@ def test_the_division_free_closure_is_levermore_to_round_off():
     np.testing.assert_allclose((5.0 - 2.0 * s) / 3.0, chi, rtol=1e-15, atol=0)
     np.testing.assert_allclose(inv, inv_ref, rtol=1e-15, atol=0)
     assert abs((5.0 - 2.0 * s[-2]) / 3.0 - 1.0 / 3.0) < 1e-16 and abs((5.0 - 2.0 * s[-1]) / 3.0 - 1.0) < 1e-9
+
+
+def test_the_closure_stays_finite_where_c_hat_e_times_f_underflows():
+    """c_hat E |F| below the smallest normal float (a front cell, E ~ 1e-162 in the Stromgren run) once made
+    1/(c_hat E |F|) inf, |n| = |F|/|F| inf and the M1 state NaN; the direction is still a unit vector there."""
+    from luna.radiation.m1 import _closure
+    chat = 1314.0
+    E = np.array([1e-300, 1e-160, 2.4e-162, 1e-300])
+    F = np.array([1e-20, 1e-150, 1e-153, 0.5 * chat * 1e-300])
+    s, inv = (np.asarray(v) for v in _closure(jnp.asarray(E), [jnp.asarray(F), jnp.zeros(4), jnp.zeros(4)], chat))
+    n = F * inv
+    assert np.all(np.isfinite(s)) and np.all(np.isfinite(inv)), (s, inv)
+    np.testing.assert_allclose(n[:3], 1.0, rtol=1e-15)                    # |F| >> c_hat E: free streaming, n = 1
+    np.testing.assert_allclose((5.0 - 2.0 * s[:3]) / 3.0, 1.0, atol=1e-9)

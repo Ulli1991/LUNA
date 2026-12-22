@@ -86,6 +86,7 @@ CASES = {
     "scripts.validation.runs.sod3d_amr_run": Case(("nx=16", "nt=16", "t_end=1e-3", *QUIET), "heavy"),
     "scripts.validation.runs.starbench_hii_run": Case(("nx=16", "boundary_mass_budget=1", *QUIET), "heavy",
                                                       mass="budget"),
+    "scripts.validation.runs.yee_vortex_run": Case(("nx=16", *QUIET), "hydro"),
 }
 
 

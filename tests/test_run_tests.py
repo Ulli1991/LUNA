@@ -173,6 +173,17 @@ def test_shard_partition_and_balance(monkeypatch):
     assert loads == [50.0, 55.0, 100.0]
 
 
+def test_shard_an_untimed_file_does_not_take_a_shard_alone(monkeypatch):
+    """An untimed file shards as the costliest timed one, not as UNKNOWN_COST: tests/test_unit_scaling.py
+    (no tiers.json entry) once ran alone in full-cpu8 shard 1 (18 s) while 11 shards carried the rest."""
+    costs = {f"t_{i}.py": 10.0 for i in range(4)}
+    monkeypatch.setattr(rt, "load_costs", lambda: costs)
+    files = sorted(costs) + ["t_new.py"]
+    parts = [rt.shard(files, i, 2) for i in (1, 2)]
+    assert sorted(sum(parts, [])) == files
+    assert sorted(len(p) for p in parts) == [2, 3], parts
+
+
 def test_merge_reports_refuses_overlap(tmp_path, capsys):
     """Merging two shards that both ran a file is refused; disjoint shards merge."""
     a = _report(tmp_path / "a.json", "cpu8", {"a.py": {"a.py::t": "passed"}})
