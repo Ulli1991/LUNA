@@ -208,6 +208,11 @@ def test_m1_closure_and_force_split_are_unit_covariant():
         fl = np.asarray(m1.m1_floor(jnp.asarray(R), 3.0))
         sc = np.array([e, e * b, e * b])[:, None]
         assert np.array_equal(np.asarray(m1.m1_floor(jnp.asarray(R * sc), 3.0 * b)) / sc, fl)
+    # reverse mode at F = 0: the floor is the identity inside the flux limit, in any unit system
+    floor_F = jax.grad(lambda F, E, chat: m1.m1_floor(jnp.stack([E, F, 0.0 * F]), chat)[1])
+    for E0 in (10.0, 1e-10, 1e-30):
+        for chat in (3.0, 3.0 * 2.0 ** 17):
+            assert floor_F(0.0, E0, chat) == 1.0, (E0, chat)
     # apply_force: the share of the work each group takes is dimensionless (dF tiny, as in a dark region)
     U = np.stack([np.ones(8), np.zeros(8), np.zeros(8), np.ones(8)])          # 2-D: rho, mx, my, E
     R = np.zeros((2, 3, 8))
