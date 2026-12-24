@@ -34,8 +34,10 @@ def _closure(E, Fvec, chat):
 
 
 def flux_limit_scale(E, F2, chat):
-    """Return min(1, c_hat E / |F|) from E >= 0 and F2 = |F|^2; any value where F = 0 (F times it is 0)."""
-    return jnp.minimum(1.0, chat * E / jnp.sqrt(jnp.where(F2 > 0, F2, 1.0)))
+    """Return min(1, c_hat E / |F|) from E >= 0 and F2 = |F|^2, and 1 where F = 0 (its limit)."""
+    # 1 at F = 0, not min(1, c_hat E): F times either is 0, but d(F scale)/dF there is scale
+    live = F2 > 0
+    return jnp.where(live, jnp.minimum(1.0, chat * E / jnp.sqrt(jnp.where(live, F2, 1.0))), 1.0)
 
 
 def _pressure_row(E, Fvec, d, chat, ndim):
