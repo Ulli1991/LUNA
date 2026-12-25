@@ -5,6 +5,10 @@ are kept for the reasoning and the numbers, not as a description of the code
 today: where one disagrees with the code or with the live docs in `docs/`,
 the code and the live docs win.
 
+Their `file.py:line` citations point into the tree at the commit or date each
+document names. They are not updated when the code moves, and some cite files
+that have since been removed or renamed.
+
 | file | written | what it is |
 |---|---|---|
 | `AUDIT_2026-09-16.md` | 2026-09-16 | the first full code audit and the fix log that followed it |

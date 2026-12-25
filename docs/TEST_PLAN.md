@@ -115,7 +115,7 @@ Multi-device tests skip silently with too few devices (`test_isolated_gravity.py
   coefficient 14.0 sqrt(T) in `src/luna/sources/cooling.py` is now 1.4e-2; with it the published
   two-phase states are equilibria (n Lambda/Gamma = 0.9986 at n = 2.93, T = 756 K, Koyama & Inutsuka
   2004; 1.0199 at n = 2, T = 1500 K, Jennings & Li 2021), `tests/test_cooling_tables.py`. Unit-free:
-  Lambda and Gamma share gamma_ki; the runtime path (`cooling.py:238-253`) has no compensating factor.
+  Lambda and Gamma share gamma_ki; the runtime path (`src/luna/sources/cooling.py:237-260`) has no compensating factor.
   Affected `koyama_inutsuka` and `combined` only (default `sd93_solar` not). Note: KI's fit is per
   n_H^2 (neutral gas); LUNA's default `cooling_ne_per_nH = 1.189` makes the KI part 19 % stronger, so
   KI-faithful runs set `cooling_ne_per_nH = 1`.
@@ -1379,7 +1379,7 @@ cooling_stratified.md`; checked items marked):
   passed + 2 xfailed (345 s), CPU-8 2 passed, 12 GPU-only skipped, 2 xfailed (10.8 s; the N = 16, q = 10 rate on 8
   shards equals the 1-GPU 3.280e-3).
   Finding: cooling is a silent no-op in 1D and 2D (reads U[1..3], U[4], writes U.at[4], the 3D layout,
-  `cooling.py:233-234, 294`; nothing refuses it): strict xfail `test_cooling_in_1d_2d`. `evolve_staged` /
+  `src/luna/sources/cooling.py`, lines 233-234 and 294 at the time; nothing refuses it): strict xfail `test_cooling_in_1d_2d`. `evolve_staged` /
   production dispatch the cooling scan eagerly (job 31382945: 560 steps at 32 cells in ~260 s on an A100).
 - Internal gravity waves in a walled isothermal layer (Dintrans & Brandenburg 2004): exact eigen-
   frequencies, e.g. omega = 0.572054 for (l, n) = (1, 0); the dynamics on top of the balance.

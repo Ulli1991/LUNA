@@ -25,7 +25,7 @@ Horowitz 135.1 → 74.3 ms (91% eff, but 3.1× penalty for going multi-device).
 ## Phase 0 — precondition (blocks everything else)
 
 **P0.1 · R1 · fix deposit dtype casting + fuse the 8 scatters** — LOW
-`particle_mesh_blocks.py:192-214` casts *after* computing `f`/`i0`/`t`, so the
+`particle_mesh_blocks.py:188-206` casts *after* computing `f`/`i0`/`t`, so the
 FP32 path still streams 3.2 GB of FP64 positions and recomputes index
 arithmetic 8×. Survey is explicit: *until this is fixed, no measurement
 isolates the atomic path.* Verify `t` precision against an FP64 reference.

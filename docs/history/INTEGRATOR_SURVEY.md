@@ -15,7 +15,7 @@ particles. Measured: **~7000 steps to z = 0** at 512³, with `dloga` falling to 
 clustered regime while the expansion cap alone would allow 0.02 — a **~70× oversampling** for the
 vast majority of particles.
 
-The criterion, `setup/cosmo_common.py:62-64` **[V-src]**:
+The criterion, `setup/cosmo_common.py:60-66` **[V-src]**:
 
 ```python
 def dtau_accel(eta, eps_soft, gmax):
@@ -23,7 +23,7 @@ def dtau_accel(eta, eps_soft, gmax):
     return eta * np.sqrt(eps_soft / (gmax + 1e-30))
 ```
 
-with `dm_eta = 0.025` (`config.py:102`, `template_config.py:109`) and `dloga_max = 0.01`
+with `dm_eta = 0.025` (`config.py:102`, `template_config.py:104`) and `dloga_max = 0.01`
 (`config.py:93`) **[V-src]**.
 
 ---
@@ -292,7 +292,7 @@ LUNA is differentiable (reverse-mode AD through the time loop), which constrains
 
   Ordering of importance: **precision ≫ mesh/particle ratio > particle mass > number of steps** (and
   counterintuitively, *more* steps improves reversibility). LUNA runs FP64 on the DM path
-  (`scripts/cosmo/run_cosmo_dm.py:19`) so it is in the safe row — **but this is a hard constraint if
+  (`scripts/cosmo/run_cosmo_dm.py:18`) so it is in the safe row — **but this is a hard constraint if
   the reversible adjoint is ever wanted, and it rules out the `dm_fp32` path for that purpose.**
 - Reference implementations to compare against: **DISCO-DJ II** (JAX, differentiable PM, offers
   exactly `"bullfrog"` / `"fastpm"` / `"symplectic"`, O(1)-memory adjoint) is the closest published
@@ -306,7 +306,7 @@ Ranked by (steps saved to z=0) × (feasibility in a pure-PM differentiable JAX c
 
 | # | Action | Expected benefit | Difficulty | Risk |
 |---|---|---|---|---|
-| **R1** | **Convergence-test η** in `cosmo_common.py:62-64`. Quinn et al. recommend **0.3** for exactly this formula; LUNA uses 0.025. | potentially **9–12×** fewer steps | trivial | med — τ-vs-t unit mapping differs, must verify empirically, not assume |
+| **R1** | **Convergence-test η** in `cosmo_common.py:60-66`. Quinn et al. recommend **0.3** for exactly this formula; LUNA uses 0.025. | potentially **9–12×** fewer steps | trivial | med — τ-vs-t unit mapping differs, must verify empirically, not assume |
 | **R2** | **Switch to a displacement (CFL) criterion**: particles move < ⅓ mesh cell/step. The correct criterion for pure PM (Klypin & Prada eq. 17, `N_s ≈ 60·N_g/L`). Machinery already exists at `runner_cosmo_dm.py:365`. | a principled floor: **~300 steps** at N_g=512, L=100 | low | low |
 | **R3** | **FastPM kick/drift factors.** Unique Zel'dovich-consistent *and* symplectic scheme; LUNA's super-comoving KDK is already the unmodified case ⇒ a two-coefficient swap. | removes coarse-step growth error; lets R2's floor be reached without accuracy loss | low | low — reduces to the current scheme as dt→0 |
 | **R4** | **Integer time coordinate** (GADGET-4 style, §2.1) + a **fixed pre-tabulated schedule** driving `lax.scan`. | exact synchronisation; removes per-step host sync; prerequisite for R6 | low–med | low |
