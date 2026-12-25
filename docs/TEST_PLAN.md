@@ -1347,8 +1347,7 @@ lists came from LLM summaries). A "full HEDP benchmark" is not a test target: no
   high-resolution own run, triple-point position, jet length.
 - Forward-facing step [infra: obstacles]; Mach 80/2000 jets [infra: inflow].
 
-Cooling and stratified (researched, notes in `research_notes/Hydro test suite literature catalogue/
-cooling_stratified.md`; checked items marked):
+Cooling and stratified (researched; checked items marked):
 - Kim & Ostriker 2015 SNR: terminal momentum ~2.95e5 Msun km/s n0^-0.16 (checked; 2.17e5 n0^-0.13 is
   p at shell formation), bound ~20 % at dx <= r_sf / 10; match their cooling normalisation
   (`cooling_ne_per_nH`, `cooling_mu`, `cooling_X_H`).

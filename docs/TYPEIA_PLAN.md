@@ -2,9 +2,7 @@
 
 Scope: white-dwarf explosions first (detonations, double detonations, mapped merger states); WD
 mergers end to end are harder on a grid and not a near-term target. Open sources only: no FLASH
-code, no laser / ICF / terrestrial-HEDP features. Evidence and file:line references:
-`research_notes/Type Ia capability plan/` (helmholtz_eos, networks_nse_coupling,
-double_detonation_setups, hydro_coupling; local).
+code, no laser / ICF / terrestrial-HEDP features.
 
 ## Stages, each gated before the next
 

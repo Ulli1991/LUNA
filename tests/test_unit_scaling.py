@@ -1,7 +1,7 @@
 """Results do not depend on the unit system: kernels under rho -> a rho, v -> b v (powers of two), bit for bit.
 
 Every absolute epsilon on a unitful quantity breaks this where the quantity is small in the run's units (cgs
-gas: rho ~ 1e-24, rho c ~ 1e-18); research_notes/LUNA/unit_scaling_audit_2026-12-21.md. The scale factors are
+gas: rho ~ 1e-24, rho c ~ 1e-18). The scale factors are
 the powers of two nearest Arepo units (kpc, 1e10 Msun, km/s) -> cgs, so covariance is exact, not round-off.
 """
 

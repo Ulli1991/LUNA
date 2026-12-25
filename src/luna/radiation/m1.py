@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 
 # |F| is softened by F_SOFT c_hat E, relative and in F's units, so no unit system is special (an absolute
-# E_FLOOR = 1e-30 on E and on |F| moved dark cells, research_notes/LUNA/unit_scaling_audit_2026-12-21.md):
+# E_FLOOR = 1e-30 on E and on |F| moved dark cells):
 # below f = 2^-27 the closure is isotropic to the last bit (s = 2), above it F_SOFT^2 is below round-off of f^2
 F_SOFT = 2.0**-60
 
