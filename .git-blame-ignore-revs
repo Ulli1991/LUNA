@@ -1,3 +1,5 @@
 # Commits git blame should skip: git config blame.ignoreRevsFile .git-blame-ignore-revs
 # ruff format over the whole tree
 8c5b89fe80a930a19743eaa870fa3073483711c0
+# ruff format over the notebooks
+0d648f8799b01e017b3fb1707a7c777f7608cda9
