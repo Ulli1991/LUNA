@@ -4,6 +4,7 @@ Both limiters must conserve (child pair-mean = parent, so restrict undoes
 prolong); the unlimited CENTERED variant must additionally be exact on a linear
 field (2nd order at smooth extrema, where minmod clips to 1st).
 """
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -30,9 +31,9 @@ def test_centered_prolong_exact_on_linear_interior():
     fine = np.asarray(jax.device_get(prolong_centered_cons(jnp.asarray(coarse), 3)))
     # analytic linear value at fine-cell centers along axis 0 (child of cell i at i-/+0.25)
     xf = np.repeat(ax, 2) + np.tile([-0.25, 0.25], n)
-    exact = (1.0 + 0.5 * xf)
-    interior = slice(2, -2)                          # drop the one-sided block edges
-    got = fine[0, :, 0, 0][interior]                 # constant in y,z -> any line
+    exact = 1.0 + 0.5 * xf
+    interior = slice(2, -2)  # drop the one-sided block edges
+    got = fine[0, :, 0, 0][interior]  # constant in y,z -> any line
     assert np.max(np.abs(got - exact[interior])) < 1e-12
 
 

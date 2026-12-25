@@ -5,6 +5,7 @@
 Usage:
     python tools/plot_sil3d_paper.py /ptmp/uli/luna-paper-out/sil3d/run_m5_s7_128/eval_n1450.pkl code_paper_figs
 """
+
 import os
 import pickle
 import sys
@@ -57,26 +58,51 @@ def make_figures(pkl_path, out_dir, t_from=1.0, k_train=128):
 
     # --- Figure A: Mid-plane ln(rho/rho_0) slices at last common finite snapshot ---
     ref_map = {r["n"]: r for r in res["reference"]}
-    common = sorted(set.intersection(*[{r["n"] for r in res[k] if "slice" in r and r.get("ok", True)} for k in ordered]))
+    common = sorted(
+        set.intersection(
+            *[{r["n"] for r in res[k] if "slice" in r and r.get("ok", True)} for k in ordered]
+        )
+    )
     n_sl = common[-1]
     t_sl = (n_sl - n0) * meta["dtc"] / meta["t_turn"]
 
     fig = plt.figure(figsize=(16.2, 4.1))
-    gs = gridspec.GridSpec(1, len(ordered) + 1, width_ratios=[1] * len(ordered) + [0.045], wspace=0.06)
+    gs = gridspec.GridSpec(
+        1, len(ordered) + 1, width_ratios=[1] * len(ordered) + [0.045], wspace=0.06
+    )
     letters = "abcd"
     im = None
     for idx, name in enumerate(ordered):
         ax = fig.add_subplot(gs[0, idx])
         r = ref_map[n_sl] if name == "reference" else next(r for r in res[name] if r["n"] == n_sl)
-        im = ax.imshow(r["slice"].T, origin="lower", extent=[0, 1, 0, 1], cmap="magma", vmin=-4.0, vmax=4.0)
+        im = ax.imshow(
+            r["slice"].T, origin="lower", extent=[0, 1, 0, 1], cmap="magma", vmin=-4.0, vmax=4.0
+        )
         ax.set_xticks([])
         ax.set_yticks([])
         kind = _kind(name)
-        ax.text(0.04, 0.94, f"({letters[idx]}) {PRETTY[kind]}", color="white",
-                fontsize=11, fontweight="bold", transform=ax.transAxes, va="top", ha="left")
+        ax.text(
+            0.04,
+            0.94,
+            f"({letters[idx]}) {PRETTY[kind]}",
+            color="white",
+            fontsize=11,
+            fontweight="bold",
+            transform=ax.transAxes,
+            va="top",
+            ha="left",
+        )
         if idx == 0:
-            ax.text(0.04, 0.06, rf"$t - t_0 = {t_sl:.2f}\,t_{{\rm turn}}$", color="white",
-                    fontsize=10.5, transform=ax.transAxes, va="bottom", ha="left")
+            ax.text(
+                0.04,
+                0.06,
+                rf"$t - t_0 = {t_sl:.2f}\,t_{{\rm turn}}$",
+                color="white",
+                fontsize=10.5,
+                transform=ax.transAxes,
+                va="bottom",
+                ha="left",
+            )
     cax = fig.add_subplot(gs[0, -1])
     cb = fig.colorbar(im, cax=cax)
     cb.set_label(r"$s = \ln(\rho / \rho_0)$", fontsize=12)
@@ -103,7 +129,7 @@ def make_figures(pkl_path, out_dir, t_from=1.0, k_train=128):
         if pr is not None:
             k_arr = np.arange(1, len(pr) + 1)
             ax_s[0].loglog(k_arr, pr, ls, color=col, lw=lw, label=lab)
-            ax_s[1].loglog(k_arr, pv * k_arr ** 2, ls, color=col, lw=lw, label=lab)
+            ax_s[1].loglog(k_arr, pv * k_arr**2, ls, color=col, lw=lw, label=lab)
             sc = 0.5 * (S_BINS[1:] + S_BINS[:-1])
             ax_s[2].semilogy(sc, np.maximum(pdf, 1e-8), ls, color=col, lw=lw, label=lab)
             lags = [r for r in rows if "lags" in r][0]["lags"]
@@ -129,14 +155,31 @@ def make_figures(pkl_path, out_dir, t_from=1.0, k_train=128):
         a.axvline(t_hor, color="0.45", ls=":", lw=1.4)
     ax_t[0].set(xlabel=r"$(t - t_0) / t_{\rm turn}$", ylabel=r"$\mathcal{M}_{\rm rms}$")
     ax_t[1].set(xlabel=r"$(t - t_0) / t_{\rm turn}$", ylabel=r"$\sigma_s$")
-    ax_t[2].set(xlabel=r"$(t - t_0) / t_{\rm turn}$", ylabel=r"$\langle (s - s_{\rm ref})^2 \rangle$")
+    ax_t[2].set(
+        xlabel=r"$(t - t_0) / t_{\rm turn}$", ylabel=r"$\langle (s - s_{\rm ref})^2 \rangle$"
+    )
 
     for idx, a in enumerate(ax_s):
         decorate(a)
-        a.text(0.05, 0.07, f"({chr(ord('a') + idx)})", transform=a.transAxes, fontsize=11, fontweight="bold")
+        a.text(
+            0.05,
+            0.07,
+            f"({chr(ord('a') + idx)})",
+            transform=a.transAxes,
+            fontsize=11,
+            fontweight="bold",
+        )
     for idx, a in enumerate(ax_t):
         decorate(a)
-        a.text(0.04, 0.92, f"({chr(ord('e') + idx)})", transform=a.transAxes, fontsize=11, fontweight="bold", va="top")
+        a.text(
+            0.04,
+            0.92,
+            f"({chr(ord('e') + idx)})",
+            transform=a.transAxes,
+            fontsize=11,
+            fontweight="bold",
+            va="top",
+        )
 
     ax_t[0].legend(loc="lower right", frameon=False, fontsize=10.5)
     save(fig, os.path.join(out_dir, "autodiff_sil3d_stats_time.pdf"), also_png=True, close=True)

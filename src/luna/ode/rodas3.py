@@ -1,6 +1,7 @@
 """Batched, differentiable stiff integrators for per-cell ODEs y' = f(y; p): chemistry, nuclear burning.
 Rodas3 (Sandu et al. 1997): adaptive per cell, or fixed structure (integrate_fixed); docs/CHEMISTRY.md.
 """
+
 import functools
 from typing import Callable, NamedTuple
 
@@ -19,46 +20,53 @@ M = (2.0, 0.0, 1.0, 1.0)
 
 class Network(NamedTuple):
     """What the integrator needs to know about a network besides its RHS."""
-    rhs: Callable                 # rhs(y, p) -> (ydot, aux) for one cell
-    rtol: float                   # DVODE's RTOL
-    atol: tuple                   # DVODE's ATOL per component (energy last)
 
-    safety: tuple                 # evolve_abundances' first-step factors
-    ymax: Callable                # p -> upper bound per component (inf: none)
-    ctrl_floor: Callable          # p -> components below this don't set the first step
+    rhs: Callable  # rhs(y, p) -> (ydot, aux) for one cell
+    rtol: float  # DVODE's RTOL
+    atol: tuple  # DVODE's ATOL per component (energy last)
 
-    hidden: tuple = ()            # Params fields the RHS returns in aux (a warm start, carried)
-    converge: tuple = ()          # (field, value) pairs that make the RHS solve them fully
-    lists: object = None          # .rhs, .rhs_and_jac on lists of components (integrate_fixed)
+    safety: tuple  # evolve_abundances' first-step factors
+    ymax: Callable  # p -> upper bound per component (inf: none)
+    ctrl_floor: Callable  # p -> components below this don't set the first step
+
+    hidden: tuple = ()  # Params fields the RHS returns in aux (a warm start, carried)
+    converge: tuple = ()  # (field, value) pairs that make the RHS solve them fully
+    lists: object = None  # .rhs, .rhs_and_jac on lists of components (integrate_fixed)
 
 
 class Options(NamedTuple):
-    max_steps: int = 2000             # attempted substeps per cell before `failed`
-    tiers: tuple = ((2, 1), (6, 2), (16, 8), (48, 32), (None, 128))  # (attempt cap, 1/chunk fraction)
-    diff_fields: tuple = None         # Params fields with gradients (None: all but hidden)
+    max_steps: int = 2000  # attempted substeps per cell before `failed`
+    tiers: tuple = (
+        (2, 1),
+        (6, 2),
+        (16, 8),
+        (48, 32),
+        (None, 128),
+    )  # (attempt cap, 1/chunk fraction)
+    diff_fields: tuple = None  # Params fields with gradients (None: all but hidden)
 
-    rtol: float = None                # override the network's rtol
-    atol: tuple = None                # override the network's atol
-    skip_empty_tiers: bool = True     # a tier runs only the chunks holding unfinished cells
+    rtol: float = None  # override the network's rtol
+    atol: tuple = None  # override the network's atol
+    skip_empty_tiers: bool = True  # a tier runs only the chunks holding unfinished cells
 
-    k1: int = 1                       # integrate_fixed: substeps for every cell
-    k2: int = 4                       # integrate_fixed: substeps for the flagged cells
-    flag_err: float = 0.1             # integrate_fixed: flag above this error norm (or invalid)
+    k1: int = 1  # integrate_fixed: substeps for every cell
+    k2: int = 4  # integrate_fixed: substeps for the flagged cells
+    flag_err: float = 0.1  # integrate_fixed: flag above this error norm (or invalid)
 
-    chunk: int = 2 ** 20              # integrate_fixed: cells per first-pass batch
-    chunk2: int = 2 ** 16             # integrate_fixed: flagged cells per second-pass batch
+    chunk: int = 2**20  # integrate_fixed: cells per first-pass batch
+    chunk2: int = 2**16  # integrate_fixed: flagged cells per second-pass batch
 
 
 class Result(NamedTuple):
-    y: jnp.ndarray          # (N, nspec) state at t0 + dt (or where the cell stopped)
-    params: object          # Params with the hidden state (T_dust) updated
-    h: jnp.ndarray          # step size to start the next call with
+    y: jnp.ndarray  # (N, nspec) state at t0 + dt (or where the cell stopped)
+    params: object  # Params with the hidden state (T_dust) updated
+    h: jnp.ndarray  # step size to start the next call with
 
-    t: jnp.ndarray          # time reached (== dt unless failed)
-    n_steps: jnp.ndarray    # accepted substeps
+    t: jnp.ndarray  # time reached (== dt unless failed)
+    n_steps: jnp.ndarray  # accepted substeps
     n_rejected: jnp.ndarray  # rejected attempts (error, physical bounds, invalid state)
 
-    failed: jnp.ndarray     # hit max_steps or a zero step: y is NOT the answer
+    failed: jnp.ndarray  # hit max_steps or a zero step: y is NOT the answer
 
 
 # --------------------------------------------------------------------------
@@ -132,9 +140,11 @@ def _invalid(aux):
 
 def _f_and_jac(net, y, p):
     """f(y), aux and the Jacobian d f / d y in one forward-mode pass."""
+
     def fa(yy):
         f, aux = net.rhs(yy, p)
         return f, (f, aux)
+
     jac, (f, aux) = jax.jacfwd(fa, has_aux=True)(y)
     return (f, aux), jac
 
@@ -143,10 +153,10 @@ def _rodas3(net, y, f0, jac, p, h, w):
     """One Rodas3 step from y: (y1, error estimate, any stage invalid)."""
     n = y.shape[0]
     hg = h * GAMMA
-    lu = lu_factor((jnp.eye(n) - hg * jac) * (1.0 / w)[:, None] * w[None, :])   # D^-1 M D
+    lu = lu_factor((jnp.eye(n) - hg * jac) * (1.0 / w)[:, None] * w[None, :])  # D^-1 M D
     ks, bad, f = [], jnp.asarray(False), f0
     for i in range(4):
-        if i >= 2:                                   # stage 2 sits at y (A_21 = 0): reuse f0
+        if i >= 2:  # stage 2 sits at y (A_21 = 0): reuse f0
             f, aux = net.rhs(y + sum(a * k for a, k in zip(A[i], ks)), p)
             bad = bad | _invalid(aux)
         r = f + sum(c * k for c, k in zip(C[i], ks)) / h
@@ -187,22 +197,23 @@ def _cell(net, opt, sens, y0, p, dt, h0):
         h = jnp.where(h > 0.0, h, _first_step(net, y, f0, pc, dt))
         last = h >= dt - t
         he = jnp.where(last, dt - t, h)
-        scale = jnp.maximum(rtol * jnp.abs(y) + atol, 1e-300)       # conditions the LU
+        scale = jnp.maximum(rtol * jnp.abs(y) + atol, 1e-300)  # conditions the LU
         y1, err_vec, bad = _rodas3(net, y, f0, jac, ps, he, scale)
         w = jnp.maximum(rtol * jnp.maximum(jnp.abs(y), jnp.abs(y1)) + atol, 1e-300)
         err = _error_norm(err_vec, w)
         ynew, phys, clipped = _check(net, rtol, atol, y1, ps)
         sane = phys & ~bad & ~_invalid(aux0)
         acc = sane & (err <= 1.0)
-        fac = jnp.clip(0.9 * jnp.maximum(err, 1e-10) ** (-1.0 / 3.0), 0.2,
-                       jnp.where(acc, 5.0, 1.0))
+        fac = jnp.clip(0.9 * jnp.maximum(err, 1e-10) ** (-1.0 / 3.0), 0.2, jnp.where(acc, 5.0, 1.0))
         fac = jnp.where(sane, fac, 0.5)
         hnew = jnp.where(acc & last, jnp.maximum(he * fac, h), he * fac)
         if sens:
+
             def step(yy, th):
                 pt = ps._replace(**unravel(th))
                 (ff, _), jj = _f_and_jac(net, yy, pt)
                 return _rodas3(net, yy, ff, jj, pt, he, scale)[0]
+
             dy, dth = jax.jacfwd(step, argnums=(0, 1))(y, th0)
             snew = dy @ s + jnp.concatenate([jnp.zeros((n, n)), dth], 1)
             s = jnp.where(acc, jnp.where(clipped[:, None], 0.0, snew), s)
@@ -235,11 +246,13 @@ def _diff_fields(net, opt, p):
 # --------------------------------------------------------------------------
 def broadcast_params(p, n):
     """Every Params leaf with a leading cell axis of length n (others are broadcast)."""
+
     def b(v):
-        if v is None:                  # an unset optional field (network 17's photo state)
+        if v is None:  # an unset optional field (network 17's photo state)
             return None
         v = jnp.asarray(v, jnp.float64)
         return v if (v.ndim > 0 and v.shape[0] == n) else jnp.broadcast_to(v, (n,) + v.shape)
+
     return type(p)(*[b(v) for v in p])
 
 
@@ -270,14 +283,22 @@ def _restore(net, p_in, out):
 def _batch(net, opt, y0, p, dt, h0):
     n = y0.shape[0]
     tiers = _tiers(opt, n)
-    r = Result(*jax.vmap(functools.partial(_solve, net, opt._replace(max_steps=tiers[0][0])))(
-        y0, p, dt, h0))
+    r = Result(
+        *jax.vmap(functools.partial(_solve, net, opt._replace(max_steps=tiers[0][0])))(
+            y0, p, dt, h0
+        )
+    )
     for cap, m in tiers[1:]:
         o = opt._replace(max_steps=cap)
         if opt.skip_empty_tiers:
-            r = Result(*jax.lax.cond(jnp.any(r.failed),
-                                     lambda r, o=o, m=m: tuple(_stragglers(net, o, m, Result(*r), dt)),
-                                     lambda r: r, tuple(r)))
+            r = Result(
+                *jax.lax.cond(
+                    jnp.any(r.failed),
+                    lambda r, o=o, m=m: tuple(_stragglers(net, o, m, Result(*r), dt)),
+                    lambda r: r,
+                    tuple(r),
+                )
+            )
         else:
             r = _stragglers(net, o, m, r, dt)
     return tuple(r)
@@ -304,24 +325,36 @@ def _stragglers(net, opt, m, r, dt):
         sl = jax.lax.dynamic_slice(idx, (k * m,), (m,))
         valid = sl < n
         g = lambda a: a[jnp.minimum(sl, n - 1)]  # noqa: E731
-        y, p, h, t, ns, nr, fl = solve(g(r.y), jax.tree_util.tree_map(g, r.params),
-                                       jnp.where(valid, g(dt) - g(r.t), 0.0), g(r.h))
+        y, p, h, t, ns, nr, fl = solve(
+            g(r.y),
+            jax.tree_util.tree_map(g, r.params),
+            jnp.where(valid, g(dt) - g(r.t), 0.0),
+            g(r.h),
+        )
         put = lambda a, v: a.at[sl].set(v, mode="drop")  # noqa: E731
-        return Result(put(r.y, y), jax.tree_util.tree_map(put, r.params, p), put(r.h, h),
-                      put(r.t, g(r.t) + t), put(r.n_steps, g(r.n_steps) + ns),
-                      put(r.n_rejected, g(r.n_rejected) + nr), put(r.failed, fl)), None
+        return Result(
+            put(r.y, y),
+            jax.tree_util.tree_map(put, r.params, p),
+            put(r.h, h),
+            put(r.t, g(r.t) + t),
+            put(r.n_steps, g(r.n_steps) + ns),
+            put(r.n_rejected, g(r.n_rejected) + nr),
+            put(r.failed, fl),
+        ), None
 
     if not opt.skip_empty_tiers:
         return jax.lax.scan(chunk, r, jnp.arange(-(-n // m)))[0]
-    used = (jnp.sum(r.failed.astype(jnp.int32)) + m - 1) // m       # chunks holding work
+    used = (jnp.sum(r.failed.astype(jnp.int32)) + m - 1) // m  # chunks holding work
     return jax.lax.fori_loop(0, used, lambda k, r: chunk(r, k)[0], r)
 
 
 def _batch_fwd(net, opt, y0, p, dt, h0):
     """Under differentiation: one pass per cell, carrying d y1 / d(y0, theta)."""
+
     def one(y0, p, dt, h0):
         out, (s, fend) = _cell(net, opt, True, y0, p, dt, h0)
         return _restore(net, p, out), (s, fend, p, out[6])
+
     return jax.vmap(one)(y0, p, dt, h0)
 
 
@@ -334,6 +367,7 @@ def _batch_bwd(net, opt, res, ct):
         pbar = pout_bar._replace(**{k: jnp.zeros_like(getattr(p, k)) for k in net.hidden})
         pbar = pbar._replace(**{k: getattr(pbar, k) + v for k, v in unravel(u[n:]).items()})
         return u[:n], pbar, jnp.where(failed, 0.0, jnp.sum(ybar * fend)), jnp.zeros(())
+
     return jax.vmap(one)(*res, ct[0], ct[1])
 
 
@@ -344,9 +378,9 @@ _batch.defvjp(_batch_fwd, _batch_bwd)
 # fixed structure: k1 Rodas3 substeps for every cell, k2 for the flagged ones; no rejection
 # --------------------------------------------------------------------------
 class FixedResult(NamedTuple):
-    y: jnp.ndarray          # (N, nspec) state at t0 + dt
-    params: object          # Params with the hidden state (T_dust) updated
-    flagged: jnp.ndarray    # (N,) the cells that took the k2 substeps
+    y: jnp.ndarray  # (N, nspec) state at t0 + dt
+    params: object  # Params with the hidden state (T_dust) updated
+    flagged: jnp.ndarray  # (N,) the cells that took the k2 substeps
 
 
 def lu_factor_lists(a):
@@ -356,7 +390,7 @@ def lu_factor_lists(a):
     perm = [jnp.full(jnp.shape(a[0][0]), i, jnp.int32) for i in range(n)]
     for k in range(n):
         best, piv = jnp.abs(a[k][k]), jnp.full(jnp.shape(a[k][k]), k, jnp.int32)
-        for i in range(k + 1, n):                   # argmax: the first of the largest
+        for i in range(k + 1, n):  # argmax: the first of the largest
             take = jnp.abs(a[i][k]) > best
             best, piv = jnp.where(take, jnp.abs(a[i][k]), best), jnp.where(take, i, piv)
         row_k, perm_k = a[k], perm[k]
@@ -409,8 +443,12 @@ def _lu(jac, h, w):
     """LU of D^-1 (I / (h gamma) - J) D h gamma, D = diag(w), as _rodas3 forms it."""
     n = len(w)
     hg = h * GAMMA
-    return lu_factor_lists([[((1.0 if i == j else 0.0) - hg * jac[i][j]) * (1.0 / w[i]) * w[j]
-                             for j in range(n)] for i in range(n)])
+    return lu_factor_lists(
+        [
+            [((1.0 if i == j else 0.0) - hg * jac[i][j]) * (1.0 / w[i]) * w[j] for j in range(n)]
+            for i in range(n)
+        ]
+    )
 
 
 def _stage(lu, c, ks, f, h, w):
@@ -457,15 +495,17 @@ def rosenbrock_finish(lists, net, y, jac, ks, p, h):
     step = _lin(M, ks, n)
     y1 = [y[j] + step[j] for j in range(n)]
     e = ks[3]
-    w = [jnp.maximum(rtol * jnp.maximum(jnp.abs(y[j]), jnp.abs(y1[j])) + atol[j], 1e-300)
-         for j in range(n)]
+    w = [
+        jnp.maximum(rtol * jnp.maximum(jnp.abs(y[j]), jnp.abs(y1[j])) + atol[j], 1e-300)
+        for j in range(n)
+    ]
     s = (e[0] / w[0]) * (e[0] / w[0])
-    for j in range(1, n):                           # _rms, in index order
+    for j in range(1, n):  # _rms, in index order
         s = s + (e[j] / w[j]) * (e[j] / w[j])
     ym = net.ymax(p)
     mx = list(ym) if isinstance(ym, (list, tuple)) else [ym[..., j] for j in range(n)]
     ok = y1[0] == y1[0]
-    for j in range(n):                              # _check
+    for j in range(n):  # _check
         ok = ok & jnp.isfinite(y1[j]) & (y1[j] >= -atol[j])
         ok = ok & ((y1[j] <= mx[j]) | (y1[j] - mx[j] < rtol * y1[j]))
     return [jnp.clip(y1[j], 0.0, mx[j]) for j in range(n)], jnp.sqrt(s / n), bad | ~ok
@@ -495,6 +535,7 @@ def fixed_substeps(lists, net, k, y, p, dt):
 
 class _Stacked(NamedTuple):
     """Network.lists from net.rhs on one cell's stacked state, J by jacfwd."""
+
     net: Network
 
     def rhs(self, y, p):
@@ -515,8 +556,9 @@ def _lists(net):
 def fixed_cell(net, k, y0, p, dt):
     """One cell, k substeps from y0 (nspec,): (y, hidden fields, max error norm, invalid)."""
     p = p._replace(**{f: jnp.asarray(v, jnp.float64) for f, v in net.converge})
-    y, aux, emax, bad = fixed_substeps(_lists(net), net, k, [y0[j] for j in range(y0.shape[0])],
-                                       p, dt)
+    y, aux, emax, bad = fixed_substeps(
+        _lists(net), net, k, [y0[j] for j in range(y0.shape[0])], p, dt
+    )
     return jnp.stack(y), {key: aux[key] for key in net.hidden}, emax, bad
 
 
@@ -531,7 +573,8 @@ def _vcell(net, k, y0, p, dt):
     leaves, tree, cut = _split((p, dt), y0.shape[0])
     axes = tree.unflatten([0 if c else None for c in cut])
     return jax.vmap(functools.partial(fixed_cell, net, k), in_axes=(0,) + tuple(axes))(
-        y0, *tree.unflatten(leaves))
+        y0, *tree.unflatten(leaves)
+    )
 
 
 def _map_cells(fn, n, m, args):
@@ -542,6 +585,7 @@ def _map_cells(fn, n, m, args):
     def one(chunk):
         it = iter(chunk)
         return fn(*tree.unflatten([next(it) if c else v for v, c in zip(leaves, cut)]))
+
     return jax.lax.map(one, split)
 
 
@@ -557,8 +601,11 @@ def _flagged_chunks(opt, flag):
     size = -(-n // m2) * m2
     # not jnp.nonzero: its bincount scatter-adds every unflagged cell onto a few slots (atomics)
     pos = jnp.cumsum(flag.astype(jnp.int32)) - 1
-    idx = jnp.full(size, n, jnp.int32).at[jnp.where(flag, pos, size)].set(
-        jnp.arange(n, dtype=jnp.int32), mode="drop")
+    idx = (
+        jnp.full(size, n, jnp.int32)
+        .at[jnp.where(flag, pos, size)]
+        .set(jnp.arange(n, dtype=jnp.int32), mode="drop")
+    )
     used = (pos[-1] + m2) // m2
     return idx, used, m2
 
@@ -574,8 +621,7 @@ def _fixed_impl(net, opt, y0, p, dt):
     """Both passes: (y, hidden fields, flagged)."""
     n = y0.shape[0]
     m = min(opt.chunk, n)
-    y, hid, emax, bad = _cells(_map_cells(
-        lambda *a: _vcell(net, opt.k1, *a), n, m, (y0, p, dt)), n)
+    y, hid, emax, bad = _cells(_map_cells(lambda *a: _vcell(net, opt.k1, *a), n, m, (y0, p, dt)), n)
     flag = (emax > opt.flag_err) | bad
     idx, used, m2 = _flagged_chunks(opt, flag)
 
@@ -584,6 +630,7 @@ def _fixed_impl(net, opt, y0, p, dt):
         y2, h2, _, _ = _vcell(net, opt.k2, *_gather((y0, p, dt), n, sl))
         put = lambda a, v: a.at[sl].set(v, mode="drop")  # noqa: E731
         return put(c[0], y2), jax.tree_util.tree_map(put, c[1], h2)
+
     y, hid = jax.lax.fori_loop(0, used, body, (y, hid))
     return y, hid, flag
 
@@ -614,6 +661,7 @@ def fixed_vjp(net, opt, y0, p, dt, flag, ybar, hbar):
         hb = jax.tree_util.tree_map(lambda b: jnp.where(valid, b, 0.0), hb)
         g2 = jax.tree_util.tree_leaves(cell_vjp(y0g, pg, dtg, yb, hb, opt.k2))
         return [a.at[sl].add(v, mode="drop") if c else a + v for a, v, c in zip(gl, g2, cut)]
+
     gl = jax.lax.fori_loop(0, used, body, gl)
     return gtree.unflatten(gl)
 
@@ -641,15 +689,18 @@ def pad_cells(args, n, m):
     if pad == 0:
         return args
     leaves, tree, cut = _split(args, n)
-    return tree.unflatten([jnp.concatenate([v, jnp.repeat(v[-1:], pad, 0)]) if c else v
-                           for v, c in zip(leaves, cut)])
+    return tree.unflatten(
+        [jnp.concatenate([v, jnp.repeat(v[-1:], pad, 0)]) if c else v for v, c in zip(leaves, cut)]
+    )
 
 
 @functools.partial(jax.jit, static_argnames=("net", "opt", "solve"))
 def integrate_fixed(y0, p, dt, *, net, opt=Options(), solve=None):
     """Every cell over dt in opt.k1 Rodas3 substeps, the flagged ones again in opt.k2 (docs/CHEMISTRY.md)."""
-    net = net._replace(rtol=net.rtol if opt.rtol is None else opt.rtol,
-                       atol=net.atol if opt.atol is None else tuple(opt.atol))
+    net = net._replace(
+        rtol=net.rtol if opt.rtol is None else opt.rtol,
+        atol=net.atol if opt.atol is None else tuple(opt.atol),
+    )
     y0 = jnp.asarray(y0, jnp.float64)
     n = y0.shape[0]
     p = type(p)(*[None if v is None else jnp.asarray(v, jnp.float64) for v in p])

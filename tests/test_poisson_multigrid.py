@@ -9,6 +9,7 @@ discretisation errors are bounded at measured or analytic values (see each test)
 """
 
 import pytest
+
 pytestmark = pytest.mark.slow
 
 
@@ -114,16 +115,20 @@ def test_rbgs_smoother_decreases_residual():
     # (consistently ordered) has mu^2 per iteration on the mode and its red-black partner (Young 1971)
     mu = np.cos(2 * np.pi * 4 / N)
     rate = (r20 / r10) ** 0.1
-    print(f"MEASURED RBGS (4,4,4) N=32: per-iteration factor {rate:.9f}, analytic mu^2 {mu * mu:.9f}, "
-          f"|rate / mu^2 - 1| = {abs(rate / (mu * mu) - 1.0):.3e}")
+    print(
+        f"MEASURED RBGS (4,4,4) N=32: per-iteration factor {rate:.9f}, analytic mu^2 {mu * mu:.9f}, "
+        f"|rate / mu^2 - 1| = {abs(rate / (mu * mu) - 1.0):.3e}"
+    )
     assert abs(rate / (mu * mu) - 1.0) < RBGS_RATE_TOL, rate
 
 
-RBGS_RATE_TOL = 1e-5     # measured rate 0.500000 against mu^2 = 0.500000 (6 digits; CPU-8 FP64, job 31654893)
+RBGS_RATE_TOL = (
+    1e-5  # measured rate 0.500000 against mu^2 = 0.500000 (6 digits; CPU-8 FP64, job 31654893)
+)
 
 # V-cycle (2 pre, 2 post RBGS, 50 coarsest) on the lowest mode at 32^3: cycle-to-cycle residual reduction after the
 # first cycle, measured 9.05 .. 9.13 (CPU-8 FP64, job 31654893); bound = measured minimum 9.07 / 1.3
-VCYCLE_MIN_RATIO = 6.9   # smoothing alone (teeth) measured 1.17
+VCYCLE_MIN_RATIO = 6.9  # smoothing alone (teeth) measured 1.17
 
 
 def _lowest_mode_ratios(cycle):
@@ -151,7 +156,9 @@ def test_vcycle_converges_lowest_mode():
 def test_vcycle_bound_catches_smoothing_alone():
     """Teeth: the same fine-grid work without the coarse-grid correction (4 RBGS sweeps per cycle) fails it."""
     ratios = _lowest_mode_ratios(lambda p, r, dx, h: rbgs_smoother(p, r, dx, h, n_iter=4))
-    print(f"MEASURED 4 RBGS sweeps per cycle, lowest mode N=32, ratios {[f'{x:.4f}' for x in ratios]}")
+    print(
+        f"MEASURED 4 RBGS sweeps per cycle, lowest mode N=32, ratios {[f'{x:.4f}' for x in ratios]}"
+    )
     assert min(ratios[1:]) < VCYCLE_MIN_RATIO, ratios
 
 
@@ -172,13 +179,18 @@ def test_solve_poisson_recovers_sine_mode():
     ex = _zero_mean(phi_exact)
     rel = float(jnp.max(jnp.abs(_zero_mean(phi) - ex)) / jnp.max(jnp.abs(ex)))
     alg = float(jnp.max(jnp.abs(_zero_mean(phi) - scale * ex)) / jnp.max(jnp.abs(scale * ex)))
-    print(f"MEASURED solve_poisson 15 V-cycles: vs continuum {rel:.4e} (analytic floor {floor:.4e}), "
-          f"vs discrete solution {alg:.3e}")
-    assert alg < SOLVE15_ALG, alg                       # converged: only the algebraic error is left
-    assert abs(rel - floor) <= alg * scale + 1e-15, (rel, floor)   # so the continuum error is the floor, to it
+    print(
+        f"MEASURED solve_poisson 15 V-cycles: vs continuum {rel:.4e} (analytic floor {floor:.4e}), "
+        f"vs discrete solution {alg:.3e}"
+    )
+    assert alg < SOLVE15_ALG, alg  # converged: only the algebraic error is left
+    assert abs(rel - floor) <= alg * scale + 1e-15, (
+        rel,
+        floor,
+    )  # so the continuum error is the floor, to it
 
 
-SOLVE15_ALG = 1e-14      # round-off: measured 4.38e-15 (CPU-8 FP64, job 31654893); summation order moves the last ulps
+SOLVE15_ALG = 1e-14  # round-off: measured 4.38e-15 (CPU-8 FP64, job 31654893); summation order moves the last ulps
 # One FMG pass (1 V(2,2) per level) on the (1,1,1) mode at 32^3, CPU-8 FP64, job 31654893: algebraic error 7.48e-3,
 # 2.3x the stencil's own discretisation error 3.22e-3, so one pass does NOT reach the floor (production adds V-cycles,
 # n_extra_vcycles); residual (max norm, rhs max k^2 = 118) 1.74. Bounds 1.3x measured.
@@ -190,11 +202,15 @@ def test_fmg_one_pass_error():
     N, L, fourpiG = 32, 1.0, 1.0
     rho, phi_exact, dx = _make_sine_problem(N, L, fourpiG, k_index=(1, 1, 1))
     floor, scale = _discrete_floor(N, L, (1, 1, 1))
-    phi, r_norm = solve_poisson_fmg(rho, dx, fourpiG, boundary=0, n_vcycles_per_level=1, return_residual=True)
+    phi, r_norm = solve_poisson_fmg(
+        rho, dx, fourpiG, boundary=0, n_vcycles_per_level=1, return_residual=True
+    )
     ex = _zero_mean(phi_exact)
     alg = float(jnp.max(jnp.abs(_zero_mean(phi) - scale * ex)) / jnp.max(jnp.abs(scale * ex)))
-    print(f"MEASURED FMG one pass N=32: algebraic error {alg:.4e}, discretisation floor {floor:.4e}, "
-          f"residual {float(r_norm):.4e}")
+    print(
+        f"MEASURED FMG one pass N=32: algebraic error {alg:.4e}, discretisation floor {floor:.4e}, "
+        f"residual {float(r_norm):.4e}"
+    )
     assert alg < FMG_ALG, alg
     assert float(r_norm) < FMG_RES, float(r_norm)
 
@@ -225,13 +241,17 @@ if __name__ == "__main__":
 def _vcycle_factor(shape, boundary, n_coarsest):
     """Asymptotic rms residual reduction of V(1,1) from zero on a random zero-mean source."""
     import jax
+
     rng = np.random.default_rng(4)
     f = jnp.asarray(rng.standard_normal(shape))
     f = f - jnp.mean(f)
     dx = 1.0 / shape[1]
     halo = make_halo_3d(boundary)
-    cyc = jax.jit(lambda ph: solve_poisson(f, dx, 1.0, boundary, n_cycles=1, n_pre=1, n_post=1,
-                                           n_coarsest=n_coarsest, phi_init=ph))
+    cyc = jax.jit(
+        lambda ph: solve_poisson(
+            f, dx, 1.0, boundary, n_cycles=1, n_pre=1, n_post=1, n_coarsest=n_coarsest, phi_init=ph
+        )
+    )
     phi, r = jnp.zeros_like(f), []
     for _ in range(9):
         phi = cyc(phi)
@@ -239,8 +259,9 @@ def _vcycle_factor(shape, boundary, n_coarsest):
     return (r[8] / r[4]) ** 0.25
 
 
-@pytest.mark.parametrize("shape,boundary", [((32, 32, 32), 0), ((64, 32, 32), 0),
-                                            ((32, 32, 32), 1)])
+@pytest.mark.parametrize(
+    "shape,boundary", [((32, 32, 32), 0), ((64, 32, 32), 0), ((32, 32, 32), 1)]
+)
 def test_auto_coarsest_sweeps_keep_the_convergence_factor(shape, boundary):
     """The default (None) coarsest sweeps converge as fast as 50 sweeps on every grid shape and boundary."""
     auto = _vcycle_factor(shape, boundary, None)
@@ -250,6 +271,7 @@ def test_auto_coarsest_sweeps_keep_the_convergence_factor(shape, boundary):
 
 def test_auto_coarsest_sweeps_rule():
     from luna.gravity.poisson_multigrid import coarsest_sweeps
+
     assert coarsest_sweeps(None, (4, 4, 4), make_halo_3d(0)) == 4
     assert coarsest_sweeps(None, (4, 2, 2), make_halo_3d(0)) == 4
     assert coarsest_sweeps(None, (8, 4, 4), make_halo_3d(0)) == 50

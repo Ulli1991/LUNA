@@ -1,11 +1,12 @@
 """Validation metrics: L_p error norms, interpolation, radial profiles."""
+
 import numpy as np
 
 
 def lp_error(luna_field, ref_field, p=1):
     """Cell-averaged L_p norm of (luna - ref). Arrays must be on the same grid."""
     diff = np.abs(np.asarray(luna_field) - np.asarray(ref_field))
-    return float((np.mean(diff**p))**(1.0 / p))
+    return float((np.mean(diff**p)) ** (1.0 / p))
 
 
 def l1_error(luna, ref):
@@ -40,9 +41,7 @@ def radial_profile(field, dx, dy, dz, center=None, nbins=None):
     ix = np.arange(nx)[:, None, None]
     iy = np.arange(ny)[None, :, None]
     iz = np.arange(nz)[None, None, :]
-    r = np.sqrt(((ix - cx) * dx)**2
-                + ((iy - cy) * dy)**2
-                + ((iz - cz) * dz)**2).ravel()
+    r = np.sqrt(((ix - cx) * dx) ** 2 + ((iy - cy) * dy) ** 2 + ((iz - cz) * dz) ** 2).ravel()
     vals = f.ravel()
 
     if nbins is None:

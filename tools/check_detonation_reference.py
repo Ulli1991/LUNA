@@ -16,7 +16,9 @@ from luna.reference_data import reference_path
 
 
 def check(table_path, output, reference=None):
-    reference = Path(reference or reference_path("microphysics/detonation_cj/detonation_cj_reference.json"))
+    reference = Path(
+        reference or reference_path("microphysics/detonation_cj/detonation_cj_reference.json")
+    )
     fixture = json.loads(reference.read_text())
     table_hash = hashlib.sha256(table_path.read_bytes()).hexdigest()
     if table_hash != fixture["table_sha256"]:

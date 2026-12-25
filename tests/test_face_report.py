@@ -1,4 +1,5 @@
 """The face report (audit C8): unphysical Hancock faces are counted and located, refused by default, logged when allowed; it never changes the step."""
+
 from dataclasses import replace
 
 import jax
@@ -35,8 +36,25 @@ def _prim(rho, v, p, dim):
 def _steps(dim, allow, report, mesh=None, kernel="xla", limiter=1):
     """(compute_dt, step) of the periodic MC/HLLC step at CFL 0.8."""
     kw = dict(use_shardmap=True, mesh=mesh) if mesh is not None else {}
-    return create_muscl_hancock_modular_step(None, G, 1, limiter, 1 / N, 1 / 4, 1 / 4, N, 4, 4, 0, dim, 0.8,
-                                             allow_first_order=allow, face_report=report, kernel=kernel, **kw)
+    return create_muscl_hancock_modular_step(
+        None,
+        G,
+        1,
+        limiter,
+        1 / N,
+        1 / 4,
+        1 / 4,
+        N,
+        4,
+        4,
+        0,
+        dim,
+        0.8,
+        allow_first_order=allow,
+        face_report=report,
+        kernel=kernel,
+        **kw,
+    )
 
 
 def _first_report(W, dim, **kw):
@@ -73,7 +91,11 @@ def test_ramp_is_counted_located_and_refused(dim):
     # the face named: an x+ face alone poisons the flux into cell i + 1, an x- face alone the one into i - 1
     c_all, f_all = np.asarray(rep["cells"]), np.asarray(rep["faces"])
     ok = (c_all >= 0).all(axis=1)
-    named = {(c[0] + (1 if m & 3 == 1 else -1)) % N for c, m in zip(c_all[ok], f_all[ok]) if m & 3 in (1, 2)}
+    named = {
+        (c[0] + (1 if m & 3 == 1 else -1)) % N
+        for c, m in zip(c_all[ok], f_all[ok])
+        if m & 3 in (1, 2)
+    }
     assert (f_all[ok] > 0).all() and named <= nan_x
     ok = np.isfinite(np.asarray(refuse(U, dt))).all(axis=0)
     assert np.array_equal(np.asarray(refuse(U, dt))[:, ok], np.asarray(U1)[:, ok])
@@ -97,6 +119,7 @@ def test_smooth_reports_zero_and_is_bitwise():
 def test_sharded_report_equals_one_device():
     """Two shards along x: the same step bits, count and global cells as one device."""
     from jax.sharding import Mesh
+
     if len(jax.devices()) < 2:
         pytest.skip("needs 2 devices (pt.sh cpu gives 8)")
     U, dt, U1, rep = _first_report(_ramp(1), 1)
@@ -109,10 +132,27 @@ def test_sharded_report_equals_one_device():
 
 def _cfg(tmp_path, **kw):
     from luna.template_config import Config
-    return replace(Config(), SPATIAL_DIMENSION=1, Nx=N, Lx=1.0, BOUNDARY=0, gamma=G, ORDER=1, LIMITER=1,
-                   CFL=0.8, t_end=1.0, max_steps=40, write_snapshots=False, PLOT_AFTER_SIM=False,
-                   enable_checkpointing=False, enable_diagnostics=False, enable_x64=True,
-                   output_dir=str(tmp_path), **kw)
+
+    return replace(
+        Config(),
+        SPATIAL_DIMENSION=1,
+        Nx=N,
+        Lx=1.0,
+        BOUNDARY=0,
+        gamma=G,
+        ORDER=1,
+        LIMITER=1,
+        CFL=0.8,
+        t_end=1.0,
+        max_steps=40,
+        write_snapshots=False,
+        PLOT_AFTER_SIM=False,
+        enable_checkpointing=False,
+        enable_diagnostics=False,
+        enable_x64=True,
+        output_dir=str(tmp_path),
+        **kw,
+    )
 
 
 def _run(cfg, W):
@@ -122,6 +162,7 @@ def _run(cfg, W):
     from luna.setup.ics import read_ics
     from luna.setup.mesh import build_mesh, decomposition
     from luna.setup.run_kind import run_kind
+
     kind = run_kind(cfg)
     layout = decomposition(cfg, kind)
     mesh, _ = build_mesh(cfg, layout, kind)
@@ -133,8 +174,11 @@ def _run(cfg, W):
 
 def test_run_refuses_by_default(tmp_path):
     """allow_first_order_faces=False (default): the run stops, naming step, t and cell."""
-    with pytest.raises(RuntimeError, match=r"\[hydro\] step \d+ t=\S+: \d+ unphysical Hancock face states .*"
-                                           r"first at the x[+-] face of cell \(\d+,\) x=\(\S+\).*allow_first_order_faces"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"\[hydro\] step \d+ t=\S+: \d+ unphysical Hancock face states .*"
+        r"first at the x[+-] face of cell \(\d+,\) x=\(\S+\).*allow_first_order_faces",
+    ):
         _run(_cfg(tmp_path), _ramp(1))
 
 
@@ -176,6 +220,7 @@ def test_amr_faces_refused_and_reported():
     from luna.amr.config import AMRConfig
     from luna.amr.hydro import block_face_fluxes, report_amr_faces
     from luna.setup import face_report
+
     W = _ramp(2)
     U = prim_to_cons(jnp.asarray(W), G)
     cdt, step = _steps(2, True, True)
@@ -183,8 +228,14 @@ def test_amr_faces_refused_and_reported():
     n_dense = int(np.sum(step(U, dt)[1]["n"]))
     Wg = jnp.pad(jnp.asarray(W), ((0, 0), (2, 2), (2, 2)), mode="wrap")[None]
     for allow in (False, True):
-        cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(N, 4), block_shape=(N, 4), boundary=0,
-                        allow_first_order_faces=allow)
+        cfg = AMRConfig(
+            ndim=2,
+            box=(1.0, 1.0),
+            base_grid=(N, 4),
+            block_shape=(N, 4),
+            boundary=0,
+            allow_first_order_faces=allow,
+        )
         F, own = block_face_fluxes(Wg, dt, 0, cfg, gamma=G, limiter=1, report=True)
         n = int(jnp.sum(jax.lax.population_count(own)))
         assert n == n_dense > 0
@@ -194,7 +245,10 @@ def test_amr_faces_refused_and_reported():
         if allow:
             assert face_report.flush_amr(cfg, True, (1, 1), 0.0, float(dt)) == n
         else:
-            with pytest.raises(RuntimeError, match=r"\[amr\] steps 1\.\.1 .*: \d+ unphysical Hancock face states "
-                                                   r".*first at the x[+-] face of level 0 block 0 cell \(\d+, 0\) "
-                                                   r"\(block coords \(0, 0\), x=\(\S+, \S+\)\).*Refused"):
+            with pytest.raises(
+                RuntimeError,
+                match=r"\[amr\] steps 1\.\.1 .*: \d+ unphysical Hancock face states "
+                r".*first at the x[+-] face of level 0 block 0 cell \(\d+, 0\) "
+                r"\(block coords \(0, 0\), x=\(\S+, \S+\)\).*Refused",
+            ):
                 face_report.flush_amr(cfg, False, (1, 1), 0.0, float(dt))

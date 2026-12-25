@@ -11,6 +11,7 @@ custom-vjp vs unrolled 5.1e-4 (Neumann), 1.9e-8 (periodic): the unrolled map car
 """
 
 import pytest
+
 pytestmark = pytest.mark.slow
 
 import numpy as np
@@ -31,9 +32,9 @@ def _make_rho(N, key, boundary):
     c = (jax.random.normal(kr, (N, N, N)) + 1j * jax.random.normal(ki, (N, N, N))) * mask
     f = jnp.fft.ifftn(c).real
     f = f / jnp.std(f)
-    if boundary in (0, 1):   # both BCs are singular up to a constant
-        return f                  # zero-mean field (periodic needs it)
-    return f + 2.0                # positive offset fine for Neumann
+    if boundary in (0, 1):  # both BCs are singular up to a constant
+        return f  # zero-mean field (periodic needs it)
+    return f + 2.0  # positive offset fine for Neumann
 
 
 def _check(boundary, name, scale=1.0):
@@ -63,10 +64,11 @@ def _check(boundary, name, scale=1.0):
         return 0.5 * jnp.sum(phi * phi)
 
     def loss_unrolled(r):
-        phi = solve_poisson_fmg(r, dx, fourpiG, boundary=boundary,
-                                 n_vcycles_per_level=1, n_extra_vcycles=6)
-        if boundary in (0, 1):   # both BCs are singular up to a constant
-            phi = phi - jnp.mean(phi)   # same gauge pinning as the custom op
+        phi = solve_poisson_fmg(
+            r, dx, fourpiG, boundary=boundary, n_vcycles_per_level=1, n_extra_vcycles=6
+        )
+        if boundary in (0, 1):  # both BCs are singular up to a constant
+            phi = phi - jnp.mean(phi)  # same gauge pinning as the custom op
         return 0.5 * jnp.sum(phi * phi)
 
     g_custom = scale * np.asarray(jax.grad(loss_customvjp)(rho))
@@ -82,7 +84,7 @@ def _check(boundary, name, scale=1.0):
     # subspace. Subtracting the mean of the bump keeps it inside, and the
     # directional derivative <grad, delta> is then the right comparison.
     rng = np.random.default_rng(0)
-    idx = rng.choice(N ** 3, size=5, replace=False)
+    idx = rng.choice(N**3, size=5, replace=False)
     h = 1e-5
     max_fd_err = 0.0
     singular = boundary in (0, 1)
@@ -92,19 +94,19 @@ def _check(boundary, name, scale=1.0):
         delta = np.zeros((N, N, N))
         delta[i, j, k] = 1.0
         if singular:
-            delta -= delta.mean()              # stay in the solvable subspace
+            delta -= delta.mean()  # stay in the solvable subspace
         d = jnp.asarray(delta)
-        gfd = (float(loss_customvjp(rho + h * d))
-               - float(loss_customvjp(rho - h * d))) / (2 * h)
+        gfd = (float(loss_customvjp(rho + h * d)) - float(loss_customvjp(rho - h * d))) / (2 * h)
         gcv = float(np.sum(g_custom * delta))
         rel = abs(gcv - gfd) / max(abs(gfd), 1e-30)
         max_fd_err = max(max_fd_err, rel)
-        print(f"    voxel ({i:2d},{j:2d},{k:2d}): custom={gcv:+.6e} "
-              f"FD={gfd:+.6e}  rel={rel:.2e}")
+        print(f"    voxel ({i:2d},{j:2d},{k:2d}): custom={gcv:+.6e} FD={gfd:+.6e}  rel={rel:.2e}")
 
     rel_unroll = np.max(np.abs(g_custom - g_unroll)) / (np.max(np.abs(g_unroll)) + 1e-30)
-    print(f"MEASURED poisson adjoint {name} scale={scale}: custom vs FD {max_fd_err:.3e}, "
-          f"custom vs unrolled {rel_unroll:.3e}")
+    print(
+        f"MEASURED poisson adjoint {name} scale={scale}: custom vs FD {max_fd_err:.3e}, "
+        f"custom vs unrolled {rel_unroll:.3e}"
+    )
     return max_fd_err, rel_unroll
 
 
@@ -112,7 +114,7 @@ def _check(boundary, name, scale=1.0):
 # approaches the exact adjoint as the solve tightens, so it carries an O(solver residual) error of its own; FD on the
 # quadratic loss is the ground truth. Bounds ~1.3x measured, CPU-8 FP64, job 31654893: Neumann 2.658e-6 (FD),
 # 3.958e-4 (unrolled); periodic 1.128e-5 (FD), 1.416e-8 (unrolled). The 1.01-scaled teeth gradient measured 1.000e-2.
-BOUNDS = {1: (3.5e-6, 5.1e-4), 0: (1.5e-5, 1.9e-8)}   # boundary: (custom vs FD, custom vs unrolled)
+BOUNDS = {1: (3.5e-6, 5.1e-4), 0: (1.5e-5, 1.9e-8)}  # boundary: (custom vs FD, custom vs unrolled)
 NAMES = {1: "Neumann BC", 0: "periodic BC"}
 
 

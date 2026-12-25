@@ -1,5 +1,6 @@
 """luna.reference_data: a locked, listed file resolves; a missing checkout, an unlisted or altered file, or a checkout
 that is not the locked commit or manifest raises; the developer override is logged."""
+
 import hashlib
 import json
 import logging
@@ -42,8 +43,12 @@ def _lock(tmp_path, monkeypatch, commit, manifest_sha):
 
 def _git(root, *args):
     """Run git in root (a throwaway repository under tmp_path) and return its stdout."""
-    return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
-                          check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
 
 
 @pytest.fixture
@@ -87,7 +92,9 @@ def test_wrong_git_commit_refuses(tmp_path, monkeypatch):
     head = _git(root, "rev-parse", "HEAD")
     monkeypatch.setenv(rd.ENV, str(root))
     _lock(tmp_path, monkeypatch, COMMIT, _manifest_sha(root))
-    with pytest.raises(rd.ReferenceDataError, match=f"commit {head} .*!= locked {COMMIT}.*{rd.UNLOCK_ENV}"):
+    with pytest.raises(
+        rd.ReferenceDataError, match=f"commit {head} .*!= locked {COMMIT}.*{rd.UNLOCK_ENV}"
+    ):
         rd.reference_path("luna/p/f.txt")
     _lock(tmp_path, monkeypatch, head, _manifest_sha(root))
     assert rd.reference_path("luna/p/f.txt") == str(root / "luna" / "p" / "f.txt")
@@ -98,13 +105,15 @@ def test_wrong_revision_file_refuses(tmp_path, monkeypatch):
     root = _fake_repo(tmp_path / "ref", revision="f" * 40)
     monkeypatch.setenv(rd.ENV, str(root))
     _lock(tmp_path, monkeypatch, COMMIT, _manifest_sha(root))
-    with pytest.raises(rd.ReferenceDataError, match=f"commit {'f' * 40} .*REVISION.*!= locked {COMMIT}"):
+    with pytest.raises(
+        rd.ReferenceDataError, match=f"commit {'f' * 40} .*REVISION.*!= locked {COMMIT}"
+    ):
         rd.reference_path("luna/p/f.txt")
 
 
 def test_no_commit_at_all_refuses(tmp_path, monkeypatch):
     """No git checkout of its own (only an enclosing repository) and no REVISION file: refused."""
-    _git(tmp_path, "init", "-q")                       # an enclosing repository must not lend its HEAD
+    _git(tmp_path, "init", "-q")  # an enclosing repository must not lend its HEAD
     root = _fake_repo(tmp_path / "ref", revision=None)
     monkeypatch.setenv(rd.ENV, str(root))
     _lock(tmp_path, monkeypatch, COMMIT, _manifest_sha(root))

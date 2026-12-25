@@ -2,6 +2,7 @@
 
 See docs/TORCH.md ("Sinks on the mesh").
 """
+
 from functools import partial
 
 import jax
@@ -27,25 +28,28 @@ class ShardedSinks(Sinks):
             raise ValueError(f"block decomposition {self.pdims} must divide {self.N3}")
         self.nloc = tuple(n // p for n, p in zip(self.N3, self.pdims))
         if self.creation == "flash" and self.boundary not in (0, 1):
-            raise ValueError("flash sink creation on a mesh needs BOUNDARY 0 or 1 "
-                             "(its 2-cell potential halo)")
+            raise ValueError(
+                "flash sink creation on a mesh needs BOUNDARY 0 or 1 (its 2-cell potential halo)"
+            )
         self._rep = NamedSharding(mesh, P())
         self._halo_u = make_halo_shardmap(mesh, 3)
         PU, Pg, R = P(None, *S), P(*S), P()
         sm = partial(shard_map, mesh=mesh)
         self._divv = jax.jit(sm(self._div_v_block, in_specs=(PU,), out_specs=Pg))
-        self._accel = jax.jit(sm(self._accel_block, in_specs=(R, R, R, (Pg, Pg, Pg)),
-                                 out_specs=R))
+        self._accel = jax.jit(sm(self._accel_block, in_specs=(R, R, R, (Pg, Pg, Pg)), out_specs=R))
         mom_spec = {k: R for k in ("macc", "sv", "sv2", "scs", "sL", "m_out")}
-        self._finish = jax.jit(sm(self._finish_block,
-                                  in_specs=(PU, R, R, R, R, Pg, Pg, mom_spec),
-                                  out_specs=(PU, R, R, R, R, mom_spec)))
+        self._finish = jax.jit(
+            sm(
+                self._finish_block,
+                in_specs=(PU, R, R, R, R, Pg, Pg, mom_spec),
+                out_specs=(PU, R, R, R, R, mom_spec),
+            )
+        )
         self._kick_half = jax.jit(self._kick_half_body)
         self._close_half = jax.jit(self._close_half_body)
 
     def _replicate(self, tree):
-        return jax.tree_util.tree_map(
-            lambda a: jax.device_put(np.asarray(a), self._rep), tree)
+        return jax.tree_util.tree_map(lambda a: jax.device_put(np.asarray(a), self._rep), tree)
 
     def assemble(self, host=None, n_total=None):
         return self._replicate(super().assemble(host, n_total))
@@ -88,26 +92,31 @@ class ShardedSinks(Sinks):
                 i0 = [jnp.mod(fl[a].astype(jnp.int32), n) for a, n in enumerate((Nx, Ny, Nz))]
                 t = [f[a] - fl[a] for a in range(3)]
             else:
-                i0 = [jnp.clip(jnp.floor(f[a]).astype(jnp.int32), 0, n - 2)
-                      for a, n in enumerate((Nx, Ny, Nz))]
+                i0 = [
+                    jnp.clip(jnp.floor(f[a]).astype(jnp.int32), 0, n - 2)
+                    for a, n in enumerate((Nx, Ny, Nz))
+                ]
                 t = [jnp.clip(f[a] - i0[a], 0.0, 1.0) for a in range(3)]
             loc, own = zip(*(self._own(i0[a], a, org) for a in range(3)))
             mine = (own[0] & own[1] & own[2]).astype(p.dtype)
-            il = [l + 1 for l in loc]                        # into the halo'd block
+            il = [l + 1 for l in loc]  # into the halo'd block
             out = []
             for q in gp:
                 acc = 0.0
                 for di in (0, 1):
                     for dj in (0, 1):
                         for dk in (0, 1):
-                            w = ((t[0] if di else 1-t[0]) * (t[1] if dj else 1-t[1])
-                                 * (t[2] if dk else 1-t[2]))
-                            acc = acc + w * q[il[0]+di, il[1]+dj, il[2]+dk]
+                            w = (
+                                (t[0] if di else 1 - t[0])
+                                * (t[1] if dj else 1 - t[1])
+                                * (t[2] if dk else 1 - t[2])
+                            )
+                            acc = acc + w * q[il[0] + di, il[1] + dj, il[2] + dk]
                 out.append(mine * acc)
             return jnp.stack(out)
 
-        g_at = jax.lax.psum(jax.vmap(one)(pos), S)             # (N, 3), replicated
-        N, G, eps2 = self.n_max, self.G, self.eps ** 2
+        g_at = jax.lax.psum(jax.vmap(one)(pos), S)  # (N, 3), replicated
+        N, G, eps2 = self.n_max, self.G, self.eps**2
         acc = g_at
         if self.sink_sink:
             rows = []
@@ -140,8 +149,7 @@ class ShardedSinks(Sinks):
         ly, oy = self._own(gy, 1, org)
         lz, oz = self._own(gz, 2, org)
         own = ox[:, None, None] & oy[None, :, None] & oz[None, None, :]
-        edge = (own if periodic else
-                own & mx[:, None, None] & my[None, :, None] & mz[None, None, :])
+        edge = own if periodic else own & mx[:, None, None] & my[None, :, None] & mz[None, None, :]
         return (lx, ly, lz), edge
 
     def _slot_block(self, U, org, P, V, M, A, s, p, v, m, a):
@@ -163,17 +171,32 @@ class ShardedSinks(Sinks):
         dm_cell = share * jnp.maximum(rho - self.rho_create, 0.0)
         dM = jnp.sum(dm_cell) * self.dV
         frac = jnp.where(rho > 0, dm_cell / jnp.maximum(rho, 1e-30), 0.0)
-        dp = jnp.array([jnp.sum(frac * Ub[1]), jnp.sum(frac * Ub[2]),
-                        jnp.sum(frac * Ub[3])]) * self.dV
+        dp = (
+            jnp.array([jnp.sum(frac * Ub[1]), jnp.sum(frac * Ub[2]), jnp.sum(frac * Ub[3])])
+            * self.dV
+        )
         safe = jnp.maximum(rho, 1e-30)
         dm = frac * rho * self.dV
         vc = Ub[1:4] / safe
         ke = 0.5 * safe * jnp.sum(vc * vc, axis=0)
-        cs = jnp.sqrt(jnp.maximum((self.gamma - 1.0) * (Ub[4] - ke) / safe, 0.0))   # sqrt(P/rho)
-        dx_m = jnp.array([jnp.sum(dm_cell * RX), jnp.sum(dm_cell * RY),
-                          jnp.sum(dm_cell * RZ)]) * self.dV
-        return dict(dM=dM, dp=dp, dm=dm, vc=vc, cs=cs, RX=RX, RY=RY, RZ=RZ,
-                    drain=-frac * Ub, idx=(lx, ly, lz), dx_m=dx_m)
+        cs = jnp.sqrt(jnp.maximum((self.gamma - 1.0) * (Ub[4] - ke) / safe, 0.0))  # sqrt(P/rho)
+        dx_m = (
+            jnp.array([jnp.sum(dm_cell * RX), jnp.sum(dm_cell * RY), jnp.sum(dm_cell * RZ)])
+            * self.dV
+        )
+        return dict(
+            dM=dM,
+            dp=dp,
+            dm=dm,
+            vc=vc,
+            cs=cs,
+            RX=RX,
+            RY=RY,
+            RZ=RZ,
+            drain=-frac * Ub,
+            idx=(lx, ly, lz),
+            dx_m=dx_m,
+        )
 
     def _finish_block(self, U, pos, vel, mass, active, phi, divv, mom):
         pos, vel, mass, active, mom = self._at_faces(pos, vel, mass, active, mom)
@@ -181,16 +204,31 @@ class ShardedSinks(Sinks):
         if self.creation == "flash":
             phip = self._halo_u(phi[None], self.boundary, 3, width=2)[0]
             pos, vel, mass, active, mom, new = self._create_flash(
-                U, pos, vel, mass, active, mom, phi, phip, org, self.nloc,
-                lambda x: jax.lax.psum(x, S), lambda x: jax.lax.pmax(x, S), self._gather)
+                U,
+                pos,
+                vel,
+                mass,
+                active,
+                mom,
+                phi,
+                phip,
+                org,
+                self.nloc,
+                lambda x: jax.lax.psum(x, S),
+                lambda x: jax.lax.pmax(x, S),
+                self._gather,
+            )
             U, pos, vel, mass, active, mom = self._accrete_block(
-                U, pos, vel, mass, active, mom, org)
+                U, pos, vel, mass, active, mom, org
+            )
             active = self._drop_empty(new, mass, active)
         else:
             U, pos, vel, mass, active, mom = self._accrete_block(
-                U, pos, vel, mass, active, mom, org)
+                U, pos, vel, mass, active, mom, org
+            )
             U, pos, vel, mass, active = self._create_luna_block(
-                U, pos, vel, mass, active, phi, divv, org)
+                U, pos, vel, mass, active, phi, divv, org
+            )
         if self.merging:
             pos, vel, mass, active, mom = self._merge(pos, vel, mass, active, mom)
         return U, pos, vel, mass, active, mom
@@ -206,9 +244,9 @@ class ShardedSinks(Sinks):
 
     def _accrete_block(self, U, pos, vel, mass, active, mom, org):
         """`_accrete`: partial sums on this block, totals across the mesh."""
-        w = jax.vmap(self._slot_block,
-                     in_axes=(None, None, None, None, None, None, 0, 0, 0, 0, 0))(
-            U, org, pos, vel, mass, active, jnp.arange(self.n_max), pos, vel, mass, active)
+        w = jax.vmap(self._slot_block, in_axes=(None, None, None, None, None, None, 0, 0, 0, 0, 0))(
+            U, org, pos, vel, mass, active, jnp.arange(self.n_max), pos, vel, mass, active
+        )
         dM = jax.lax.psum(w["dM"], S)
         dp = jax.lax.psum(w["dp"], S)
         m_new = mass + dM
@@ -219,13 +257,23 @@ class ShardedSinks(Sinks):
         RX, RY, RZ = w["RX"], w["RY"], w["RZ"]
         sv2 = jnp.stack([jnp.sum(dm * vc[:, c] ** 2, axis=(1, 2, 3)) for c in range(3)], 1)
         scs = jnp.sum(dm * cs, axis=(1, 2, 3))
-        sL = jnp.stack([jnp.sum(dm * (RY * u[:, 2] - RZ * u[:, 1]), axis=(1, 2, 3)),
-                        jnp.sum(dm * (RZ * u[:, 0] - RX * u[:, 2]), axis=(1, 2, 3)),
-                        jnp.sum(dm * (RX * u[:, 1] - RY * u[:, 0]), axis=(1, 2, 3))], 1)
+        sL = jnp.stack(
+            [
+                jnp.sum(dm * (RY * u[:, 2] - RZ * u[:, 1]), axis=(1, 2, 3)),
+                jnp.sum(dm * (RZ * u[:, 0] - RX * u[:, 2]), axis=(1, 2, 3)),
+                jnp.sum(dm * (RX * u[:, 1] - RY * u[:, 0]), axis=(1, 2, 3)),
+            ],
+            1,
+        )
         sv2, scs, sL = (jax.lax.psum(x, S) for x in (sv2, scs, sL))
-        mom = {"macc": mom["macc"] + dM, "sv": mom["sv"] + dp,
-               "sv2": mom["sv2"] + sv2, "scs": mom["scs"] + scs, "sL": mom["sL"] + sL,
-               "m_out": mom["m_out"]}
+        mom = {
+            "macc": mom["macc"] + dM,
+            "sv": mom["sv"] + dp,
+            "sv2": mom["sv2"] + sv2,
+            "scs": mom["scs"] + scs,
+            "sL": mom["sL"] + sL,
+            "m_out": mom["m_out"],
+        }
         lx, ly, lz = w["idx"]
         n, B = lx.shape
         II = jnp.broadcast_to(lx[:, :, None, None], (n, B, B, B)).reshape(-1)
@@ -247,8 +295,11 @@ class ShardedSinks(Sinks):
         # among ties the smallest flat index, as a single device's argmin
         gflat = jax.lax.pmin(jnp.where(phi.reshape(-1)[loc] == vmin, gflat, Nx * Ny * Nz), S)
         ix, iy, iz = gflat // (Ny * Nz), (gflat // Nz) % Ny, gflat % Nz
-        (lx0, ox), (ly0, oy), (lz0, oz) = (self._own(ix, 0, org), self._own(iy, 1, org),
-                                           self._own(iz, 2, org))
+        (lx0, ox), (ly0, oy), (lz0, oz) = (
+            self._own(ix, 0, org),
+            self._own(iy, 1, org),
+            self._own(iz, 2, org),
+        )
         owner = (ox & oy & oz).astype(U.dtype)
         rho_pk = jax.lax.psum(owner * U[0, lx0, ly0, lz0], S)
         divv_pk = jax.lax.psum(owner * divv[lx0, ly0, lz0], S)
@@ -270,16 +321,23 @@ class ShardedSinks(Sinks):
         RZ = (((iz + off) + 0.5) * dz - pk[2])[None, None, :]
         r2 = RX * RX + RY * RY + RZ * RZ
         rhob = Ub[0]
-        rem = (self.create_frac * (r2 < self.r_acc * self.r_acc).astype(rhob.dtype)
-               * edge.astype(rhob.dtype))
+        rem = (
+            self.create_frac
+            * (r2 < self.r_acc * self.r_acc).astype(rhob.dtype)
+            * edge.astype(rhob.dtype)
+        )
         M0 = jax.lax.psum(jnp.sum(rem * rhob), S) * self.dV
-        p0 = jax.lax.psum(jnp.array([jnp.sum(rem * Ub[1]), jnp.sum(rem * Ub[2]),
-                                     jnp.sum(rem * Ub[3])]), S) * self.dV
+        p0 = (
+            jax.lax.psum(
+                jnp.array([jnp.sum(rem * Ub[1]), jnp.sum(rem * Ub[2]), jnp.sum(rem * Ub[3])]), S
+            )
+            * self.dV
+        )
         v0 = jnp.where(M0 > 0, p0 / M0, 0.0)
-        bound = self._bound(rem, Ub, phib, self.dV, lambda x: jax.lax.psum(x, S),
-                            lambda x: jax.lax.pmax(x, S))
-        do_create = ((rho_pk > self.rho_create) & (divv_pk < 0.0) & bound
-                     & (~near) & has_free)
+        bound = self._bound(
+            rem, Ub, phib, self.dV, lambda x: jax.lax.psum(x, S), lambda x: jax.lax.pmax(x, S)
+        )
+        do_create = (rho_pk > self.rho_create) & (divv_pk < 0.0) & bound & (~near) & has_free
         s = free_slot
         pos = pos.at[s].set(jnp.where(do_create, pk, pos[s]))
         vel = vel.at[s].set(jnp.where(do_create, v0, vel[s]))
@@ -319,5 +377,6 @@ class ShardedSinks(Sinks):
     def finish(self, U, part, psi, divv):
         mom = part.extra if part.extra is not None else self._replicate(self.zero_moments())
         U, pos, vel, mass, active, mom = self._finish(
-            U, part.pos, part.p, part.mass, part.active, psi, divv, mom)
+            U, part.pos, part.p, part.mass, part.active, psi, divv, mom
+        )
         return U, Particles(pos, vel, mass, active, part.g, extra=mom)

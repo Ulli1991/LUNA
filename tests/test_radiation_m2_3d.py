@@ -17,11 +17,11 @@ import numpy as np
 import pytest
 
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.radiation import m2, m2_3d                          # noqa: E402
-from luna.radiation.m1 import m1_step                         # noqa: E402
+from luna.radiation import m2, m2_3d  # noqa: E402
+from luna.radiation.m1 import m1_step  # noqa: E402
 from tests._helpers import check  # noqa: E402
 
 pytestmark = pytest.mark.fast
@@ -31,10 +31,11 @@ CHAT = 1.0
 _ROCM_SKIP = pytest.mark.skipif(
     jax.default_backend() != "cpu",
     reason="the entropy solve on a grid segfaults ROCm 7.2 unless every "
-           "kernel launch is serialized -- more than two evaluations of "
-           "it in one executable is enough (docs/RADIATION.md). The maths "
-           "is backend-independent and the suite default is CPU, where "
-           "this runs; it is the cluster GPU nightly that skips it.")
+    "kernel launch is serialized -- more than two evaluations of "
+    "it in one executable is enough (docs/RADIATION.md). The maths "
+    "is backend-independent and the suite default is CPU, where "
+    "this runs; it is the cluster GPU nightly that skips it.",
+)
 
 
 def _random_states(n=12, seed=0, mix=0.15):
@@ -58,11 +59,9 @@ def _random_states(n=12, seed=0, mix=0.15):
         w = rng.uniform(0.2, 1.0, size=k)
         m0 = float(w.sum())
         m1 = (1.0 - mix) * (w[:, None] * d).sum(0)
-        m2_ = ((1.0 - mix) * np.einsum("k,ki,kj->ij", w, d, d)
-               + mix * np.eye(3) * m0 / 3.0)
-        out.append(np.concatenate([[m0], m1, [m2_[i, j] for i, j in
-                                              m2_3d._SYM]]))
-    return jnp.asarray(np.stack(out).T)                       # (10, n)
+        m2_ = (1.0 - mix) * np.einsum("k,ki,kj->ij", w, d, d) + mix * np.eye(3) * m0 / 3.0
+        out.append(np.concatenate([[m0], m1, [m2_[i, j] for i, j in m2_3d._SYM]]))
+    return jnp.asarray(np.stack(out).T)  # (10, n)
 
 
 def test_the_entropy_problem_is_actually_solved():
@@ -118,11 +117,11 @@ def test_it_agrees_with_the_independent_slab_solver():
     eight-multiplier solve must reproduce the 1D two-multiplier solve,
     which shares no code with it."""
     worst = 0.0
-    for f, g in ((0.0, 1.0 / 3.0), (0.3, 0.3), (-0.5, 0.45),
-                 (0.0, 0.8), (0.7, 0.7), (0.2, 0.9)):
+    for f, g in ((0.0, 1.0 / 3.0), (0.3, 0.3), (-0.5, 0.45), (0.0, 0.8), (0.7, 0.7), (0.2, 0.9)):
         perp = 0.5 * (1.0 - g)
-        U = m2_3d.pack(jnp.array(1.0), jnp.array([0.0, 0.0, f]),
-                       jnp.diag(jnp.array([perp, perp, g])))
+        U = m2_3d.pack(
+            jnp.array(1.0), jnp.array([0.0, 0.0, f]), jnp.diag(jnp.array([perp, perp, g]))
+        )
         h3d = float(m2_3d.closure_one(m2_3d.targets(U))[2, 2, 2])
         h1d = float(m2.closure(jnp.array([f, g])))
         worst = max(worst, abs(h3d - h1d))
@@ -135,9 +134,14 @@ def test_the_closure_rotates_with_the_state():
     Q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
     U = _random_states(n=4, seed=7)
     m3 = np.asarray(m2_3d.third_moment(U)).reshape(3, 3, 3, -1)
-    Ur = np.stack([np.asarray(U[0])] + list(Q @ np.asarray(U[1:4]))
-                  + [(Q @ np.asarray(m2_3d.tensor(U)).transpose(2, 0, 1)
-                      @ Q.T)[:, i, j] for i, j in m2_3d._SYM])
+    Ur = np.stack(
+        [np.asarray(U[0])]
+        + list(Q @ np.asarray(U[1:4]))
+        + [
+            (Q @ np.asarray(m2_3d.tensor(U)).transpose(2, 0, 1) @ Q.T)[:, i, j]
+            for i, j in m2_3d._SYM
+        ]
+    )
     m3r = np.asarray(m2_3d.third_moment(jnp.asarray(Ur))).reshape(3, 3, 3, -1)
     want = np.einsum("ia,jb,kc,abcn->ijkn", Q, Q, Q, m3)
     assert np.max(np.abs(m3r - want)) < 1e-9
@@ -148,7 +152,7 @@ def test_realizable_clips_a_negative_eigenvalue():
     exactly 1 but whose spectrum is not in [0, 1]. Rescaling the trace
     leaves it untouched -- it is already 1 -- so the projection has to look
     at the eigenvalues."""
-    T = jnp.diag(jnp.array([-0.3, 0.6, 0.7]))              # trace 1
+    T = jnp.diag(jnp.array([-0.3, 0.6, 0.7]))  # trace 1
     U = m2_3d.pack(jnp.array(1.0), jnp.array([0.1, 0.0, 0.0]), T)
     V = m2_3d.realizable(U)
     w = np.linalg.eigvalsh(np.asarray(m2_3d.tensor(V)))
@@ -170,18 +174,21 @@ def test_transport_conserves_the_energy_it_should():
     n = 8
     x = (np.arange(n) + 0.5) / n
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
-    E = jnp.asarray(1.0 + 0.3 * np.sin(2 * np.pi * X) * np.cos(2 * np.pi * Y)
-                    * np.sin(2 * np.pi * Z))
+    E = jnp.asarray(
+        1.0 + 0.3 * np.sin(2 * np.pi * X) * np.cos(2 * np.pi * Y) * np.sin(2 * np.pi * Z)
+    )
     U = m2_3d.beam(E, (1.0, 0.4, -0.2))
-    U = 0.9 * U + 0.1 * m2_3d.pack(E, jnp.zeros((3, n, n, n)),
-                                   jnp.einsum("ij,xyz->ijxyz",
-                                              jnp.eye(3) / 3.0, E))
+    U = 0.9 * U + 0.1 * m2_3d.pack(
+        E, jnp.zeros((3, n, n, n)), jnp.einsum("ij,xyz->ijxyz", jnp.eye(3) / 3.0, E)
+    )
     before = float(jnp.sum(U[0]))
     V = m2_3d.step(U, 0.2 / n / 3.0, 1.0 / n, chat=CHAT, boundary=0)
     assert abs(float(jnp.sum(V[0])) / before - 1.0) < 1e-12
     # and m1, m2: the fluxes telescope for every moment (the state stays realizable, no floor)
     dm = np.abs(np.asarray(jnp.sum(V - U, axis=(1, 2, 3)))).max() / before
-    check("m2 3d periodic step max_k |d sum m_k| / sum m0", float(dm), 1e-13)       # measured 1.7e-16 (CPU)
+    check(
+        "m2 3d periodic step max_k |d sum m_k| / sum m0", float(dm), 1e-13
+    )  # measured 1.7e-16 (CPU)
 
 
 @pytest.mark.slow
@@ -211,21 +218,19 @@ def test_the_beams_cross_where_m1_piles_them_up():
     ct = CHAT * dt * steps
     exact = blob(0.3 + ct) + blob(0.7 - ct)
 
-    U = m2_3d.add(m2_3d.beam(jnp.asarray(eL), (1.0, 0.0, 0.0)),
-                  m2_3d.beam(jnp.asarray(eR), (-1.0, 0.0, 0.0)))
-    R = jnp.asarray(np.stack([eL + eR, CHAT * (eL - eR),
-                              np.zeros_like(eL), np.zeros_like(eL)]))
-    closure = lambda u: m2_3d.third_moment(u, chunk=256)      # noqa: E731
+    U = m2_3d.add(
+        m2_3d.beam(jnp.asarray(eL), (1.0, 0.0, 0.0)), m2_3d.beam(jnp.asarray(eR), (-1.0, 0.0, 0.0))
+    )
+    R = jnp.asarray(np.stack([eL + eR, CHAT * (eL - eR), np.zeros_like(eL), np.zeros_like(eL)]))
+    closure = lambda u: m2_3d.third_moment(u, chunk=256)  # noqa: E731
     for _ in range(steps):
         U = m2_3d.step(U, dt, dx, chat=CHAT, boundary=1, closure_fn=closure)
         R = m1_step(R, dt, dx, chat=CHAT, boundary=1, order=2)
 
     def err(E):
-        return float(np.sqrt(np.mean((np.asarray(E) - exact) ** 2))
-                     / np.sqrt(np.mean(exact ** 2)))
+        return float(np.sqrt(np.mean((np.asarray(E) - exact) ** 2)) / np.sqrt(np.mean(exact**2)))
 
-    assert err(U[0]) < err(R[0]), (f"M2 {err(U[0]):.3f} not better than "
-                                   f"M1 {err(R[0]):.3f}")
+    assert err(U[0]) < err(R[0]), f"M2 {err(U[0]):.3f} not better than M1 {err(R[0]):.3f}"
     # and the specific failure: M1 leaves a lump where the beams meet
     mid = nx // 2
     assert float(R[0][mid].max()) > float(U[0][mid].max())

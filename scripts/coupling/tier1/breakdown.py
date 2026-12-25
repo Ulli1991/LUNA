@@ -1,6 +1,7 @@
 """Mean cost per phase of a coupled bridge step, from Torch's timestamped log.
 
-    python breakdown.py <run_raw.txt> [first_step]"""
+python breakdown.py <run_raw.txt> [first_step]"""
+
 import re
 import sys
 from collections import defaultdict
@@ -56,8 +57,7 @@ for st in steps[FIRST:-1]:
     wall += (st[-1][0] - st[0][0]).total_seconds()
     used = set()
     for name, a, b in PHASES:
-        ia = next((i for i, (_, m) in enumerate(st)
-                   if m.startswith(a) and i not in used), None)
+        ia = next((i for i, (_, m) in enumerate(st) if m.startswith(a) and i not in used), None)
         if ia is None:
             continue
         ib = next((i for i, (_, m) in enumerate(st) if m.startswith(b) and i > ia), None)
@@ -76,6 +76,9 @@ for name, _, _ in PHASES:
         v = totals[name] / n
         print("{:<24}{:>10.3f}{:>9.1f}%".format(name, v, 100 * v / mean_step))
 acc = sum(totals[k] for k in totals) / n
-print("{:<24}{:>10.3f}{:>9.1f}%".format("(unattributed)", mean_step - acc,
-                                        100 * (mean_step - acc) / mean_step))
+print(
+    "{:<24}{:>10.3f}{:>9.1f}%".format(
+        "(unattributed)", mean_step - acc, 100 * (mean_step - acc) / mean_step
+    )
+)
 print("{:<24}{:>10.3f}".format("TOTAL", mean_step))

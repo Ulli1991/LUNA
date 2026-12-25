@@ -44,9 +44,10 @@ def measure(state, temperature, dx):
         density_at_maximum_speed_g_cm3=float(state[0, fastest]),
         rms_speed_cm_s=float(np.sqrt(np.dot(masses, velocity**2) / enclosed[-1])),
         mass_radii_cm={
-            str(percent): float(np.cbrt(np.interp(
-                percent / 100 * enclosed[-1], np.r_[0, enclosed], faces**3
-            ))) for percent in (50, 90, 99)
+            str(percent): float(
+                np.cbrt(np.interp(percent / 100 * enclosed[-1], np.r_[0, enclosed], faces**3))
+            )
+            for percent in (50, 90, 99)
         },
     )
     profiles = dict(
@@ -73,8 +74,10 @@ def budgets(initial, current, boundary_budget):
     change = new - old - boundary[2:-1]
     release = float(np.dot(weights, change))
     residual = (
-        current["gas_plus_gravity_energy_erg"] - initial["gas_plus_gravity_energy_erg"]
-        - boundary[-1] - release
+        current["gas_plus_gravity_energy_erg"]
+        - initial["gas_plus_gravity_energy_erg"]
+        - boundary[-1]
+        - release
     )
     scale = abs(initial["gas_energy_erg"]) + abs(initial["gravitational_energy_erg"])
     if scale <= 0:
@@ -82,8 +85,9 @@ def budgets(initial, current, boundary_budget):
     return dict(
         nuclear_release_erg=release,
         net_co_consumed_g=float(-change[1:3].sum()),
-        mass_budget_error=float(abs(current["mass_g"] - initial["mass_g"] - boundary[0])
-                                / initial["mass_g"]),
+        mass_budget_error=float(
+            abs(current["mass_g"] - initial["mass_g"] - boundary[0]) / initial["mass_g"]
+        ),
         energy_budget_residual_erg=float(residual),
         energy_budget_error=float(abs(residual) / scale),
         net_boundary_mass_input_g=float(boundary[0]),

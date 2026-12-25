@@ -46,11 +46,9 @@ def _smap(fn, mesh, in_specs, out_specs):
     """``shard_map`` with the replication check off, across jax versions
     (``check_vma`` on new jax, ``check_rep`` on old)."""
     try:
-        return _shard_map(fn, mesh=mesh, in_specs=in_specs, out_specs=out_specs,
-                          check_vma=False)
-    except TypeError:                                     # older jax: check_rep
-        return _shard_map(fn, mesh=mesh, in_specs=in_specs, out_specs=out_specs,
-                          check_rep=False)
+        return _shard_map(fn, mesh=mesh, in_specs=in_specs, out_specs=out_specs, check_vma=False)
+    except TypeError:  # older jax: check_rep
+        return _shard_map(fn, mesh=mesh, in_specs=in_specs, out_specs=out_specs, check_rep=False)
 
 
 def _ring_perm(n_dev):
@@ -76,12 +74,15 @@ def _band_slices(off, ndim, bs, g):
     ssl = [slice(None), slice(None)]
     dsl = [slice(None), slice(None)]
     for d in range(ndim):
-        if off[d] == -1:                              # -face: src last g -> dst first g
-            ssl.append(slice(bs[d] - g, bs[d])); dsl.append(slice(0, g))
-        elif off[d] == 0:                             # interior
-            ssl.append(slice(0, bs[d]));         dsl.append(slice(g, g + bs[d]))
-        else:                                         # +face: src first g -> dst last g
-            ssl.append(slice(0, g));             dsl.append(slice(g + bs[d], g + bs[d] + g))
+        if off[d] == -1:  # -face: src last g -> dst first g
+            ssl.append(slice(bs[d] - g, bs[d]))
+            dsl.append(slice(0, g))
+        elif off[d] == 0:  # interior
+            ssl.append(slice(0, bs[d]))
+            dsl.append(slice(g, g + bs[d]))
+        else:  # +face: src first g -> dst last g
+            ssl.append(slice(0, g))
+            dsl.append(slice(g + bs[d], g + bs[d] + g))
     return tuple(ssl), tuple(dsl)
 
 
@@ -92,7 +93,7 @@ def _domain_face_cols(coords, no_nbr, level, cfg):
     ndim, bs, r = cfg.ndim, cfg.block_shape, cfg.refinement_ratio
     cols = []
     for d in range(ndim):
-        nb_d = (cfg.base_grid[d] // bs[d]) * (r ** level)
+        nb_d = (cfg.base_grid[d] // bs[d]) * (r**level)
         cols.append((coords[:, d] == nb_d - 1) & no_nbr[:, 2 * d])
         cols.append((coords[:, d] == 0) & no_nbr[:, 2 * d + 1])
     return jnp.stack(cols, axis=1)
@@ -151,18 +152,18 @@ def _same_level_stencil(neighbors, cfg):
     base = jnp.arange(n, dtype=jnp.int32)
 
     def hop(slots, d, sign):
-        col = 2 * d + (0 if sign > 0 else 1)            # [+d, -d]
+        col = 2 * d + (0 if sign > 0 else 1)  # [+d, -d]
         nxt = neighbors[slots, col].astype(jnp.int32)
         return jnp.where(slots == sentinel, sentinel, nxt)
 
     cols = []
     for off in _same_level_offsets(ndim):
         s = base
-        for d in reversed(range(ndim)):                 # highest axis first
+        for d in reversed(range(ndim)):  # highest axis first
             if off[d] != 0:
                 s = hop(s, d, off[d])
         cols.append(s)
-    return jnp.stack(cols, axis=1)                      # (n_slots, 3**ndim)
+    return jnp.stack(cols, axis=1)  # (n_slots, 3**ndim)
 
 
 def _fill_same_level_diag(W, stencil_idx, mesh, cfg):
@@ -176,9 +177,9 @@ def _fill_same_level_diag(W, stencil_idx, mesh, cfg):
     offsets = _same_level_offsets(ndim)
     W_spec = _blk_spec(W)
     idx_spec = P("blocks", None)
-    out_spec = _blk_spec(ndim + 2)                        # (Nloc, n_vars, *ghosted)
+    out_spec = _blk_spec(ndim + 2)  # (Nloc, n_vars, *ghosted)
     n_dev = int(mesh.shape["blocks"])
-    ring = _use_ring(n_dev, W.size * W.itemsize)         # all_gather peak = full W
+    ring = _use_ring(n_dev, W.size * W.itemsize)  # all_gather peak = full W
 
     def _place(out, off, src, valid):
         """Copy source block ``src``'s band for ghost-region ``off`` into ``out``,
@@ -191,27 +192,25 @@ def _fill_same_level_diag(W, stencil_idx, mesh, cfg):
         return out.at[dsl].set(jnp.where(_bcast(valid, cur), band, cur))
 
     def local_gather(W_loc, idx_loc):
-        Wg = jax.lax.all_gather(W_loc, "blocks", axis=0, tiled=True)   # global unghosted
+        Wg = jax.lax.all_gather(W_loc, "blocks", axis=0, tiled=True)  # global unghosted
         Nloc, n_vars = W_loc.shape[0], W_loc.shape[1]
-        out = jnp.full((Nloc, n_vars) + tuple(s + 2 * g for s in bs),
-                       jnp.nan, W_loc.dtype)
+        out = jnp.full((Nloc, n_vars) + tuple(s + 2 * g for s in bs), jnp.nan, W_loc.dtype)
         for o, off in enumerate(offsets):
             out = _place(out, off, Wg[idx_loc[:, o]], None)
         return out
 
     def local_ring(W_loc, idx_loc):
-        bpd = W_loc.shape[0]                              # blocks per device (== Nloc)
+        bpd = W_loc.shape[0]  # blocks per device (== Nloc)
         Nloc, n_vars = W_loc.shape[0], W_loc.shape[1]
         dev = jax.lax.axis_index("blocks")
-        out = jnp.full((Nloc, n_vars) + tuple(s + 2 * g for s in bs),
-                       jnp.nan, W_loc.dtype)
-        cur = W_loc                                       # segment currently held
+        out = jnp.full((Nloc, n_vars) + tuple(s + 2 * g for s in bs), jnp.nan, W_loc.dtype)
+        cur = W_loc  # segment currently held
         perm = _ring_perm(n_dev)
         for k in range(n_dev):
-            seg_lo = ((dev - k) % n_dev) * bpd            # global range of the held segment
+            seg_lo = ((dev - k) % n_dev) * bpd  # global range of the held segment
             for o, off in enumerate(offsets):
-                li = idx_loc[:, o] - seg_lo               # local index into cur
-                valid = (li >= 0) & (li < bpd)            # neighbour is in THIS segment
+                li = idx_loc[:, o] - seg_lo  # local index into cur
+                valid = (li >= 0) & (li < bpd)  # neighbour is in THIS segment
                 src = cur[jnp.clip(li, 0, bpd - 1)]
                 out = _place(out, off, src, valid)
             if k < n_dev - 1:
@@ -233,7 +232,7 @@ def _fill_same_level_sparse(W, stencil_idx, send_idx, recv_pos, mesh, cfg):
     K = send_idx.shape[-1]
     W_spec = _blk_spec(W)
     idx_spec = P("blocks", None)
-    out_spec = _blk_spec(ndim + 2)                        # (Nloc, n_vars, *ghosted)
+    out_spec = _blk_spec(ndim + 2)  # (Nloc, n_vars, *ghosted)
 
     def local(W_loc, idx_loc, rp_loc, send_tab):
         bpd = W_loc.shape[0]
@@ -242,8 +241,7 @@ def _fill_same_level_sparse(W, stencil_idx, send_idx, recv_pos, mesh, cfg):
         buf = W_loc[send_tab[dev].reshape(-1)]
         got = jax.lax.all_to_all(buf, "blocks", 0, 0, tiled=True)
         Nloc, n_vars = W_loc.shape[0], W_loc.shape[1]
-        out = jnp.full((Nloc, n_vars) + tuple(s + 2 * g for s in bs),
-                       jnp.nan, W_loc.dtype)
+        out = jnp.full((Nloc, n_vars) + tuple(s + 2 * g for s in bs), jnp.nan, W_loc.dtype)
         for o, off in enumerate(offsets):
             li = idx_loc[:, o] - dev * bpd
             is_loc = (li >= 0) & (li < bpd)
@@ -254,7 +252,7 @@ def _fill_same_level_sparse(W, stencil_idx, send_idx, recv_pos, mesh, cfg):
             out = out.at[dsl].set(src[ssl])
         return out
 
-    ins = (W_spec, idx_spec, idx_spec, P())          # send table replicated
+    ins = (W_spec, idx_spec, idx_spec, P())  # send table replicated
     return _smap(local, mesh, ins, out_spec)(W, stencil_idx, recv_pos, send_idx)
 
 
@@ -264,15 +262,16 @@ def _fill_same_level_sparse(W, stencil_idx, send_idx, recv_pos, mesh, cfg):
 # --------------------------------------------------------------------------- #
 
 
-def _coarse_underlay_sharded(fine_ghosted, fine_coords, parent_slots,
-                             coarse_ghosted, mesh, cfg, interp="linear",
-                             plan=None):
+def _coarse_underlay_sharded(
+    fine_ghosted, fine_coords, parent_slots, coarse_ghosted, mesh, cfg, interp="linear", plan=None
+):
     """Coarse-fine ghost fill (``halo.fill_ghost_from_coarse_sparse``) with the
     fine blocks sharded; output sharded on the fine block axis. Parent exchange:
     all_gather / ring per :func:`_use_ring`, or -- when ``plan`` (``(send_idx,
     recv_pos)`` from :func:`build_exchange_plan` on ``parent_slots[:, None]``) is
     given -- the SPARSE all_to_all of only the parents peers need (O(surface))."""
     from luna.amr.halo import fill_ghost_from_coarse_sparse
+
     fg_spec = _blk_spec(fine_ghosted)
     coord_spec = P("blocks", None)
     ps_spec = P("blocks")
@@ -283,10 +282,10 @@ def _coarse_underlay_sharded(fine_ghosted, fine_coords, parent_slots,
     if plan is not None:
         send_idx, recv_pos = plan
         K = send_idx.shape[-1]
-        rp_spec = P("blocks")                        # recv_pos is (n_fine,)
+        rp_spec = P("blocks")  # recv_pos is (n_fine,)
 
         def local_sparse(fg_loc, coord_loc, ps_loc, cg_loc, rp_loc, send_tab):
-            bpd_c = cg_loc.shape[0]                   # coarse blocks per device
+            bpd_c = cg_loc.shape[0]  # coarse blocks per device
             dev = jax.lax.axis_index("blocks")
             buf = cg_loc[send_tab[dev].reshape(-1)]
             got = jax.lax.all_to_all(buf, "blocks", 0, 0, tiled=True)
@@ -294,23 +293,22 @@ def _coarse_underlay_sharded(fine_ghosted, fine_coords, parent_slots,
             is_loc = (li >= 0) & (li < bpd_c)
             parent_local = cg_loc[jnp.clip(li, 0, bpd_c - 1)]
             parent_remote = got[jnp.clip(rp_loc, 0, n_dev * K - 1)]
-            parent_per_fine = jnp.where(_bcast(is_loc, parent_local),
-                                        parent_local, parent_remote)
+            parent_per_fine = jnp.where(_bcast(is_loc, parent_local), parent_local, parent_remote)
             # reuse the exact prolong: parent_slots = arange -> each fine block's
             # source is parent_per_fine[i], bit-identical to the gather path.
             idx = jnp.arange(fg_loc.shape[0], dtype=jnp.int32)
-            return fill_ghost_from_coarse_sparse(fg_loc, coord_loc, idx,
-                                                 parent_per_fine, cfg, interp=interp)
+            return fill_ghost_from_coarse_sparse(
+                fg_loc, coord_loc, idx, parent_per_fine, cfg, interp=interp
+            )
 
         ins = (fg_spec, coord_spec, ps_spec, cg_spec, rp_spec, P())
         return _smap(local_sparse, mesh, ins, fg_spec)(
-            fine_ghosted, fine_coords, parent_slots, coarse_ghosted,
-            recv_pos, send_idx)
+            fine_ghosted, fine_coords, parent_slots, coarse_ghosted, recv_pos, send_idx
+        )
 
     def local_gather(fg_loc, coord_loc, ps_loc, cg_loc):
         cg = jax.lax.all_gather(cg_loc, "blocks", axis=0, tiled=True)  # global parent ghosted
-        return fill_ghost_from_coarse_sparse(fg_loc, coord_loc, ps_loc, cg,
-                                             cfg, interp=interp)
+        return fill_ghost_from_coarse_sparse(fg_loc, coord_loc, ps_loc, cg, cfg, interp=interp)
 
     def local_ring(fg_loc, coord_loc, ps_loc, cg_loc):
         # Ring the coarse (parent) segments; at each step fill only the fine
@@ -327,7 +325,8 @@ def _coarse_underlay_sharded(fine_ghosted, fine_coords, parent_slots,
             ps_local = ps_loc - seg_lo
             valid = (ps_local >= 0) & (ps_local < bpd_c)
             filled = fill_ghost_from_coarse_sparse(
-                out, coord_loc, jnp.clip(ps_local, 0, bpd_c - 1), cur, cfg, interp=interp)
+                out, coord_loc, jnp.clip(ps_local, 0, bpd_c - 1), cur, cfg, interp=interp
+            )
             out = jnp.where(_bcast(valid, out), filled, out)
             if k < n_dev - 1:
                 cur = jax.lax.ppermute(cur, "blocks", perm)
@@ -335,8 +334,7 @@ def _coarse_underlay_sharded(fine_ghosted, fine_coords, parent_slots,
 
     fn = local_ring if ring else local_gather
     ins = (fg_spec, coord_spec, ps_spec, cg_spec)
-    return _smap(fn, mesh, ins, fg_spec)(fine_ghosted, fine_coords,
-                                         parent_slots, coarse_ghosted)
+    return _smap(fn, mesh, ins, fg_spec)(fine_ghosted, fine_coords, parent_slots, coarse_ghosted)
 
 
 def _fill_ghosts_sharded(levels, cfg, mesh, gamma, plans=None):
@@ -354,33 +352,43 @@ def _fill_ghosts_sharded(levels, cfg, mesh, gamma, plans=None):
     step as arguments (never closure-captured: the plan VALUES change at every
     regrid even when shapes don't, so a captured constant would go stale)."""
     from luna.amr.halo import fill_ghost_physical
+
     D = mesh.devices.size
     ghosted = []
     for L, lvl in enumerate(levels):
         W = cons_to_prim_blocks(lvl.data, gamma)
-        if W.shape[0] % D != 0:                          # not shardable -> replicated fallback
+        if W.shape[0] % D != 0:  # not shardable -> replicated fallback
             from luna.amr.halo import fill_ghost_same_level, fill_ghost_from_coarse_sparse
+
             gw = fill_ghost_same_level(W, lvl.neighbors, cfg)
             if L > 0:
-                gw = fill_ghost_from_coarse_sparse(gw, lvl.coords, lvl.parent_slots,
-                                                   ghosted[L - 1], cfg, interp="linear")
+                gw = fill_ghost_from_coarse_sparse(
+                    gw, lvl.coords, lvl.parent_slots, ghosted[L - 1], cfg, interp="linear"
+                )
             gw = fill_ghost_physical(gw, W, cfg)
             ghosted.append(gw)
             continue
-        same_plan, cf_plan = (plans[L] if (plans is not None and plans[L] is not None)
-                              else (None, None))
+        same_plan, cf_plan = (
+            plans[L] if (plans is not None and plans[L] is not None) else (None, None)
+        )
         stencil = _same_level_stencil(lvl.neighbors, cfg)
         if same_plan is not None:
-            gw = _fill_same_level_sparse(W, stencil, same_plan[0], same_plan[1],
-                                         mesh, cfg)
+            gw = _fill_same_level_sparse(W, stencil, same_plan[0], same_plan[1], mesh, cfg)
         else:
             gw = _fill_same_level_diag(W, stencil, mesh, cfg)
         # physical DOMAIN bands BEFORE the coarse underlay (see driver._fill_ghosts)
         gw = fill_ghost_physical(gw, W, cfg, coords=lvl.coords, level=L)
         if L > 0:
-            gw = _coarse_underlay_sharded(gw, lvl.coords, lvl.parent_slots,
-                                          ghosted[L - 1], mesh, cfg, interp="linear",
-                                          plan=cf_plan)
+            gw = _coarse_underlay_sharded(
+                gw,
+                lvl.coords,
+                lvl.parent_slots,
+                ghosted[L - 1],
+                mesh,
+                cfg,
+                interp="linear",
+                plan=cf_plan,
+            )
         gw = fill_ghost_physical(gw, W, cfg)
         ghosted.append(gw)
     return ghosted
@@ -417,8 +425,16 @@ def _block_fluxes_vec(W_ghosted, dt, inv, cfg, *, gamma, limiter, riemann_solver
 
     def one_block(Wp, iv):
         return muscl_hancock_face_fluxes(
-            Wp, dt, gamma=gamma, limiter=limiter, riemann_solver=riemann_solver,
-            spatial_dim=ndim, boundary=1, exact_wrap=False, **_inv_kw(iv, ndim))
+            Wp,
+            dt,
+            gamma=gamma,
+            limiter=limiter,
+            riemann_solver=riemann_solver,
+            spatial_dim=ndim,
+            boundary=1,
+            exact_wrap=False,
+            **_inv_kw(iv, ndim),
+        )
 
     return jax.vmap(one_block)(W_pad, inv)
 
@@ -430,13 +446,25 @@ def _block_bstates_vec(W_ghosted, dt, inv, cfg, *, gamma, limiter):
 
     def one_block(Wp, iv):
         return muscl_hancock_boundary_states(
-            Wp, dt, gamma=gamma, limiter=limiter, spatial_dim=ndim, **_inv_kw(iv, ndim))
+            Wp, dt, gamma=gamma, limiter=limiter, spatial_dim=ndim, **_inv_kw(iv, ndim)
+        )
 
     return jax.vmap(one_block)(W_pad, inv)
 
 
-def _seam_couple(fluxes, states, nbr_loc, mask_loc, ndim, n_dev, ring, seam,
-                 seam_send=None, seam_recv=None, dom_loc=None):
+def _seam_couple(
+    fluxes,
+    states,
+    nbr_loc,
+    mask_loc,
+    ndim,
+    n_dev,
+    ring,
+    seam,
+    seam_send=None,
+    seam_recv=None,
+    dom_loc=None,
+):
     """Replace each block-block face flux with the SHARED seam Riemann flux from
     this block's reconstruction and its (possibly remote) neighbour's. Neighbour
     exchange (all bit-identical): sparse all_to_all when ``seam_send``/``seam_recv``
@@ -457,20 +485,21 @@ def _seam_couple(fluxes, states, nbr_loc, mask_loc, ndim, n_dev, ring, seam,
             F = _set_boundary_face(F, d, 0, seam(Ld, Ld, d), dom_loc[:, 2 * d + 1], ndim)
             fluxes[d] = F
         return fluxes
+
     if seam_send is not None:
         bpd = states[0][0].shape[0]
         dev = jax.lax.axis_index("blocks")
         K = seam_send.shape[-1]
         planes = []
-        for d in range(ndim):                        # slot 2d=Ld_d, 2d+1=Rd_d
+        for d in range(ndim):  # slot 2d=Ld_d, 2d+1=Rd_d
             Ld, Rd = states[d]
             planes.append(Ld)
             planes.append(Rd)
-        payload = jnp.stack(planes, axis=1)          # (bpd, 2ndim, n_vars, *face)
+        payload = jnp.stack(planes, axis=1)  # (bpd, 2ndim, n_vars, *face)
         buf = payload[seam_send[dev].reshape(-1)]
         got = jax.lax.all_to_all(buf, "blocks", 0, 0, tiled=True)
 
-        def nbr_state(c):                            # neighbour's plane for column c
+        def nbr_state(c):  # neighbour's plane for column c
             li = nbr_loc[:, c] - dev * bpd
             is_loc = (li >= 0) & (li < bpd)
             loc = payload[jnp.clip(li, 0, bpd - 1)][:, c]
@@ -499,15 +528,15 @@ def _seam_couple(fluxes, states, nbr_loc, mask_loc, ndim, n_dev, ring, seam,
             fluxes[d] = F
         return _domain_faces(fluxes)
 
-    bpd = states[0][0].shape[0]                      # blocks per device
+    bpd = states[0][0].shape[0]  # blocks per device
     dev = jax.lax.axis_index("blocks")
     perm = _ring_perm(n_dev)
-    cur = [states[d] for d in range(ndim)]           # held (Ld, Rd) segments
+    cur = [states[d] for d in range(ndim)]  # held (Ld, Rd) segments
     for k in range(n_dev):
         seg_lo = ((dev - k) % n_dev) * bpd
         for d in range(ndim):
-            Ld, Rd = states[d]                       # LOCAL blocks' own states
-            Ld_seg, Rd_seg = cur[d]                  # held remote segment
+            Ld, Rd = states[d]  # LOCAL blocks' own states
+            Ld_seg, Rd_seg = cur[d]  # held remote segment
             npl, nmi = nbr_loc[:, 2 * d], nbr_loc[:, 2 * d + 1]
             mpl, mmi = mask_loc[:, 2 * d], mask_loc[:, 2 * d + 1]
             lp = npl - seg_lo
@@ -515,16 +544,16 @@ def _seam_couple(fluxes, states, nbr_loc, mask_loc, ndim, n_dev, ring, seam,
             vp = mpl & (lp >= 0) & (lp < bpd)
             vm = mmi & (lm >= 0) & (lm < bpd)
             F = fluxes[d]
-            F = _set_boundary_face(F, d, -1,
-                                   seam(Rd, Ld_seg[jnp.clip(lp, 0, bpd - 1)], d),
-                                   vp, ndim)
-            F = _set_boundary_face(F, d, 0,
-                                   seam(Rd_seg[jnp.clip(lm, 0, bpd - 1)], Ld, d),
-                                   vm, ndim)
+            F = _set_boundary_face(
+                F, d, -1, seam(Rd, Ld_seg[jnp.clip(lp, 0, bpd - 1)], d), vp, ndim
+            )
+            F = _set_boundary_face(F, d, 0, seam(Rd_seg[jnp.clip(lm, 0, bpd - 1)], Ld, d), vm, ndim)
             fluxes[d] = F
         if k < n_dev - 1:
-            cur = [(jax.lax.ppermute(l, "blocks", perm),
-                    jax.lax.ppermute(r, "blocks", perm)) for (l, r) in cur]
+            cur = [
+                (jax.lax.ppermute(l, "blocks", perm), jax.lax.ppermute(r, "blocks", perm))
+                for (l, r) in cur
+            ]
     return _domain_faces(fluxes)
 
 
@@ -539,13 +568,25 @@ def _states_bytes(W_all, cfg):
         for dd in range(ndim):
             if dd != d:
                 face *= bs[dd]
-        tot += 2 * N * n_vars * face                  # Ld + Rd
+        tot += 2 * N * n_vars * face  # Ld + Rd
     return tot * W_all.dtype.itemsize
 
 
-def divergence_batched_shmap(W_all, inv_all, nbr_all, mask_all, mesh, dt, cfg, *,
-                             gamma, limiter=1, riemann_solver="hllc", seam_plan=None,
-                             dom_all=None):
+def divergence_batched_shmap(
+    W_all,
+    inv_all,
+    nbr_all,
+    mask_all,
+    mesh,
+    dt,
+    cfg,
+    *,
+    gamma,
+    limiter=1,
+    riemann_solver="hllc",
+    seam_plan=None,
+    dom_all=None,
+):
     """Single sharded divergence over the concatenated all-levels block axis.
     ``W_all`` (N, n_vars, *ghosted) stacked ghosted blocks; ``inv_all`` (N, ndim)
     per-block 1/dx; ``nbr_all`` (N, 2*ndim) GLOBAL neighbour slots; ``mask_all``
@@ -563,15 +604,26 @@ def divergence_batched_shmap(W_all, inv_all, nbr_all, mask_all, mesh, dt, cfg, *
     seam_send = seam_plan[0] if sparse else None
 
     def local(W_loc, inv_loc, nbr_loc, mask_loc, dom_loc, seam_recv, seam_send_tab):
-        fluxes = list(_block_fluxes_vec(W_loc, dt, inv_loc, cfg, gamma=gamma,
-                                        limiter=limiter, riemann_solver=riemann_solver))
+        fluxes = list(
+            _block_fluxes_vec(
+                W_loc, dt, inv_loc, cfg, gamma=gamma, limiter=limiter, riemann_solver=riemann_solver
+            )
+        )
         states = _block_bstates_vec(W_loc, dt, inv_loc, cfg, gamma=gamma, limiter=limiter)
         seam = _make_seam(gamma, riemann_solver)
-        fluxes = _seam_couple(fluxes, states, nbr_loc, mask_loc, ndim, n_dev,
-                              ring, seam,
-                              seam_send=(seam_send_tab if sparse else None),
-                              seam_recv=(seam_recv if sparse else None),
-                              dom_loc=dom_loc)
+        fluxes = _seam_couple(
+            fluxes,
+            states,
+            nbr_loc,
+            mask_loc,
+            ndim,
+            n_dev,
+            ring,
+            seam,
+            seam_send=(seam_send_tab if sparse else None),
+            seam_recv=(seam_recv if sparse else None),
+            dom_loc=dom_loc,
+        )
 
         def dv(iv, *fs):
             return divergence_from_face_fluxes(fs, spatial_dim=ndim, **_inv_kw(iv, ndim))
@@ -601,30 +653,47 @@ def _batch_levels(ghosted, hierarchy, cfg):
         nL = gL.shape[0]
         dxL = cfg.level_dx(L)
         invL = jnp.broadcast_to(
-            jnp.asarray([1.0 / dxL[d] for d in range(ndim)], gL.dtype), (nL, ndim))
-        nbrL = lvl.neighbors                              # (nL, 2ndim) local, sentinel = nL-1
+            jnp.asarray([1.0 / dxL[d] for d in range(ndim)], gL.dtype), (nL, ndim)
+        )
+        nbrL = lvl.neighbors  # (nL, 2ndim) local, sentinel = nL-1
         maskL = nbrL != (nL - 1)
         # physical (outflow) domain faces get the consistent-BC flux (_seam_couple)
-        domL = (_domain_face_cols(lvl.coords, ~maskL, L, cfg)
-                if cfg.boundary == 1 else jnp.zeros_like(maskL))
+        domL = (
+            _domain_face_cols(lvl.coords, ~maskL, L, cfg)
+            if cfg.boundary == 1
+            else jnp.zeros_like(maskL)
+        )
         offsets.append(acc)
         W_list.append(gL)
         inv_list.append(invL)
-        nbr_list.append((nbrL + acc).astype(jnp.int32))   # invalid -> level's NaN sentinel slot
+        nbr_list.append((nbrL + acc).astype(jnp.int32))  # invalid -> level's NaN sentinel slot
         mask_list.append(maskL)
         dom_list.append(domL)
         acc += nL
-    return (jnp.concatenate(W_list, axis=0),
-            jnp.concatenate(inv_list, axis=0),
-            jnp.concatenate(nbr_list, axis=0),
-            jnp.concatenate(mask_list, axis=0),
-            jnp.concatenate(dom_list, axis=0),
-            offsets)
+    return (
+        jnp.concatenate(W_list, axis=0),
+        jnp.concatenate(inv_list, axis=0),
+        jnp.concatenate(nbr_list, axis=0),
+        jnp.concatenate(mask_list, axis=0),
+        jnp.concatenate(dom_list, axis=0),
+        offsets,
+    )
 
 
-def divergence_shmap(W_ghosted, neighbors, mesh, dt, level, cfg, *,
-                     gamma, limiter=1, riemann_solver="hllc",
-                     return_face_fluxes=False, coords=None):
+def divergence_shmap(
+    W_ghosted,
+    neighbors,
+    mesh,
+    dt,
+    level,
+    cfg,
+    *,
+    gamma,
+    limiter=1,
+    riemann_solver="hllc",
+    return_face_fluxes=False,
+    coords=None,
+):
     """Conservative seam-flux divergence for ONE level: per-block flux compute
     sharded over devices, same-level seam coupling via all_gather/ring of the
     small boundary states. Returns dU (and optionally the seam-corrected face
@@ -634,29 +703,40 @@ def divergence_shmap(W_ghosted, neighbors, mesh, dt, level, cfg, *,
     W_spec = _blk_spec(W_ghosted)
     nbr_spec = P("blocks", None)
     dx = cfg.level_dx(level)
-    inv = dict(inv_dx=1.0 / dx[0], inv_dy=1.0 / dx[1],
-               inv_dz=1.0 / dx[2] if ndim == 3 else 1.0)
+    inv = dict(inv_dx=1.0 / dx[0], inv_dy=1.0 / dx[1], inv_dz=1.0 / dx[2] if ndim == 3 else 1.0)
 
     n_dev = int(mesh.shape["blocks"])
     ring = _use_ring(n_dev, _states_bytes(W_ghosted, cfg))
-    sentinel = W_ghosted.shape[0] - 1                     # global NaN sentinel slot
+    sentinel = W_ghosted.shape[0] - 1  # global NaN sentinel slot
     if coords is not None and cfg.boundary == 1:
         dom = _domain_face_cols(coords, neighbors == sentinel, level, cfg)
     else:
         dom = jnp.zeros((W_ghosted.shape[0], 2 * ndim), bool)
 
-    crd = (coords if coords is not None
-           else jnp.full((W_ghosted.shape[0], ndim), -1, jnp.int32)).astype(jnp.int32)
+    crd = (
+        coords if coords is not None else jnp.full((W_ghosted.shape[0], ndim), -1, jnp.int32)
+    ).astype(jnp.int32)
 
     def local(W_loc, nbr_loc, dom_loc, crd_loc):
-        fluxes, own = block_face_fluxes(W_loc, dt, level, cfg, gamma=gamma, limiter=limiter,
-                                        riemann_solver=riemann_solver, report=True)
+        fluxes, own = block_face_fluxes(
+            W_loc,
+            dt,
+            level,
+            cfg,
+            gamma=gamma,
+            limiter=limiter,
+            riemann_solver=riemann_solver,
+            report=True,
+        )
         fluxes = list(fluxes)
-        report_amr_faces(own, level, cfg, crd_loc, slot0=jax.lax.axis_index("blocks") * W_loc.shape[0])
+        report_amr_faces(
+            own, level, cfg, crd_loc, slot0=jax.lax.axis_index("blocks") * W_loc.shape[0]
+        )
         states = block_boundary_states(W_loc, dt, level, cfg, gamma=gamma, limiter=limiter)
         seam = _make_seam(gamma, riemann_solver)
-        fluxes = _seam_couple(fluxes, states, nbr_loc, nbr_loc != sentinel,
-                              ndim, n_dev, ring, seam, dom_loc=dom_loc)
+        fluxes = _seam_couple(
+            fluxes, states, nbr_loc, nbr_loc != sentinel, ndim, n_dev, ring, seam, dom_loc=dom_loc
+        )
 
         dU = jax.vmap(lambda *fs: divergence_from_face_fluxes(fs, spatial_dim=ndim, **inv))(*fluxes)
         # Step 2: return the LOCAL (per-device) divergence + seam-corrected
@@ -669,10 +749,10 @@ def divergence_shmap(W_ghosted, neighbors, mesh, dt, level, cfg, *,
             return dU, tuple(fluxes)
         return dU
 
-    out_specs = ((W_spec, tuple(W_spec for _ in range(ndim)))
-                 if return_face_fluxes else W_spec)
-    return _smap(local, mesh, (W_spec, nbr_spec, nbr_spec, nbr_spec),
-                 out_specs)(W_ghosted, neighbors, dom, crd)
+    out_specs = (W_spec, tuple(W_spec for _ in range(ndim))) if return_face_fluxes else W_spec
+    return _smap(local, mesh, (W_spec, nbr_spec, nbr_spec, nbr_spec), out_specs)(
+        W_ghosted, neighbors, dom, crd
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -682,9 +762,19 @@ def divergence_shmap(W_ghosted, neighbors, mesh, dt, level, cfg, *,
 # --------------------------------------------------------------------------- #
 
 
-def apply_reflux_iface(coarse_data, coarse_fluxes, fine_fluxes,
-                       fine_parent_slots, fine_n_active, coarse_neighbors,
-                       dt, coarse_level, cfg, mesh, plan):
+def apply_reflux_iface(
+    coarse_data,
+    coarse_fluxes,
+    fine_fluxes,
+    fine_parent_slots,
+    fine_n_active,
+    coarse_neighbors,
+    dt,
+    coarse_level,
+    cfg,
+    mesh,
+    plan,
+):
     """INTERFACE-LOCAL Berger-Colella reflux, O(C/F interface) communication
     (the prior modes ship volume-scale flux arrays every step). Correction
     split U_c += (dt/dx_c) * s * (<F_f> - F_c) into: pass A (coarse-local, zero
@@ -693,6 +783,7 @@ def apply_reflux_iface(coarse_data, coarse_fluxes, fine_fluxes,
     flux patch via the sparse all_to_all ``plan`` = (send_idx, meta) from
     :func:`build_reflux_plan`, scatter-adding through precomputed meta rows."""
     from luna.amr.reflux import _fine_boundary_face, _restrict_transverse
+
     ndim = cfg.ndim
     bs = cfg.block_shape
     hs = tuple(s2 // 2 for s2 in bs)
@@ -707,9 +798,11 @@ def apply_reflux_iface(coarse_data, coarse_fluxes, fine_fluxes,
     send_idx, meta = plan
 
     # replicated: covered[c] = coarse slot has active children
-    covered = jnp.zeros((Nc,), bool).at[
-        jnp.where(fine_parent_slots >= 0, fine_parent_slots, c_sent)
-    ].max(jnp.arange(Nf) < fine_n_active)
+    covered = (
+        jnp.zeros((Nc,), bool)
+        .at[jnp.where(fine_parent_slots >= 0, fine_parent_slots, c_sent)]
+        .max(jnp.arange(Nf) < fine_n_active)
+    )
     covered = covered.at[c_sent].set(False)
 
     cd_spec = _blk_spec(coarse_data)
@@ -727,36 +820,35 @@ def apply_reflux_iface(coarse_data, coarse_fluxes, fine_fluxes,
         # coarse block whose -d neighbour is covered, at layer 0, using its
         # OWN -d face flux (face index 0); s=-1 mirrored (layer bs-1, face bs).
         for d in range(ndim):
-            for s2, layer, face_i, opp_col in ((+1.0, 0, 0, 2 * d + 1),
-                                               (-1.0, bs[d] - 1, bs[d], 2 * d)):
+            for s2, layer, face_i, opp_col in (
+                (+1.0, 0, 0, 2 * d + 1),
+                (-1.0, bs[d] - 1, bs[d], 2 * d),
+            ):
                 nb = cnb_repl[gidx, opp_col]
-                m = (cov[jnp.clip(nb, 0, Nc - 1)] & (nb >= 0) & (nb != c_sent)
-                     & ~cov[gidx])          # covered targets: restriction owns them
-                Fc = jax.lax.index_in_dim(cfx_loc[d], face_i, axis=2 + d,
-                                          keepdims=False)
+                m = (
+                    cov[jnp.clip(nb, 0, Nc - 1)] & (nb >= 0) & (nb != c_sent) & ~cov[gidx]
+                )  # covered targets: restriction owns them
+                Fc = jax.lax.index_in_dim(cfx_loc[d], face_i, axis=2 + d, keepdims=False)
                 corr = -(dt / dxc[d]) * s2 * Fc
                 sl = [slice(None), slice(None)] + [slice(None)] * ndim
                 sl[2 + d] = layer
                 cur = out[tuple(sl)]
-                out = out.at[tuple(sl)].set(
-                    cur + jnp.where(_bcast(m, cur), corr, 0.0))
+                out = out.at[tuple(sl)].set(cur + jnp.where(_bcast(m, cur), corr, 0.0))
 
         # ---- pass B: +<F_f> patches via sparse plan --------------------------
         patches = []
         for d in range(ndim):
-            for f_idx in (-1, 0):                       # +d face, then -d face
-                face = jax.vmap(lambda F: _fine_boundary_face(F, d, f_idx, ndim))(
-                    ffx_loc[d])
-                patches.append(jax.vmap(
-                    lambda f: _restrict_transverse(f, ndim))(face))
-        payload = jnp.stack(patches, axis=1)            # (bpd_f, 2ndim, nv, *hs_t)
+            for f_idx in (-1, 0):  # +d face, then -d face
+                face = jax.vmap(lambda F: _fine_boundary_face(F, d, f_idx, ndim))(ffx_loc[d])
+                patches.append(jax.vmap(lambda f: _restrict_transverse(f, ndim))(face))
+        payload = jnp.stack(patches, axis=1)  # (bpd_f, 2ndim, nv, *hs_t)
         flat = payload.reshape((-1,) + payload.shape[2:])
         buf = flat[send_tab[dev].reshape(-1)]
         got = jax.lax.all_to_all(buf, "blocks", 0, 0, tiled=True)
 
-        mrows = meta_all[dev]                            # (n_dev*K, 4+ndim)
+        mrows = meta_all[dev]  # (n_dev*K, 4+ndim)
         tgt, md_, sgn, cell = mrows[:, 0], mrows[:, 1], mrows[:, 2], mrows[:, 3]
-        offs = mrows[:, 4:4 + ndim]
+        offs = mrows[:, 4 : 4 + ndim]
         ok = tgt >= 0
         for d in range(ndim):
             sel = ok & (md_ == d)
@@ -765,27 +857,38 @@ def apply_reflux_iface(coarse_data, coarse_fluxes, fine_fluxes,
             def place(c, cl, o, d=d):
                 shape = [n_vars] + [1 if t == d else hs[t] for t in range(ndim)]
                 start = [jnp.asarray(0, jnp.int32)] + [
-                    (cl if t == d else o[t]).astype(jnp.int32)
-                    for t in range(ndim)]
+                    (cl if t == d else o[t]).astype(jnp.int32) for t in range(ndim)
+                ]
                 z = jnp.zeros((n_vars,) + tuple(bs), coarse_data.dtype)
                 return jax.lax.dynamic_update_slice(z, c.reshape(shape), start)
 
             blocks = jax.vmap(place)(corr, cell, offs)
             blocks = jnp.where(_bcast(sel, blocks), blocks, 0.0)
-            seg = jax.ops.segment_sum(blocks, jnp.where(sel, tgt, bpd_c),
-                                      num_segments=bpd_c + 1)[:bpd_c]
+            seg = jax.ops.segment_sum(blocks, jnp.where(sel, tgt, bpd_c), num_segments=bpd_c + 1)[
+                :bpd_c
+            ]
             out = out + seg
         return out
 
     ins = (cd_spec, cfl_spec, ffl_spec, P(), P(), P(), P())
-    args = (coarse_data, coarse_fluxes, fine_fluxes, covered, coarse_neighbors,
-            meta, send_idx)
+    args = (coarse_data, coarse_fluxes, fine_fluxes, covered, coarse_neighbors, meta, send_idx)
     return _smap(local, mesh, ins, cd_spec)(*args)
 
 
-def apply_reflux_sharded(coarse_data, coarse_fluxes, fine_fluxes, fine_coords,
-                         fine_parent_slots, fine_neighbors, fine_n_active,
-                         coarse_neighbors, dt, coarse_level, cfg, mesh):
+def apply_reflux_sharded(
+    coarse_data,
+    coarse_fluxes,
+    fine_fluxes,
+    fine_coords,
+    fine_parent_slots,
+    fine_neighbors,
+    fine_n_active,
+    coarse_neighbors,
+    dt,
+    coarse_level,
+    cfg,
+    mesh,
+):
     """Distributed Berger-Colella reflux: each device builds correction patches
     for its LOCAL fine blocks (fine fluxes stay sharded), partial-segment-sums
     into a coarse-level-size buffer, then reduces with an EXPLICIT ``psum`` --
@@ -793,8 +896,8 @@ def apply_reflux_sharded(coarse_data, coarse_fluxes, fine_fluxes, fine_coords,
     the replicated wrapper guards against). Coarse fluxes + topology replicated;
     ``coarse_data`` sharded in and out. Bit-comparable to ``apply_reflux_blocks``
     up to summation order in the psum."""
-    from luna.amr.reflux import (_fine_boundary_face,
-                            _restrict_transverse, _coarse_face_patch, _i32)
+    from luna.amr.reflux import _fine_boundary_face, _restrict_transverse, _coarse_face_patch, _i32
+
     ndim = cfg.ndim
     bs = cfg.block_shape
     hs = tuple(s // 2 for s in bs)
@@ -806,7 +909,7 @@ def apply_reflux_sharded(coarse_data, coarse_fluxes, fine_fluxes, fine_coords,
     bpd_c = Nc // n_dev
     bpd_f = Nf // n_dev
     c_sent = Nc - 1
-    f_sent = Nf - 1                                          # GLOBAL fine sentinel
+    f_sent = Nf - 1  # GLOBAL fine sentinel
 
     cd_spec = _blk_spec(coarse_data)
     ffl_spec = tuple(_blk_spec(f) for f in fine_fluxes)
@@ -818,7 +921,7 @@ def apply_reflux_sharded(coarse_data, coarse_fluxes, fine_fluxes, fine_coords,
         # coarse_fine_face_mask with GLOBAL row indices/sentinel (its replicated
         # form uses arange(n_slots)/n_slots-1, both wrong on a local shard).
         gidx = dev * bpd_f + jnp.arange(bpd_f)
-        cf = (nbr_loc == f_sent) & (gidx < na)[:, None]       # (Nf_loc, 2*ndim)
+        cf = (nbr_loc == f_sent) & (gidx < na)[:, None]  # (Nf_loc, 2*ndim)
         q = jnp.maximum(coord_loc, 0) % 2
         parent = ps_loc
         parent_safe = jnp.maximum(parent, 0)
@@ -826,45 +929,49 @@ def apply_reflux_sharded(coarse_data, coarse_fluxes, fine_fluxes, fine_coords,
         out = cd_loc
         for d in range(ndim):
             for s, col, f_idx in ((+1, 2 * d, -1), (-1, 2 * d + 1, 0)):
-                face = jax.vmap(lambda F: _fine_boundary_face(F, d, f_idx, ndim))(
-                    ffx_loc[d])
+                face = jax.vmap(lambda F: _fine_boundary_face(F, d, f_idx, ndim))(ffx_loc[d])
                 ff = jax.vmap(lambda f: _restrict_transverse(f, ndim))(face)
                 qd = q[:, d]
                 if s > 0:
-                    target = jnp.where(qd == 0, parent_safe,
-                                       cnb[parent_safe, 2 * d])
+                    target = jnp.where(qd == 0, parent_safe, cnb[parent_safe, 2 * d])
                     cell_d = jnp.where(qd == 0, hs[d], 0)
                     face_d = cell_d
                 else:
-                    target = jnp.where(qd == 1, parent_safe,
-                                       cnb[parent_safe, 2 * d + 1])
+                    target = jnp.where(qd == 1, parent_safe, cnb[parent_safe, 2 * d + 1])
                     cell_d = jnp.where(qd == 1, hs[d] - 1, bs[d] - 1)
                     face_d = cell_d + 1
                 valid = cf[:, col] & (parent >= 0) & (target >= 0) & (target != c_sent)
                 tsafe = jnp.where(valid, target, c_sent)
 
                 def one(tslot, qq, cell, facei, ffp):
-                    Fc_d = cfx[d][tslot]                       # replicated coarse flux
+                    Fc_d = cfx[d][tslot]  # replicated coarse flux
                     o = [qq[t] * hs[t] for t in range(ndim)]
                     Fcp = _coarse_face_patch(Fc_d, d, facei, o, hs, ndim)
                     corr = (dt / dxc[d]) * float(s) * (ffp - Fcp)
                     shape = [n_vars] + [1 if t == d else hs[t] for t in range(ndim)]
-                    start = [_i32(0)] + [_i32(cell) if t == d else _i32(o[t])
-                                         for t in range(ndim)]
+                    start = [_i32(0)] + [_i32(cell) if t == d else _i32(o[t]) for t in range(ndim)]
                     zero = jnp.zeros((n_vars,) + tuple(bs), cd_loc.dtype)
                     return jax.lax.dynamic_update_slice(zero, corr.reshape(shape), start)
 
                 patches = jax.vmap(one)(tsafe, q, cell_d, face_d, ff)
                 patches = jnp.where(_bcast(valid, patches), patches, 0.0)
                 seg = jax.ops.segment_sum(patches, tsafe, num_segments=Nc)
-                seg = seg.at[c_sent].set(0.0)                  # keep sentinel NaN
-                seg = jax.lax.psum(seg, "blocks")              # EXPLICIT reduction
+                seg = seg.at[c_sent].set(0.0)  # keep sentinel NaN
+                seg = jax.lax.psum(seg, "blocks")  # EXPLICIT reduction
                 out = out + jax.lax.dynamic_slice_in_dim(seg, dev * bpd_c, bpd_c, 0)
         return out
 
     ins = (cd_spec, P(), ffl_spec, fine_vec, fine_scalar, fine_vec, P(), P())
-    args = (coarse_data, coarse_fluxes, fine_fluxes, fine_coords,
-            fine_parent_slots, fine_neighbors, fine_n_active, coarse_neighbors)
+    args = (
+        coarse_data,
+        coarse_fluxes,
+        fine_fluxes,
+        fine_coords,
+        fine_parent_slots,
+        fine_neighbors,
+        fine_n_active,
+        coarse_neighbors,
+    )
     return _smap(local, mesh, ins, cd_spec)(*args)
 
 
@@ -889,6 +996,7 @@ def _preserve_sharded(new_data, old_slot, old_data, mesh):
         # capacity not divisible by the device count (pre-_pad_blocks bucket):
         # keep the existing replicated-gather path.
         from luna.amr.blocks import preserve_unaltered
+
         return jax.jit(preserve_unaltered)(new_data, old_slot, old_data)
 
     def local_gather(nd_loc, os_loc, od_loc):
@@ -917,17 +1025,21 @@ def _preserve_sharded(new_data, old_slot, old_data, mesh):
     return _smap(fn, mesh, ins, nd_spec)(new_data, old_slot, old_data)
 
 
-def build_children_sharded(parent_coords, parent_data, flags, level, cfg, mesh,
-                           max_parents, parent_ghosted=None):
+def build_children_sharded(
+    parent_coords, parent_data, flags, level, cfg, mesh, max_parents, parent_ghosted=None
+):
     """Sharded twin of :func:`amr.blocks.build_children`: refine flagged parents
     with the (big) child DATA array born SHARDED on the block axis, all TOPOLOGY
     (small int arrays) replicated. The per-parent-independent prolongation runs
     under a shard_map over a transient replicated gather of the (much smaller)
     flagged parents. Bit-identical to build_children on the active blocks."""
     from luna.amr.geometry import prolong_centered_cons, prolong_linear_cons
-    _prolong = (prolong_centered_cons
-                if getattr(cfg, "prolong_limiter", "minmod") == "centered"
-                else prolong_linear_cons)
+
+    _prolong = (
+        prolong_centered_cons
+        if getattr(cfg, "prolong_limiter", "minmod") == "centered"
+        else prolong_linear_cons
+    )
 
     ndim = cfg.ndim
     C = cfg.children_per_block
@@ -940,14 +1052,15 @@ def build_children_sharded(parent_coords, parent_data, flags, level, cfg, mesh,
     pidx = jnp.nonzero(flags, size=max_parents, fill_value=-1)[0]
     valid = (pidx >= 0) & (jnp.arange(max_parents) < n_par)
     safe = jnp.where(valid, pidx, 0)
-    pc = parent_coords[safe]                            # (P, ndim)
+    pc = parent_coords[safe]  # (P, ndim)
     # ghost-aware source (2nd-order outer faces) when provided, else the bare block
     src = parent_data if parent_ghosted is None else parent_ghosted
     src_bs = tuple(src.shape[2:])
     gsrc = (src_bs[0] - bs[0]) // 2
-    pd = src[safe]                                      # (P, n_vars, *src_bs) gathered
+    pd = src[safe]  # (P, n_vars, *src_bs) gathered
     crop = (slice(None), slice(None)) + tuple(
-        slice(2 * gsrc, 2 * gsrc + 2 * bs[d]) for d in range(ndim))
+        slice(2 * gsrc, 2 * gsrc + 2 * bs[d]) for d in range(ndim)
+    )
 
     coords_per_off = []
     for o in itertools.product((0, 1), repeat=ndim):
@@ -956,7 +1069,7 @@ def build_children_sharded(parent_coords, parent_data, flags, level, cfg, mesh,
 
     # --- data (sharded): prolong each device's shard of parents ---
     def _octants(block_data):
-        big = _prolong(block_data, ndim)[crop]          # (B, n_vars, *(2*bs))
+        big = _prolong(block_data, ndim)[crop]  # (B, n_vars, *(2*bs))
         outs = []
         for o in itertools.product((0, 1), repeat=ndim):
             sl = [slice(None), slice(None)]
@@ -969,21 +1082,30 @@ def build_children_sharded(parent_coords, parent_data, flags, level, cfg, mesh,
     if max_parents % D == 0:
         child_data = _smap(_octants, mesh, blk, blk)(pd)
     else:
-        child_data = _octants(pd)                       # fallback: replicated
+        child_data = _octants(pd)  # fallback: replicated
 
     # --- invalidate + sentinel (mask replicated, data sharded -> sharded) ---
     child_valid = jnp.repeat(valid, C)
     child_coords = jnp.where(child_valid[:, None], child_coords, -1)
-    child_data = jnp.where(child_valid[:, None, *([None] * ndim)], child_data,
-                           jnp.nan)
+    child_data = jnp.where(child_valid[:, None, *([None] * ndim)], child_data, jnp.nan)
     child_data = child_data.at[-1].set(jnp.nan)
     child_coords = child_coords.at[-1].set(-1)
     n_active = n_par * C
     return child_coords, child_data, n_active
 
 
-def regrid_sharded(levels, cfg, mesh, *, thresholds, periodic=True, bucket=None,
-                   pad_to=1, criterion="density", max_blocks=0):
+def regrid_sharded(
+    levels,
+    cfg,
+    mesh,
+    *,
+    thresholds,
+    periodic=True,
+    bucket=None,
+    pad_to=1,
+    criterion="density",
+    max_blocks=0,
+):
     """Shard-aware twin of :func:`amr.driver.regrid`: child DATA built sharded
     (:func:`build_children_sharded`), all TOPOLOGY on the existing replicated
     kernels. Removes the regrid's 70 GiB replicated child-data peak (6 levels)
@@ -993,9 +1115,11 @@ def regrid_sharded(levels, cfg, mesh, *, thresholds, periodic=True, bucket=None,
     the new 8x-larger one). Bit-identical to driver.regrid on active blocks."""
 
     import os as _os
+
     _dbg = _os.environ.get("LUNA_AMR_DBG_COLLECTIVE") or _os.environ.get("LUNA_AMR_LOOP_DBG")
     _mp = jax.process_count() > 1
     _pi = jax.process_index()
+
     def _mark(L, msg, x=None):
         # Multi-process lockstep: regrid chains several independently-jitted
         # collective kernels (build_children_sharded -> match_blocks -> neighbors
@@ -1010,13 +1134,22 @@ def regrid_sharded(levels, cfg, mesh, *, thresholds, periodic=True, bucket=None,
             print(f"[dbg-regrid] proc {_pi} L{L}: {msg}", flush=True)
 
     from luna.amr.driver import regrid as _regrid_shared
+
     return _regrid_shared(
-        levels, cfg, thresholds=thresholds, periodic=periodic, bucket=bucket,
-        pad_to=pad_to, criterion=criterion, max_blocks=max_blocks, mark=_mark,
+        levels,
+        cfg,
+        thresholds=thresholds,
+        periodic=periodic,
+        bucket=bucket,
+        pad_to=pad_to,
+        criterion=criterion,
+        max_blocks=max_blocks,
+        mark=_mark,
         children_fn=lambda co, da, fl, lv, cf_, mp, pg: build_children_sharded(
-            co, da, fl, lv, cf_, mesh, mp, parent_ghosted=pg),
-        preserve_fn=lambda cd, old_slot, old_data: _preserve_sharded(
-            cd, old_slot, old_data, mesh))
+            co, da, fl, lv, cf_, mesh, mp, parent_ghosted=pg
+        ),
+        preserve_fn=lambda cd, old_slot, old_data: _preserve_sharded(cd, old_slot, old_data, mesh),
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -1025,8 +1158,18 @@ def regrid_sharded(levels, cfg, mesh, *, thresholds, periodic=True, bucket=None,
 # --------------------------------------------------------------------------- #
 
 
-def advance_shmap(hierarchy, dt, cfg, mesh, *, gamma, limiter=1,
-                  riemann_solver="hllc", use_batched=True, halo_plans=None):
+def advance_shmap(
+    hierarchy,
+    dt,
+    cfg,
+    mesh,
+    *,
+    gamma,
+    limiter=1,
+    riemann_solver="hllc",
+    use_batched=True,
+    halo_plans=None,
+):
     """Synchronized multi-level step, sharded: ghost fill via
     :func:`_fill_ghosts_sharded`, divergence as ONE batched kernel over all
     levels (``use_batched=True``; one compile instead of one per level) or the
@@ -1057,20 +1200,39 @@ def advance_shmap(hierarchy, dt, cfg, mesh, *, gamma, limiter=1,
         # neighbour offsets) -> one XLA compile instead of one per level.
         W_all, inv_all, nbr_all, mask_all, dom_all, offsets = _batch_levels(ghosted, hierarchy, cfg)
         dU_all, fl_all = divergence_batched_shmap(
-            W_all, inv_all, nbr_all, mask_all, mesh, dt, cfg,
-            gamma=gamma, limiter=limiter, riemann_solver=riemann_solver,
-            seam_plan=seam_plan, dom_all=dom_all)
+            W_all,
+            inv_all,
+            nbr_all,
+            mask_all,
+            mesh,
+            dt,
+            cfg,
+            gamma=gamma,
+            limiter=limiter,
+            riemann_solver=riemann_solver,
+            seam_plan=seam_plan,
+            dom_all=dom_all,
+        )
         for L, lvl in enumerate(hierarchy):
             nL = ghosted[L].shape[0]
             s = offsets[L]
-            new_data.append(lvl.data + dt * dU_all[s:s + nL])
-            fluxes.append(tuple(f[s:s + nL] for f in fl_all))
+            new_data.append(lvl.data + dt * dU_all[s : s + nL])
+            fluxes.append(tuple(f[s : s + nL] for f in fl_all))
     else:
         for L, lvl in enumerate(hierarchy):
-            dU, fl = divergence_shmap(ghosted[L], lvl.neighbors, mesh, dt, L, cfg,
-                                      gamma=gamma, limiter=limiter,
-                                      riemann_solver=riemann_solver,
-                                      return_face_fluxes=True, coords=lvl.coords)
+            dU, fl = divergence_shmap(
+                ghosted[L],
+                lvl.neighbors,
+                mesh,
+                dt,
+                L,
+                cfg,
+                gamma=gamma,
+                limiter=limiter,
+                riemann_solver=riemann_solver,
+                return_face_fluxes=True,
+                coords=lvl.coords,
+            )
             # dU / fl come back SHARDED on the block axis (no output all_gather);
             # new_data stays sharded so the divergence peak is total/n_dev.
             new_data.append(lvl.data + dt * dU)
@@ -1085,34 +1247,57 @@ def advance_shmap(hierarchy, dt, cfg, mesh, *, gamma, limiter=1,
     #    stay sharded, partial corrections psum'd EXPLICITLY (root-cause fix for
     #    the GSPMD landmine; the compute distributes too).
     n_dev_ = int(mesh.shape["blocks"])
-    _refl_mode = cfg.reflux                     # cfg here is the AMRConfig
+    _refl_mode = cfg.reflux  # cfg here is the AMRConfig
     _refl_sharded = _refl_mode == "sharded"
     for L in range(len(hierarchy) - 1, 0, -1):
-        if (_refl_mode == "iface" and reflux_plans is not None
-                and reflux_plans[L - 1] is not None):
+        if _refl_mode == "iface" and reflux_plans is not None and reflux_plans[L - 1] is not None:
             new_data[L - 1] = apply_reflux_iface(
-                new_data[L - 1], fluxes[L - 1], fluxes[L],
-                hierarchy[L].parent_slots, hierarchy[L].n_active,
-                hierarchy[L - 1].neighbors, dt, L - 1, cfg, mesh,
-                reflux_plans[L - 1])
+                new_data[L - 1],
+                fluxes[L - 1],
+                fluxes[L],
+                hierarchy[L].parent_slots,
+                hierarchy[L].n_active,
+                hierarchy[L - 1].neighbors,
+                dt,
+                L - 1,
+                cfg,
+                mesh,
+                reflux_plans[L - 1],
+            )
             continue
-        if (_refl_sharded
-                and new_data[L - 1].shape[0] % n_dev_ == 0
-                and hierarchy[L].neighbors.shape[0] % n_dev_ == 0):
+        if (
+            _refl_sharded
+            and new_data[L - 1].shape[0] % n_dev_ == 0
+            and hierarchy[L].neighbors.shape[0] % n_dev_ == 0
+        ):
             new_data[L - 1] = apply_reflux_sharded(
-                new_data[L - 1], fluxes[L - 1], fluxes[L],
-                hierarchy[L].coords, hierarchy[L].parent_slots,
-                hierarchy[L].neighbors, hierarchy[L].n_active,
-                hierarchy[L - 1].neighbors, dt, L - 1, cfg, mesh)
+                new_data[L - 1],
+                fluxes[L - 1],
+                fluxes[L],
+                hierarchy[L].coords,
+                hierarchy[L].parent_slots,
+                hierarchy[L].neighbors,
+                hierarchy[L].n_active,
+                hierarchy[L - 1].neighbors,
+                dt,
+                L - 1,
+                cfg,
+                mesh,
+            )
             continue
-        args = (new_data[L - 1], fluxes[L - 1], fluxes[L],
-                hierarchy[L].coords, hierarchy[L].parent_slots,
-                hierarchy[L].neighbors, hierarchy[L].n_active,
-                hierarchy[L - 1].neighbors)
+        args = (
+            new_data[L - 1],
+            fluxes[L - 1],
+            fluxes[L],
+            hierarchy[L].coords,
+            hierarchy[L].parent_slots,
+            hierarchy[L].neighbors,
+            hierarchy[L].n_active,
+            hierarchy[L - 1].neighbors,
+        )
 
         def _rf(cd, fc, ff, cc, ps, nb, na, cnb, _L=L):
-            return apply_reflux_blocks(cd, fc, ff, cc, ps, nb, na, cnb,
-                                       dt, _L - 1, cfg)
+            return apply_reflux_blocks(cd, fc, ff, cc, ps, nb, na, cnb, dt, _L - 1, cfg)
 
         new_data[L - 1] = _smap(_rf, mesh, P(), P())(*args)
     for L in range(len(hierarchy) - 1, 0, -1):
@@ -1131,6 +1316,7 @@ def _reshard_blocks(datas, mesh):
     reduce the in-step PEAK (that is step 2: removing the gather). A no-op when
     the block axis is not divisible by the device count (leaves it replicated)."""
     from jax.sharding import NamedSharding
+
     D = mesh.devices.size
     blk = NamedSharding(mesh, P("blocks"))
     out = []
@@ -1142,9 +1328,20 @@ def _reshard_blocks(datas, mesh):
     return out
 
 
-def advance_subcycle_shmap(hierarchy, dt_base, cfg, mesh, *,
-                           gamma, limiter=1, riemann_solver="hllc",
-                           gravity=None, reflux=True, t0=0.0, halo_plans=None):
+def advance_subcycle_shmap(
+    hierarchy,
+    dt_base,
+    cfg,
+    mesh,
+    *,
+    gamma,
+    limiter=1,
+    riemann_solver="hllc",
+    gravity=None,
+    reflux=True,
+    t0=0.0,
+    halo_plans=None,
+):
     """Subcycled (Berger-Oliger) step: :func:`amr.driver.advance_subcycle`'s
     recursion with the divergence swapped for :func:`divergence_shmap` and the
     ghost fill for the sharded one. ``gravity``/``reflux``/``t0`` mirror the
@@ -1159,14 +1356,22 @@ def advance_subcycle_shmap(hierarchy, dt_base, cfg, mesh, *,
     repl = NamedSharding(mesh, P())
     # halo_plans = (level_plans, seam_plan); the subcycle uses the per-level
     # divergence (its seam still gathers), so only level_plans is consumed here.
-    level_plans = (halo_plans[0] if halo_plans is not None else None)
+    level_plans = halo_plans[0] if halo_plans is not None else None
 
     def div(gw, neighbors, level, dt_l, want_flux=False):
-        out = divergence_shmap(gw, neighbors, mesh, dt_l, level, cfg,
-                               gamma=gamma, limiter=limiter,
-                               riemann_solver=riemann_solver,
-                               return_face_fluxes=want_flux,
-                               coords=hierarchy[level].coords)
+        out = divergence_shmap(
+            gw,
+            neighbors,
+            mesh,
+            dt_l,
+            level,
+            cfg,
+            gamma=gamma,
+            limiter=limiter,
+            riemann_solver=riemann_solver,
+            return_face_fluxes=want_flux,
+            coords=hierarchy[level].coords,
+        )
         if not want_flux:
             return out
         dU, fl = out
@@ -1184,32 +1389,52 @@ def advance_subcycle_shmap(hierarchy, dt_base, cfg, mesh, *,
         replicated ghost_prim (no physical BC, interp='const' -- the subcycle's
         C/F fluxes telescope against restriction with PC ghosts)."""
         from luna.amr.halo import fill_ghost_physical
+
         lvl = hierarchy[L]
         W = cons_to_prim_blocks(data, gamma)
-        same_plan, cf_plan = (level_plans[L] if (level_plans is not None
-                              and level_plans[L] is not None) else (None, None))
+        same_plan, cf_plan = (
+            level_plans[L]
+            if (level_plans is not None and level_plans[L] is not None)
+            else (None, None)
+        )
         stencil = _same_level_stencil(lvl.neighbors, cfg)
         if same_plan is not None:
-            gw = _fill_same_level_sparse(W, stencil, same_plan[0], same_plan[1],
-                                         mesh, cfg)
+            gw = _fill_same_level_sparse(W, stencil, same_plan[0], same_plan[1], mesh, cfg)
         else:
             gw = _fill_same_level_diag(W, stencil, mesh, cfg)
         # physical DOMAIN bands BEFORE the coarse underlay (see driver._fill_ghosts)
         gw = fill_ghost_physical(gw, W, cfg, coords=lvl.coords, level=L)
         if L > 0:
-            gw = _coarse_underlay_sharded(gw, lvl.coords, lvl.parent_slots,
-                                          parent_gprim, mesh, cfg, interp="const",
-                                          plan=cf_plan)
-        gw = fill_ghost_physical(gw, W, cfg)   # domain-edge BC (no-op if periodic)
+            gw = _coarse_underlay_sharded(
+                gw,
+                lvl.coords,
+                lvl.parent_slots,
+                parent_gprim,
+                mesh,
+                cfg,
+                interp="const",
+                plan=cf_plan,
+            )
+        gw = fill_ghost_physical(gw, W, cfg)  # domain-edge BC (no-op if periodic)
         return gw
 
     def reflux_repl(cd, fc, ff, cc, ps, nb, na, cnb, dt_l, L, _cfg):
         def _rf(cd_, fc_, ff_, cc_, ps_, nb_, na_, cnb_):
-            return apply_reflux_blocks(cd_, fc_, ff_, cc_, ps_, nb_, na_,
-                                       cnb_, dt_l, L, _cfg)
+            return apply_reflux_blocks(cd_, fc_, ff_, cc_, ps_, nb_, na_, cnb_, dt_l, L, _cfg)
+
         return _smap(_rf, mesh, P(), P())(cd, fc, ff, cc, ps, nb, na, cnb)
 
-    return advance_subcycle(hierarchy, dt_base, cfg, gamma=gamma, limiter=limiter,
-                            riemann_solver=riemann_solver, divergence_fn=div,
-                            gravity=gravity, reflux=reflux, t0=t0,
-                            reflux_fn=reflux_repl, fill_fn=fill_shard)
+    return advance_subcycle(
+        hierarchy,
+        dt_base,
+        cfg,
+        gamma=gamma,
+        limiter=limiter,
+        riemann_solver=riemann_solver,
+        divergence_fn=div,
+        gravity=gravity,
+        reflux=reflux,
+        t0=t0,
+        reflux_fn=reflux_repl,
+        fill_fn=fill_shard,
+    )

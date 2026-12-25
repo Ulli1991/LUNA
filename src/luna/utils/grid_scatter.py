@@ -1,6 +1,7 @@
 """Scatter-add / gather a few cells of a possibly sharded grid.
 
 Each device handles its own block in a shard_map; GSPMD-partitioned scatters can go wrong."""
+
 import numpy as np
 
 import jax
@@ -35,15 +36,20 @@ def make_grid_scatter(sharding, n_comp=None, after=None):
 
     mesh = getattr(sharding, "mesh", None)
     if mesh is None or mesh.size == 1:
+
         def one_device(field, idx, vals):
             return add_local(field, idx, vals, jnp.ones(idx.shape[0], vals.dtype))
 
         def make(m):
-            return jax.jit(one_device) if sharding is None else jax.jit(
-                one_device, out_shardings=sharding)
+            return (
+                jax.jit(one_device)
+                if sharding is None
+                else jax.jit(one_device, out_shardings=sharding)
+            )
     else:
         from jax.sharding import PartitionSpec as P
         from luna.utils.shmap import shard_map
+
         # a spec may leave trailing axes out (P("x") on a (2, 1, 1) mesh): pad to 3
         spec = tuple(sharding.spec)[1:] if vec else tuple(sharding.spec)
         axes = (spec + (None,) * 3)[:3]
@@ -51,8 +57,12 @@ def make_grid_scatter(sharding, n_comp=None, after=None):
 
         def body(field, idx, vals):
             nloc = field.shape[1:] if vec else field.shape
-            org = jnp.stack([jax.lax.axis_index(names[a]) * nloc[a] if names[a] is not None
-                             else 0 for a in range(3)])
+            org = jnp.stack(
+                [
+                    jax.lax.axis_index(names[a]) * nloc[a] if names[a] is not None else 0
+                    for a in range(3)
+                ]
+            )
             loc = idx - org
             own = jnp.all((loc >= 0) & (loc < jnp.asarray(nloc)), axis=1)
             loc = jnp.clip(loc, 0, jnp.asarray(nloc) - 1)
@@ -61,8 +71,7 @@ def make_grid_scatter(sharding, n_comp=None, after=None):
         fspec = P(None, *axes) if vec else P(*axes)
 
         def make(m):
-            return jax.jit(shard_map(body, mesh=mesh, in_specs=(fspec, P(), P()),
-                                     out_specs=fspec))
+            return jax.jit(shard_map(body, mesh=mesh, in_specs=(fspec, P(), P()), out_specs=fspec))
 
     def scatter(field, idx, vals):
         idx = np.asarray(idx, dtype=np.int32).reshape(-1, 3)
@@ -86,19 +95,25 @@ def make_grid_gather(sharding, comp=0):
     progs = {}
     mesh = getattr(sharding, "mesh", None)
     if mesh is None or mesh.size == 1:
+
         def make(m):
             return jax.jit(lambda U, idx: U[comp, idx[:, 0], idx[:, 1], idx[:, 2]])
     else:
         from jax.sharding import PartitionSpec as P
         from luna.utils.shmap import shard_map
+
         spec = tuple(sharding.spec)[1:]
         axes = (spec + (None,) * 3)[:3]
         names = [a for a in axes if a is not None]
 
         def body(U, idx):
             nloc = U.shape[1:]
-            org = jnp.stack([jax.lax.axis_index(axes[a]) * nloc[a] if axes[a] is not None
-                             else 0 for a in range(3)])
+            org = jnp.stack(
+                [
+                    jax.lax.axis_index(axes[a]) * nloc[a] if axes[a] is not None else 0
+                    for a in range(3)
+                ]
+            )
             loc = idx - org
             own = jnp.all((loc >= 0) & (loc < jnp.asarray(nloc)), axis=1)
             loc = jnp.clip(loc, 0, jnp.asarray(nloc) - 1)
@@ -106,8 +121,9 @@ def make_grid_gather(sharding, comp=0):
             return jax.lax.psum(v, tuple(names))
 
         def make(m):
-            return jax.jit(shard_map(body, mesh=mesh, in_specs=(P(None, *axes), P()),
-                                     out_specs=P()))
+            return jax.jit(
+                shard_map(body, mesh=mesh, in_specs=(P(None, *axes), P()), out_specs=P())
+            )
 
     def gather(U, idx):
         idx = np.asarray(idx, dtype=np.int32).reshape(-1, 3)

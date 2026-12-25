@@ -27,11 +27,11 @@ cp src/luna/template_config.py config.py
 In `config.py` set:
 
 ```python
-test_problem: str = "Sod-Shock"     # a registered IC (see src/luna/ic_generation/ic.py)
+test_problem: str = "Sod-Shock"  # a registered IC (see src/luna/ic_generation/ic.py)
 SPATIAL_DIMENSION: int = 1
 Nx: int = 512
 t_end: float = 0.2
-PLOT_AFTER_SIM: bool = True         # auto-plot at the end (already the default)
+PLOT_AFTER_SIM: bool = True  # auto-plot at the end (already the default)
 ```
 
 Field-by-field documentation: [CONFIG.md](CONFIG.md).
@@ -70,11 +70,13 @@ one `snapdir_NNN/` per output time. Two ways in:
 ```python
 # the bundled reader stitches multi-GPU shards for you:
 from luna.file_io.read_snapshot import read_snapshot
+
 snap = read_snapshot("snapshots/snapdir_004")
-print(snap.keys())          # rho, vx, vy, vz, P, e_int, x, y, z, t, ...
+print(snap.keys())  # rho, vx, vy, vz, P, e_int, x, y, z, t, ...
 
 # or raw h5py — fields live under the "cells" group:
 import h5py, glob
+
 with h5py.File(sorted(glob.glob("snapshots/snapdir_004/*.hdf5"))[0]) as f:
     rho = f["cells/density"][...]
 ```

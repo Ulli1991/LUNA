@@ -1,4 +1,5 @@
 """Velocity structure functions on the fly: lags along the grid axes, increments from neighbour blocks."""
+
 import jax
 import jax.numpy as jnp
 from jax.sharding import PartitionSpec as P
@@ -28,8 +29,11 @@ def build_structure_functions(mesh, gamma, n_global, orders=8, lags=None):
         L = jnp.abs(du[d]).ravel()
         T = jnp.abs(jnp.stack([du[e] for e in range(3) if e != d])).ravel()
         pp = p.astype(du.dtype)[:, None]
-        return (jnp.sum(L[None, :] ** pp, axis=1), jnp.sum(T[None, :] ** pp, axis=1),
-                jnp.sum(du[d] ** 3))
+        return (
+            jnp.sum(L[None, :] ** pp, axis=1),
+            jnp.sum(T[None, :] ** pp, axis=1),
+            jnp.sum(du[d] ** 3),
+        )
 
     def _sf(U):
         rho, v, _ = primitives(U, gamma)

@@ -7,13 +7,19 @@ truncation level, conserve mass, keep net momentum ~0, and stay NaN-free.
 Small enough (32^3, 3 base steps) to run in the CPU test suite; compile is the
 dominant cost (~1-2 min).
 """
+
 import numpy as np
 import jax
 import jax.numpy as jnp
 
 from luna.amr import driver
-from luna.amr.poisson import (solve_phi_level, kick_level, _ghost_phi,
-                         solve_phi_hierarchy, apply_gravity_kick)
+from luna.amr.poisson import (
+    solve_phi_level,
+    kick_level,
+    _ghost_phi,
+    solve_phi_hierarchy,
+    apply_gravity_kick,
+)
 from luna.amr.state import assemble_base_level
 from tests._helpers import GAMMA, blob_U, cfg3d, check
 
@@ -39,8 +45,16 @@ def _make_gravity(acfg):
     def gravity(L, lvl, parent_phig, dt, t_sub):
         if L == 0:
             st["m"] = jnp.mean(assemble_base_level(lvl.data[:n_base, 0:1], acfg)[0])
-        phi = solve_phi_level(lvl, parent_phig, acfg, fourpiG=FOURPIG,
-                              boundary=0, mean_rho=st["m"], level=L, n_vcycles=3)
+        phi = solve_phi_level(
+            lvl,
+            parent_phig,
+            acfg,
+            fourpiG=FOURPIG,
+            boundary=0,
+            mean_rho=st["m"],
+            level=L,
+            n_vcycles=3,
+        )
         data = kick_level(lvl, phi, parent_phig, dt, L, acfg)
         return data, _ghost_phi(phi, lvl, parent_phig, acfg)
 
@@ -50,8 +64,9 @@ def _make_gravity(acfg):
 def test_subcycle_gravity_reflux_matches_synchronized():
     levels = 2
     acfg = cfg3d(NB, max_levels=levels, boundary=0, gamma=GAMMA, grav_G=1.0)
-    h0 = driver.build_hierarchy(_blob_U(NB), acfg, thresholds=[1.5, 2.5],
-                                criterion="overdensity", periodic=True)
+    h0 = driver.build_hierarchy(
+        _blob_U(NB), acfg, thresholds=[1.5, 2.5], criterion="overdensity", periodic=True
+    )
     assert int(h0[1].n_active) > 0 and int(h0[2].n_active) > 0
 
     r = acfg.refinement_ratio
@@ -59,27 +74,29 @@ def test_subcycle_gravity_reflux_matches_synchronized():
 
     def sync_step(hh, d):
         hh = driver.advance(hh, d, acfg, gamma=GAMMA, reflux=True)
-        phis = solve_phi_hierarchy(hh, acfg, fourpiG=FOURPIG, boundary=0,
-                                   n_vcycles=3)
+        phis = solve_phi_hierarchy(hh, acfg, fourpiG=FOURPIG, boundary=0, n_vcycles=3)
         return apply_gravity_kick(hh, phis, d, acfg)
 
     sync_jit = jax.jit(sync_step)
-    sub_jit = jax.jit(lambda hh, d: driver.advance_subcycle(
-        hh, d, acfg, gamma=GAMMA, gravity=gravity, reflux=True, t0=0.0))
+    sub_jit = jax.jit(
+        lambda hh, d: driver.advance_subcycle(
+            hh, d, acfg, gamma=GAMMA, gravity=gravity, reflux=True, t0=0.0
+        )
+    )
 
     dt_base = float(driver.compute_dt_subcycle(h0, acfg, gamma=GAMMA, CFL=0.8))
-    nfine = r ** levels
+    nfine = r**levels
     dt_fine = dt_base / nfine
 
     def total_mass(hier):
         comp = driver.composite_to_dense(hier, acfg)
-        dv = (BOX / (NB * r ** levels)) ** 3
+        dv = (BOX / (NB * r**levels)) ** 3
         return comp, float(jnp.nansum(comp[0]) * dv)
 
     _, m0 = total_mass(h0)
 
     hs, hb = h0, h0
-    for _ in range(3):                                # 3 base steps
+    for _ in range(3):  # 3 base steps
         for _ in range(nfine):
             hs = sync_jit(hs, jnp.asarray(dt_fine))
         hb = sub_jit(hb, jnp.asarray(dt_base))
@@ -92,16 +109,16 @@ def test_subcycle_gravity_reflux_matches_synchronized():
     # (b) mass conservation: sub within 2x of sync's own (composite-metric) drift
     drift_s = abs(ms - m0) / m0
     drift_b = abs(mb - m0) / m0
-    assert drift_b < max(2.0 * drift_s, 1e-10), \
+    assert drift_b < max(2.0 * drift_s, 1e-10), (
         f"sub mass drift {drift_b:.2e} vs sync {drift_s:.2e}"
+    )
     check("amr gravity subcycle composite |dM|/M", drift_b, M_TOL)
     check("amr gravity sync composite |dM|/M", drift_s, M_TOL)
     # (c) sub tracks sync to truncation (validated 1.6e-5 at 6 steps; margin)
-    l1 = float(jnp.nansum(jnp.abs(comp_b[0] - comp_s[0]))
-               / jnp.nansum(jnp.abs(comp_s[0])))
+    l1 = float(jnp.nansum(jnp.abs(comp_b[0] - comp_s[0])) / jnp.nansum(jnp.abs(comp_s[0])))
     assert l1 < 1e-3, f"sub vs sync density L1 {l1:.2e} exceeds 1e-3"
     # (d) net momentum stays ~0 (symmetric collapse from rest)
-    dv = (BOX / (NB * r ** levels)) ** 3
+    dv = (BOX / (NB * r**levels)) ** 3
     p = np.array([float(jnp.nansum(comp_b[i]) * dv) for i in (1, 2, 3)])
     assert np.linalg.norm(p) < 1e-5, f"net momentum {np.linalg.norm(p):.2e}"
     pscale = np.sqrt(m0 * float(jnp.nansum(driver.composite_to_dense(h0, acfg)[4]) * dv))

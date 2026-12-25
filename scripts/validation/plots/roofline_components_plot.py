@@ -4,8 +4,10 @@ campaign. Data measured by scaling/repro/comp_roofline.py (post) and the
 2026-07 saturation scan (pre, hydro only). Ceilings are hardware bandwidth;
 the campaign moved the FP64 hydro curve to the FP32-class ceiling (recon32).
 """
+
 import numpy as np
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 

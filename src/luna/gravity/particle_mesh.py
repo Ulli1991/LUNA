@@ -21,9 +21,9 @@ class ParticleMeshGravity:
         self.Nx, self.Ny, self.Nz = cfg.Nx, cfg.Ny, cfg.Nz
         self.dx = cfg.Lx / cfg.Nx
         _require_cubic_cells(cfg, "ParticleMeshGravity")
-        self.dV = self.dx ** 3
+        self.dV = self.dx**3
         self.inv_2dx = 0.5 / self.dx
-        self.inv_12dx = 1.0 / (12.0 * self.dx)   # 4th-order gradient prefactor
+        self.inv_12dx = 1.0 / (12.0 * self.dx)  # 4th-order gradient prefactor
         self.G = float(cfg.GRAVITATIONAL_G)
         self.fourpiG = 4.0 * jnp.pi * self.G
 
@@ -42,8 +42,9 @@ class ParticleMeshGravity:
     def gas_potential(self, rho):
         """FMG-multigrid solve of ∇²φ = 4πG ρ for a density field ρ."""
         rho_src = rho - jnp.mean(rho) if self.boundary == 0 else rho
-        return solve_poisson_fmg(rho_src, self.dx, self.fourpiG,
-                                 boundary=self.boundary, **self._poisson_kw)
+        return solve_poisson_fmg(
+            rho_src, self.dx, self.fourpiG, boundary=self.boundary, **self._poisson_kw
+        )
 
     def _pad2(self, phi):
         """Two-cell halo for the 4th-order gradient stencil."""
@@ -52,6 +53,7 @@ class ParticleMeshGravity:
         if self.boundary in (1, 2):
             return pad_inplace(phi, 2, lambda core, ax: edge_ghosts(core, ax, 2))
         from luna.gravity.isolated import extrap_pad
+
         return extrap_pad(phi, 2)
 
     def grad_phi(self, phi, order=2):
@@ -59,15 +61,28 @@ class ParticleMeshGravity:
         if order == 4:
             pp = self._pad2(phi)
             c = self.inv_12dx
-            gx = (pp[4:, 2:-2, 2:-2] - 8.0 * pp[3:-1, 2:-2, 2:-2]
-                  + 8.0 * pp[1:-3, 2:-2, 2:-2] - pp[:-4, 2:-2, 2:-2]) * c
-            gy = (pp[2:-2, 4:, 2:-2] - 8.0 * pp[2:-2, 3:-1, 2:-2]
-                  + 8.0 * pp[2:-2, 1:-3, 2:-2] - pp[2:-2, :-4, 2:-2]) * c
-            gz = (pp[2:-2, 2:-2, 4:] - 8.0 * pp[2:-2, 2:-2, 3:-1]
-                  + 8.0 * pp[2:-2, 2:-2, 1:-3] - pp[2:-2, 2:-2, :-4]) * c
+            gx = (
+                pp[4:, 2:-2, 2:-2]
+                - 8.0 * pp[3:-1, 2:-2, 2:-2]
+                + 8.0 * pp[1:-3, 2:-2, 2:-2]
+                - pp[:-4, 2:-2, 2:-2]
+            ) * c
+            gy = (
+                pp[2:-2, 4:, 2:-2]
+                - 8.0 * pp[2:-2, 3:-1, 2:-2]
+                + 8.0 * pp[2:-2, 1:-3, 2:-2]
+                - pp[2:-2, :-4, 2:-2]
+            ) * c
+            gz = (
+                pp[2:-2, 2:-2, 4:]
+                - 8.0 * pp[2:-2, 2:-2, 3:-1]
+                + 8.0 * pp[2:-2, 2:-2, 1:-3]
+                - pp[2:-2, 2:-2, :-4]
+            ) * c
             return gx, gy, gz
         if self.boundary == 3:
             from luna.gravity.isolated import extrap_pad
+
             pp = extrap_pad(phi, 1)
         else:
             pp = self.halo_fn(phi)
@@ -103,8 +118,7 @@ class ParticleMeshGravity:
         for di in (0, 1):
             for dj in (0, 1):
                 for dk in (0, 1):
-                    w = ((tx if di else 1 - tx) * (ty if dj else 1 - ty)
-                         * (tz if dk else 1 - tz))
+                    w = (tx if di else 1 - tx) * (ty if dj else 1 - ty) * (tz if dk else 1 - tz)
                     ix, jy, kz = i0 + di, j0 + dj, k0 + dk
                     if self.boundary == 0:
                         ix = jnp.mod(ix, self.Nx)
@@ -129,16 +143,18 @@ class ParticleMeshGravity:
         """Acceleration from the gas alone at `positions` (M,3) → (M,3)."""
         return self.accel_at_points(self.gas_accel_grid(rho), positions)
 
-    def cic_deposit(self, positions, masses, active, dtype=None, fixed=None,
-                    fixed_bits=17, mass_unit=None):
+    def cic_deposit(
+        self, positions, masses, active, dtype=None, fixed=None, fixed_bits=17, mass_unit=None
+    ):
         """CIC density of the active particle masses (∑ρ·dV = ∑ active masses).
 
         fixed: jnp.int32/int64 for fixed-point accumulation, 2**fixed_bits units per mean-density cell.
         mass_unit: the mean density, if the caller already knows it.
         """
         if fixed is not None:
-            return self._cic_deposit_fixed(positions, masses, active, fixed,
-                                           fixed_bits, dtype, mass_unit)
+            return self._cic_deposit_fixed(
+                positions, masses, active, fixed, fixed_bits, dtype, mass_unit
+            )
         w = (masses * active) / self.dV
         fx = positions[:, 0] / self.dx - 0.5
         fy = positions[:, 1] / self.dx - 0.5
@@ -162,8 +178,9 @@ class ParticleMeshGravity:
         for di in (0, 1):
             for dj in (0, 1):
                 for dk in (0, 1):
-                    wt = ((tx if di else 1 - tx) * (ty if dj else 1 - ty)
-                          * (tz if dk else 1 - tz)) * w
+                    wt = (
+                        (tx if di else 1 - tx) * (ty if dj else 1 - ty) * (tz if dk else 1 - tz)
+                    ) * w
                     ix, jy, kz = i0 + di, j0 + dj, k0 + dk
                     if self.boundary == 0:
                         ix = jnp.mod(ix, self.Nx)
@@ -172,8 +189,9 @@ class ParticleMeshGravity:
                     rho = rho.at[ix, jy, kz].add(wt)
         return rho
 
-    def _cic_deposit_fixed(self, positions, masses, active, int_dtype,
-                           bits, dtype=None, mass_unit=None):
+    def _cic_deposit_fixed(
+        self, positions, masses, active, int_dtype, bits, dtype=None, mass_unit=None
+    ):
         """Fixed-point CIC: bitwise independent of particle order; the rounding tree conserves mass exactly.
 
         Overflow: (1+delta) must stay below 2**31/S for int32 (16384 at S=2^17).
@@ -215,8 +233,7 @@ class ParticleMeshGravity:
                         jy = jnp.mod(jy, self.Ny)
                         kz = jnp.mod(kz, self.Nz)
                     grid = grid.at[ix, jy, kz].add(upd)
-        out = jnp.float32 if dtype is None and int_dtype == jnp.int32 else \
-            (dtype or jnp.float64)
+        out = jnp.float32 if dtype is None and int_dtype == jnp.int32 else (dtype or jnp.float64)
         return grid.astype(out) * jnp.asarray(mass_unit / S, dtype=out)
 
     def particles_potential(self, positions, masses, active):

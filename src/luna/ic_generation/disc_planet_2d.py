@@ -2,6 +2,7 @@
 
 Globally isothermal (isothermal_cs2 > 0). State is [Σ, Σ v_x, Σ v_y, E].
 """
+
 from dataclasses import dataclass
 
 import jax.numpy as jnp
@@ -12,6 +13,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Disc-Planet-2D's parameters, cfg.problem."""
+
     sigma0: float = 1.0
     sigma_index: float = 0.5
     R_in: float = 0.4
@@ -32,9 +34,7 @@ def disc_planet_2d(cfg, x_slice=None, y_slice=None):
 
     cs2 = float(cfg.isothermal_cs2)
     if cs2 <= 0.0:
-        raise ValueError(
-            "Disc-Planet-2D requires isothermal_cs2 > 0 (globally isothermal disc)."
-        )
+        raise ValueError("Disc-Planet-2D requires isothermal_cs2 > 0 (globally isothermal disc).")
 
     Sigma0 = float(cfg.problem.sigma0)
     p_idx = float(cfg.problem.sigma_index)
@@ -55,14 +55,15 @@ def disc_planet_2d(cfg, x_slice=None, y_slice=None):
     R = jnp.sqrt(X * X + Y * Y)
     Rs = jnp.maximum(R, 0.5 * dx)
 
-    taper = (0.5 * (1.0 + jnp.tanh((Rs - R_in) / w_edge))
-             * 0.5 * (1.0 + jnp.tanh((R_out - Rs) / w_edge)))
+    taper = (
+        0.5 * (1.0 + jnp.tanh((Rs - R_in) / w_edge)) * 0.5 * (1.0 + jnp.tanh((R_out - Rs) / w_edge))
+    )
     Sigma = Sigma0 * Rs ** (-p_idx) * taper + floor
 
     # v_phi^2 = R |dΦ/dR| + (R/Σ) dP/dR, the pressure term ≈ -p cs2 for Σ ∝ R^-p
     g_R = G * M_star * Rs / (Rs * Rs + soft2) ** 1.5
     vphi2 = jnp.clip(Rs * g_R - p_idx * cs2, 0.0)
-    vphi = jnp.sqrt(vphi2) * taper          # the floor does not rotate
+    vphi = jnp.sqrt(vphi2) * taper  # the floor does not rotate
 
     vx = vphi * (-Y / Rs)
     vy = vphi * (X / Rs)

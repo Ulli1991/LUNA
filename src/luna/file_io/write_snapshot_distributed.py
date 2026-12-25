@@ -1,4 +1,5 @@
 """Distributed HDF5 snapshot writer: one file per shard under snapdir_NNN/, no gather."""
+
 import os
 import h5py
 import numpy as np
@@ -57,6 +58,7 @@ def write_snapshot_distributed(U_sharded, cfg, t, step, mesh=None):
             cells.attrs["order"] = cfg.ORDER
             cells.attrs["limiter"] = cfg.LIMITER
             from luna.file_io.checkpoint_utils import write_provenance
+
             write_provenance(cells.attrs, cfg)
 
             cells.attrs["Lx"] = float(cfg.Lx)

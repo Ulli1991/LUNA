@@ -1,7 +1,8 @@
 """The batched integrator on the 168 network-5 DVODE trajectories: accuracy table.
 
-    python tools/chem_integrator/validate_net5.py [--ref raw_or_packed.npz] [--rtol R] [--warm]
+python tools/chem_integrator/validate_net5.py [--ref raw_or_packed.npz] [--rtol R] [--warm]
 """
+
 import argparse
 import os
 import time
@@ -19,9 +20,9 @@ from luna.chemistry import rates_net5  # noqa: E402
 from luna.chemistry import tables as tb  # noqa: E402
 from tools.chem_integrator.pack_reference import packed  # noqa: E402
 
-DATA = "chemistry_net5_trajectories.npz"     # packed test reference, in $LUNA_DATA/chemistry
+DATA = "chemistry_net5_trajectories.npz"  # packed test reference, in $LUNA_DATA/chemistry
 QTY = ("xH2", "xHp", "xCO", "e", "T")
-POOL = {"xH2": 0.5, "xHp": 1.0, "xCO": 1.41e-4}     # compared where ref > 1e-3 of the pool
+POOL = {"xH2": 0.5, "xHp": 1.0, "xCO": 1.41e-4}  # compared where ref > 1e-3 of the pool
 
 
 def load(path=DATA, cases=None):
@@ -30,8 +31,13 @@ def load(path=DATA, cases=None):
     if "ref" not in d:
         d = packed(d)
     sel = slice(None) if cases is None else np.asarray(cases)
-    return (d["case_names"][sel], d["case_params"][sel], d["t"], d["y0"][sel],
-            d["ref"][sel].astype(np.float64))
+    return (
+        d["case_names"][sel],
+        d["case_params"][sel],
+        d["t"],
+        d["y0"][sel],
+        d["ref"][sel].astype(np.float64),
+    )
 
 
 def params(cp, tdust=10.0):
@@ -49,8 +55,15 @@ def run(cp, t, y0, opt, warm=False, timed=False):
             y, p, h = c
             r = ig.integrate(y, p, dt, h0=h if warm else None, opt=opt, net=networks.NET5)
             temp = rates_net5.rhs(r.y, r.params)[1]["T"]
-            return (r.y, r.params, r.h), (r.y, temp, r.params.tdust, r.n_steps, r.n_rejected,
-                                          r.failed)
+            return (r.y, r.params, r.h), (
+                r.y,
+                temp,
+                r.params.tdust,
+                r.n_steps,
+                r.n_rejected,
+                r.failed,
+            )
+
         return jax.lax.scan(step, (y0, p, jnp.zeros(n)), dts)[1]
 
     args = (jnp.asarray(y0), p, jnp.asarray(np.diff(t)))
@@ -82,8 +95,12 @@ def table(names, cp, got, ref):
     for q, e in errs.items():
         k = np.unravel_index(np.argmax(e), e.shape)
         nz = e[e > 0]
-        rows[q] = (float(e.max()), float(np.median(nz)) if nz.size else 0.0, str(names[k[0]]),
-                   int(k[1]) + 1)
+        rows[q] = (
+            float(e.max()),
+            float(np.median(nz)) if nz.size else 0.0,
+            str(names[k[0]]),
+            int(k[1]) + 1,
+        )
     eq = cp[:, 0] >= 1e3
     eqrows = {q: float(e[eq, -1].max()) for q, e in errs.items()}
     return rows, eqrows
@@ -102,17 +119,21 @@ def main():
     opt = ig.Options(rtol=a.rtol, atol=atol)
     res = run(cp, t, y0, opt, warm=a.warm, timed=True)
     rows, eqrows = table(names, cp, res["got"], ref)
-    print(f"ref={a.ref} rtol={a.rtol} atol_scale={a.atol_scale} warm={a.warm} "
-          f"devices={jax.devices()}")
-    print(f"wall {res['wall']:.2f} s; failed: {int(res['failed'].sum())}; steps per interval: "
-          f"mean {res['steps'].mean():.1f} max {res['steps'].max()}; rejected: mean "
-          f"{res['rej'].mean():.2f} max {res['rej'].max()}; accepted {int(res['steps'].sum())}")
+    print(
+        f"ref={a.ref} rtol={a.rtol} atol_scale={a.atol_scale} warm={a.warm} devices={jax.devices()}"
+    )
+    print(
+        f"wall {res['wall']:.2f} s; failed: {int(res['failed'].sum())}; steps per interval: "
+        f"mean {res['steps'].mean():.1f} max {res['steps'].max()}; rejected: mean "
+        f"{res['rej'].mean():.2f} max {res['rej'].max()}; accepted {int(res['steps'].sum())}"
+    )
     print(f"{'qty':4s} {'max rel err':>12s} {'median':>10s}  worst case @ output | equilibrium")
     for q, (m, med, nm, k) in rows.items():
         print(f"{q:4s} {m:12.3e} {med:10.2e}  {nm} @ {k} | {eqrows[q]:.3e}")
     if a.out:
-        np.savez_compressed(a.out, names=names, ref=ref, **{k: v for k, v in res.items()
-                                                            if v is not None})
+        np.savez_compressed(
+            a.out, names=names, ref=ref, **{k: v for k, v in res.items() if v is not None}
+        )
 
 
 if __name__ == "__main__":

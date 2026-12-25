@@ -15,7 +15,12 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 
-from luna.amr.geometry import (_morton_params, morton_encode, prolong_centered_cons, prolong_linear_cons)
+from luna.amr.geometry import (
+    _morton_params,
+    morton_encode,
+    prolong_centered_cons,
+    prolong_linear_cons,
+)
 
 
 def _offset_table(ndim):
@@ -105,8 +110,7 @@ def find_parent_slots(fine_coords, coarse_coords, coarse_n_active, cfg):
 # ---------------------------------------------------------------------------
 # Child-block generation (refine flagged parents -> 2**ndim children each)
 # ---------------------------------------------------------------------------
-def build_children(parent_coords, parent_data, flags, level, cfg, max_parents,
-                   parent_ghosted=None):
+def build_children(parent_coords, parent_data, flags, level, cfg, max_parents, parent_ghosted=None):
     """Refine flagged parent blocks into 2**ndim conservative-prolongation
     children each at ``level+1``. ``parent_ghosted`` (optional halo-padded
     parent data) makes the prolongation ghost-aware (2nd order at block
@@ -135,37 +139,40 @@ def build_children(parent_coords, parent_data, flags, level, cfg, max_parents,
     pidx = jnp.nonzero(flags, size=max_parents, fill_value=-1)[0]
     valid = (pidx >= 0) & (jnp.arange(max_parents) < n_par)
     safe = jnp.where(valid, pidx, 0)
-    pc = parent_coords[safe]                       # (P, ndim)
+    pc = parent_coords[safe]  # (P, ndim)
 
     # Prolong from the ghosted parent (2nd-order outer faces) when provided, else
     # the bare block (1st-order outer faces). ``gsrc`` = halo width of the source.
     src = parent_data if parent_ghosted is None else parent_ghosted
-    src_bs = tuple(src.shape[2:])                    # bs, or bs + 2*gsrc if ghosted
+    src_bs = tuple(src.shape[2:])  # bs, or bs + 2*gsrc if ghosted
     gsrc = (src_bs[0] - bs[0]) // 2
-    pd = src[safe]                                   # (P, n_vars, *src_bs)
+    pd = src[safe]  # (P, n_vars, *src_bs)
     n_vars = pd.shape[1]
 
-    _offsets = _offset_table(ndim)                   # (C, ndim) static rows
+    _offsets = _offset_table(ndim)  # (C, ndim) static rows
 
-    _prolong = (prolong_centered_cons
-                if getattr(cfg, "prolong_limiter", "minmod") == "centered"
-                else prolong_linear_cons)
+    _prolong = (
+        prolong_centered_cons
+        if getattr(cfg, "prolong_limiter", "minmod") == "centered"
+        else prolong_linear_cons
+    )
     # after prolonging the (halo-padded) source, keep the central 2*bs fine cells
     crop = (slice(None), slice(None)) + tuple(
-        slice(2 * gsrc, 2 * gsrc + 2 * bs[d]) for d in range(ndim))
+        slice(2 * gsrc, 2 * gsrc + 2 * bs[d]) for d in range(ndim)
+    )
 
     def _octants(block_data):
         """Conservative prolongation of a batch of parents, sliced into the C child
         octants and interleaved parent-major: (B, nv, *src_bs) -> (B*C, nv, *bs).
         Limiter per ``cfg.prolong_limiter``; ghost-aware if a halo was supplied."""
-        big = _prolong(block_data, ndim)             # (B, n_vars, *(2*src_bs))
-        big = big[crop]                              # (B, n_vars, *(2*bs))
+        big = _prolong(block_data, ndim)  # (B, n_vars, *(2*src_bs))
+        big = big[crop]  # (B, n_vars, *(2*bs))
         outs = []
         for o in itertools.product((0, 1), repeat=ndim):
             sl = [slice(None), slice(None)]
             for d in range(ndim):
                 sl.append(slice(o[d] * bs[d], (o[d] + 1) * bs[d]))
-            outs.append(big[tuple(sl)])              # (B, n_vars, *bs)
+            outs.append(big[tuple(sl)])  # (B, n_vars, *bs)
         return jnp.stack(outs, axis=1).reshape(block_data.shape[0] * C, n_vars, *bs)
 
     # Memory: the whole-batch prolongation materializes (P, n_vars, *(2*bs)) plus
@@ -178,8 +185,8 @@ def build_children(parent_coords, parent_data, flags, level, cfg, max_parents,
     if max_parents >= 2 * _CH and max_parents % _CH == 0:
         n_ch = max_parents // _CH
         _, cds = jax.lax.scan(
-            lambda _c, blk: (None, _octants(blk)),
-            None, pd.reshape(n_ch, _CH, n_vars, *src_bs))
+            lambda _c, blk: (None, _octants(blk)), None, pd.reshape(n_ch, _CH, n_vars, *src_bs)
+        )
         child_data = cds.reshape(max_parents * C, n_vars, *bs)
     else:
         child_data = _octants(pd)
@@ -187,15 +194,13 @@ def build_children(parent_coords, parent_data, flags, level, cfg, max_parents,
     coords_per_off = []
     for o in itertools.product((0, 1), repeat=ndim):
         off = jnp.asarray(o, dtype=jnp.int32)
-        coords_per_off.append(2 * pc + off)          # (P, ndim)
+        coords_per_off.append(2 * pc + off)  # (P, ndim)
     child_coords = jnp.stack(coords_per_off, axis=1).reshape(max_parents * C, ndim)
 
     # Validity per child follows its parent; invalidate coords + NaN the data.
     child_valid = jnp.repeat(valid, C)
     child_coords = jnp.where(child_valid[:, None], child_coords, -1)
-    child_data = jnp.where(
-        child_valid[:, None, *([None] * ndim)], child_data, jnp.nan
-    )
+    child_data = jnp.where(child_valid[:, None, *([None] * ndim)], child_data, jnp.nan)
     # Force the very last slot to be the NaN sentinel.
     child_data = child_data.at[-1].set(jnp.nan)
     child_coords = child_coords.at[-1].set(-1)
@@ -218,8 +223,12 @@ def match_blocks(new_coords, new_n_active, old_coords, old_n_active, ndim):
     new_active = jnp.arange(n_new) < new_n_active
     old_active = jnp.arange(n_old) < old_n_active
 
-    new_code = jnp.where(new_active, morton_encode(jnp.where(new_active[:, None], new_coords, 0)), invalid)
-    old_code = jnp.where(old_active, morton_encode(jnp.where(old_active[:, None], old_coords, 0)), invalid)
+    new_code = jnp.where(
+        new_active, morton_encode(jnp.where(new_active[:, None], new_coords, 0)), invalid
+    )
+    old_code = jnp.where(
+        old_active, morton_encode(jnp.where(old_active[:, None], old_coords, 0)), invalid
+    )
 
     order = jnp.argsort(old_code)
     sorted_old = old_code[order]
@@ -256,8 +265,8 @@ def cross_block_dilate(grid_mask, neighbors, cfg, buffer=None):
     g = cfg.n_ghost
     bs = cfg.block_shape
 
-    m = grid_mask[:, None]                                  # (n_slots, 1, *bs)
+    m = grid_mask[:, None]  # (n_slots, 1, *bs)
     ghosted = jnp.nan_to_num(fill_ghost_same_level(m, neighbors, cfg), nan=0.0)
-    dilated = _dilate(ghosted, buffer, ndim)                # SAME-padded, same shape
+    dilated = _dilate(ghosted, buffer, ndim)  # SAME-padded, same shape
     interior = (slice(None), slice(None)) + tuple(slice(g, g + bs[d]) for d in range(ndim))
-    return jnp.sign(dilated[interior])[:, 0]                # (n_slots, *bs)
+    return jnp.sign(dilated[interior])[:, 0]  # (n_slots, *bs)

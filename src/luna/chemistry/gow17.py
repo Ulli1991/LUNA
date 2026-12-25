@@ -2,6 +2,7 @@
 
 Used by a network's rhs when fixes="gow17"; docs/CHEMISTRY.md lists each fix and its source.
 """
+
 import functools
 
 import jax.numpy as jnp
@@ -10,15 +11,15 @@ import numpy as np
 from luna.chemistry import tables as tb
 from luna.chemistry.photo import AV_PER_NH
 
-K_CO_THIN = 2.4e-10      # CO photodissociation in the Draine field [s^-1] (GOW17 T2 #16, Heays+17)
-GAMMA_CO = 3.88          # its dust exponent (GOW17 T2 #16 = Heays+17 Table 18 gamma_exp,ISM)
-G0_DRAINE = 1.7          # the Draine field in Habing units
-K_HEP_CO = 1.6e-9        # He+ + CO -> C+ + O + He [cm^3 s^-1] (GOW17 T1 #8)
-K_HEP_H2_HP = 1.26e-13   # He+ + H2 -> H+ + He + H, times exp(-22.5/T) (GOW17 T1 #7)
-K_HEP_H2_H2P = 7.2e-15   # He+ + H2 -> H2+ + He (GOW17 T1 #25)
-CR_HE = 1.1              # cr + He -> He+ + e, per xi_H (GOW17 T2 #8)
-CR_PHOTO_CO = 90.0       # CR-induced gamma + CO -> C + O, per xi_H times f_mol (GOW17 T2 #12)
-SEC_ATOMIC, SEC_MOLECULAR = 1.5, 1.15   # total / primary H ionisation (GOW17 App. A.1 item 3)
+K_CO_THIN = 2.4e-10  # CO photodissociation in the Draine field [s^-1] (GOW17 T2 #16, Heays+17)
+GAMMA_CO = 3.88  # its dust exponent (GOW17 T2 #16 = Heays+17 Table 18 gamma_exp,ISM)
+G0_DRAINE = 1.7  # the Draine field in Habing units
+K_HEP_CO = 1.6e-9  # He+ + CO -> C+ + O + He [cm^3 s^-1] (GOW17 T1 #8)
+K_HEP_H2_HP = 1.26e-13  # He+ + H2 -> H+ + He + H, times exp(-22.5/T) (GOW17 T1 #7)
+K_HEP_H2_H2P = 7.2e-15  # He+ + H2 -> H2+ + He (GOW17 T1 #25)
+CR_HE = 1.1  # cr + He -> He+ + e, per xi_H (GOW17 T2 #8)
+CR_PHOTO_CO = 90.0  # CR-induced gamma + CO -> C + O, per xi_H times f_mol (GOW17 T2 #12)
+SEC_ATOMIC, SEC_MOLECULAR = 1.5, 1.15  # total / primary H ionisation (GOW17 App. A.1 item 3)
 
 
 @functools.cache
@@ -41,9 +42,13 @@ def co_shielding_visser09(n_co_col, n_h2_col):
     ly = jnp.clip(jnp.log10(jnp.maximum(n_h2_col, 1.0)), ay[0], ay[-1])
     i, fx = _cell(lx, ax)
     j, fy = _cell(ly, ay)
-    v = ((1 - fx) * (1 - fy) * lt[j, i] + fx * (1 - fy) * lt[j, i + 1]
-         + (1 - fx) * fy * lt[j + 1, i] + fx * fy * lt[j + 1, i + 1])
-    return 10.0 ** v
+    v = (
+        (1 - fx) * (1 - fy) * lt[j, i]
+        + fx * (1 - fy) * lt[j, i + 1]
+        + (1 - fx) * fy * lt[j + 1, i]
+        + fx * fy * lt[j + 1, i + 1]
+    )
+    return 10.0**v
 
 
 def co_photo_rate(g0, n_h_col, n_h2_col, n_co_col, dgr, av_local=0.0):
@@ -112,8 +117,12 @@ def he_case_b(temp):
 
 def he_plus_equilibrium(xi, temp, n, x_h2, x_e, x_co, k_he_gr):
     """Equilibrium x_He+ for a network without He+: CR ionisation over the GOW17 He+ sinks."""
-    sinks = (k_he_gr + (K_HEP_H2_HP * jnp.exp(-22.5 / temp) + K_HEP_H2_H2P) * x_h2
-             + he_case_b(temp) * x_e + K_HEP_CO * x_co)
+    sinks = (
+        k_he_gr
+        + (K_HEP_H2_HP * jnp.exp(-22.5 / temp) + K_HEP_H2_H2P) * x_h2
+        + he_case_b(temp) * x_e
+        + K_HEP_CO * x_co
+    )
     return CR_HE * xi * tb.ABHE / jnp.maximum(n * sinks, 1e-300)
 
 

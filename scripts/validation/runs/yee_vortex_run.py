@@ -6,6 +6,7 @@
 Parameters: nx, dim (2: [-5, 5]^2; 3: 10 x 10 x 2.5, nx x nx x nx/4 cells), limiter, riemann, t_end, vx, vy
 (a uniform flow), quad (Gauss-Legendre points per axis of the IC and of the exact averages; 1 samples the centre).
 """
+
 from dataclasses import replace
 
 import numpy as np
@@ -14,7 +15,7 @@ from luna.ic_generation import yee_vortex
 from luna.setup.cli import script_main
 from luna.template_config import Config
 
-_RUN = {}                              # the config, for report
+_RUN = {}  # the config, for report
 
 
 def plane(U, ndim):
@@ -31,28 +32,48 @@ def fields(U, gamma):
 
 def l1(W, ref):
     """L1 of rho, |v|, P between primitive tuples, each a mean over equal cells (the vector norm for v)."""
-    return (float(np.mean(np.abs(W[0] - ref[0]))), float(np.mean(np.hypot(W[1] - ref[1], W[2] - ref[2]))),
-            float(np.mean(np.abs(W[3] - ref[3]))))
+    return (
+        float(np.mean(np.abs(W[0] - ref[0]))),
+        float(np.mean(np.hypot(W[1] - ref[1], W[2] - ref[2]))),
+        float(np.mean(np.abs(W[3] - ref[3]))),
+    )
 
 
 def errors(U, cfg, t):
     """L1 (rho, v, P) of U's plane against the exact cell averages at t, and against the point value at each centre."""
     W = fields(plane(U, cfg.SPATIAL_DIMENSION), cfg.gamma)
     avg = fields(np.asarray(yee_vortex.cell_averages(cfg, t)), cfg.gamma)
-    point = fields(np.asarray(yee_vortex.cell_averages(replace(cfg, problem=replace(cfg.problem, quad=1)), t)), cfg.gamma)
+    point = fields(
+        np.asarray(yee_vortex.cell_averages(replace(cfg, problem=replace(cfg.problem, quad=1)), t)),
+        cfg.gamma,
+    )
     return l1(W, avg), l1(W, point)
 
 
 def config(nx=256, dim=2, limiter=1, riemann="hllc", t_end=10.0, vx=0.0, vy=0.0, quad=8):
-    print(f"Yee vortex {dim}D: Nx={nx}, t_end={t_end}, LIMITER={limiter}, riemann={riemann}, v=({vx}, {vy}), quad={quad}")
+    print(
+        f"Yee vortex {dim}D: Nx={nx}, t_end={t_end}, LIMITER={limiter}, riemann={riemann}, v=({vx}, {vy}), quad={quad}"
+    )
     cfg = replace(
         Config(),
-        test_problem=f"Yee-Vortex-{dim}D", SPATIAL_DIMENSION=dim, BOUNDARY=0,
-        Nx=nx, Ny=nx, Lx=10.0, Ly=10.0, gamma=1.4,
-        ORDER=1, LIMITER=limiter, riemann_solver=riemann,
-        t_end=t_end, time_bet_snaps=t_end, problem=yee_vortex.Params(vx=vx, vy=vy, quad=quad),
-        PLOT_AFTER_SIM=False, enable_x64=True,
-        output_dir=f"snapshots/yee_{dim}d_Nx{nx}_L{limiter}_{riemann}", clear_output_dir=True,
+        test_problem=f"Yee-Vortex-{dim}D",
+        SPATIAL_DIMENSION=dim,
+        BOUNDARY=0,
+        Nx=nx,
+        Ny=nx,
+        Lx=10.0,
+        Ly=10.0,
+        gamma=1.4,
+        ORDER=1,
+        LIMITER=limiter,
+        riemann_solver=riemann,
+        t_end=t_end,
+        time_bet_snaps=t_end,
+        problem=yee_vortex.Params(vx=vx, vy=vy, quad=quad),
+        PLOT_AFTER_SIM=False,
+        enable_x64=True,
+        output_dir=f"snapshots/yee_{dim}d_Nx{nx}_L{limiter}_{riemann}",
+        clear_output_dir=True,
     )
     _RUN["cfg"] = replace(cfg, **yee_vortex.transverse(cfg)) if dim == 3 else cfg
     return _RUN["cfg"]
@@ -60,8 +81,10 @@ def config(nx=256, dim=2, limiter=1, riemann="hllc", t_end=10.0, vx=0.0, vy=0.0,
 
 def report(res):
     avg, point = errors(res.extra["U"], _RUN["cfg"], res.t)
-    print(f"L1 rho, v, P: against cell averages {avg[0]:.4e} {avg[1]:.4e} {avg[2]:.4e}; "
-          f"against centre values {point[0]:.4e} {point[1]:.4e} {point[2]:.4e}")
+    print(
+        f"L1 rho, v, P: against cell averages {avg[0]:.4e} {avg[1]:.4e} {avg[2]:.4e}; "
+        f"against centre values {point[0]:.4e} {point[1]:.4e} {point[2]:.4e}"
+    )
 
 
 if __name__ == "__main__":

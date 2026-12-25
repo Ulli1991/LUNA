@@ -73,8 +73,10 @@ def create_device_mesh(
             raise ValueError(
                 f"mesh_shape {mesh_shape} product ({prod}) must equal n_devices ({n_devices})"
             )
-        axis_names = ("x",)[:spatial_dimension] if spatial_dimension == 1 else (
-            ("x", "y") if spatial_dimension == 2 else ("x", "y", "z")
+        axis_names = (
+            ("x",)[:spatial_dimension]
+            if spatial_dimension == 1
+            else (("x", "y") if spatial_dimension == 2 else ("x", "y", "z"))
         )
         devices = mesh_utils.create_device_mesh(tuple(mesh_shape))
         mesh = Mesh(devices, axis_names)

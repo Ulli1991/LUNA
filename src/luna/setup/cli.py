@@ -9,6 +9,7 @@ Config fields share the one syntax; each value is parsed by the type of what
 it sets: `1/0/true/false` for a bool, `2,2,4` for a tuple, `none` for None.
 The problem's own parameters are `problem.<name>=value` (cfg.problem).
 """
+
 import difflib
 import importlib.util
 import inspect
@@ -25,9 +26,15 @@ def _kind(annotation, default):
     """The Python type a value is parsed as, from the field's annotation, else
     from its default. Optional[X] and `X = None` both parse as X."""
     ann = annotation
-    if isinstance(ann, str):                       # postponed annotations
-        ann = {"int": int, "float": float, "bool": bool, "str": str,
-               "tuple": tuple, "list": list}.get(ann, ann)
+    if isinstance(ann, str):  # postponed annotations
+        ann = {
+            "int": int,
+            "float": float,
+            "bool": bool,
+            "str": str,
+            "tuple": tuple,
+            "list": list,
+        }.get(ann, ann)
     if typing.get_origin(ann) is typing.Union:
         inner = [a for a in typing.get_args(ann) if a is not type(None)]
         ann = inner[0] if len(inner) == 1 else ann
@@ -64,8 +71,10 @@ def parse_value(text, kind, name=""):
         except ValueError:
             vals = [float(p) for p in items]
         return kind(vals)
-    raise ValueError(f"{name}: a {getattr(kind, '__name__', kind)} cannot be set "
-                     "from the command line; build it in a run script")
+    raise ValueError(
+        f"{name}: a {getattr(kind, '__name__', kind)} cannot be set "
+        "from the command line; build it in a run script"
+    )
 
 
 def split_args(argv):
@@ -79,8 +88,9 @@ def split_args(argv):
         elif path is None:
             path = tok
         else:
-            raise ValueError(f"two config files given: {path!r} and {tok!r}; "
-                             "overrides are name=value")
+            raise ValueError(
+                f"two config files given: {path!r} and {tok!r}; overrides are name=value"
+            )
     return path, kv
 
 
@@ -88,12 +98,12 @@ def config_fields(cls=None):
     """{name: (annotation, default)} of the Config dataclass."""
     if cls is None:
         from luna.template_config import Config as cls
-    return {f.name: (f.type, f.default if f.default is not MISSING else None)
-            for f in fields(cls)}
+    return {f.name: (f.type, f.default if f.default is not MISSING else None) for f in fields(cls)}
 
 
 def _unknown(name, known):
     from luna.setup.user_config import retired
+
     if retired(name):
         return ValueError(retired(name))
     close = difflib.get_close_matches(name, known, n=3)
@@ -121,12 +131,14 @@ def overrides(kv, cls=None):
 def apply(cfg, over):
     """cfg with `over` set: the Config fields first, then the `problem.<name>` keys on cfg.problem."""
     cfg = replace(cfg, **{k: v for k, v in over.items() if not k.startswith(PROBLEM)})
-    sub = {k[len(PROBLEM):]: v for k, v in over.items() if k.startswith(PROBLEM)}
+    sub = {k[len(PROBLEM) :]: v for k, v in over.items() if k.startswith(PROBLEM)}
     if not sub:
         return cfg
     if cfg.problem is None:
-        raise ValueError(f"test_problem={cfg.test_problem!r} has no parameters to set: "
-                         + ", ".join(PROBLEM + k for k in sub))
+        raise ValueError(
+            f"test_problem={cfg.test_problem!r} has no parameters to set: "
+            + ", ".join(PROBLEM + k for k in sub)
+        )
     spec = config_fields(type(cfg.problem))
     vals = {}
     for name, v in sub.items():
@@ -135,7 +147,9 @@ def apply(cfg, over):
             hint = f" (did you mean {', '.join(PROBLEM + c for c in close)}?)" if close else ""
             raise ValueError(f"{PROBLEM}{name}: {cfg.test_problem} has no parameter {name!r}{hint}")
         ann, default = spec[name]
-        vals[name] = parse_value(v, _kind(ann, default), PROBLEM + name) if isinstance(v, str) else v
+        vals[name] = (
+            parse_value(v, _kind(ann, default), PROBLEM + name) if isinstance(v, str) else v
+        )
     return replace(cfg, problem=replace(cfg.problem, **vals))
 
 
@@ -143,6 +157,7 @@ def _retired_keyword(err, path):
     """Raise the retired-field message if `err` is Config() refusing one."""
     import re
     from luna.setup.user_config import retired
+
     m = re.search(r"unexpected keyword argument '(\w+)'", str(err))
     if m and retired(m.group(1)):
         raise ValueError(f"{path}: {retired(m.group(1))}") from err
@@ -151,6 +166,7 @@ def _retired_keyword(err, path):
 def _exec_file(path):
     """The module of the config or run file at `path`, executed."""
     import os
+
     spec = importlib.util.spec_from_file_location("luna_user_config", path)
     if spec is None or not os.path.isfile(path):
         raise FileNotFoundError(f"config file {path!r} not found")
@@ -161,15 +177,30 @@ def _exec_file(path):
         _retired_keyword(e, path)
         raise
     except ModuleNotFoundError as e:
-        moved = {"units", "template_config", "hydro", "gravity", "setup", "utils",
-                 "amr", "cosmology", "file_io", "ic_generation", "sources",
-                 "species", "radiation", "time_integration", "main"}
+        moved = {
+            "units",
+            "template_config",
+            "hydro",
+            "gravity",
+            "setup",
+            "utils",
+            "amr",
+            "cosmology",
+            "file_io",
+            "ic_generation",
+            "sources",
+            "species",
+            "radiation",
+            "time_integration",
+            "main",
+        }
         top = (e.name or "").split(".")[0]
         if top in moved:
             raise ModuleNotFoundError(
                 f"{path} imports '{e.name}', which moved under the luna "
                 f"namespace: write 'luna.{e.name}' instead (the library is one "
-                "package now, so a wheel claims no top-level name)") from e
+                "package now, so a wheel claims no top-level name)"
+            ) from e
         raise
     return mod
 
@@ -197,13 +228,16 @@ def run_file(path):
     if isinstance(own, type) and not _defined_here(own, mod):
         own = None
     if fn is not None and own is not None:
-        raise ValueError(f"{path} defines both config() and its own Config; "
-                         "keep one, main.py will not guess which is the run")
+        raise ValueError(
+            f"{path} defines both config() and its own Config; "
+            "keep one, main.py will not guess which is the run"
+        )
     if fn is None and own is None:
         raise AttributeError(
             f"{path} defines neither config() nor a Config of its own (a Config "
             "imported from luna.template_config is the template, not a run): write "
-            "`def config(...)` returning a Config, or `Config = replace(Config(), ...)`")
+            "`def config(...)` returning a Config, or `Config = replace(Config(), ...)`"
+        )
     return mod, fn, (own() if isinstance(own, type) else own)
 
 
@@ -220,6 +254,7 @@ def own_main(argv):
     if fn is None or not inspect.isfunction(entry) or not _defined_here(entry, mod):
         return None
     import functools
+
     rest = list(argv)
     rest.remove(path)
     return functools.partial(entry, rest)
@@ -231,6 +266,7 @@ def load_config(path=None):
     cwd (the gitignored config.py). Either is projected onto the template so
     every field exists and validate() runs (luna/setup/user_config.py)."""
     from luna.setup.user_config import from_user_config
+
     if path is not None:
         _, fn, own = run_file(path)
         return from_user_config(fn() if fn is not None else own)
@@ -243,10 +279,13 @@ def load_config(path=None):
         if (e.name or "") != "config":
             raise ModuleNotFoundError(
                 f"config.py imports '{e.name}', which moved under the luna "
-                f"namespace: write 'luna.{e.name}' instead") from e
-        raise ImportError("no config.py found: create one with "
-                          "`cp src/luna/template_config.py config.py`, or name a "
-                          "config file: python main.py my_run.py") from e
+                f"namespace: write 'luna.{e.name}' instead"
+            ) from e
+        raise ImportError(
+            "no config.py found: create one with "
+            "`cp src/luna/template_config.py config.py`, or name a "
+            "config file: python main.py my_run.py"
+        ) from e
     # config.py may export the Config CLASS (a copy of the template) or an
     # already built one (`Config = replace(Config(), ...)`). Accept both.
     return from_user_config(Config() if isinstance(Config, type) else Config)
@@ -271,14 +310,17 @@ def configure_file(argv):
     an option of the autodiff task (the file's TASK, else cfg.autodiff_task),
     bound to it; outside autodiff_mode it is refused."""
     from luna.setup.user_config import from_user_config
+
     path, kv = split_args(argv)
     mod = fn = None
     if path is None:
         base = load_config(None)
     else:
         if own_main(argv) is not None:
-            raise ValueError(f"{path} builds its run in its own main(); main.py runs that, "
-                             "a Config alone would drop its task")
+            raise ValueError(
+                f"{path} builds its run in its own main(); main.py runs that, "
+                "a Config alone would drop its task"
+            )
         mod, fn, own = run_file(path)
         params = {}
         if fn is not None:
@@ -296,6 +338,7 @@ def configure_file(argv):
     if rest and cfg.autodiff_mode:
         if task is None:
             from luna.autodiff.rollout import example_task
+
             task = example_task(cfg.autodiff_task)
         task, rest = task_options(task, rest)
     if rest:
@@ -310,13 +353,17 @@ def launch(cfg, banner=False, task=None, U0=None, ic=None):
     U0 / ic: a user initial state (luna/ic_generation/user_ic.py). For run
     scripts (`script_main`) and `luna.launch`."""
     from luna.setup.jax_init import initialize_jax_distributed
+
     initialize_jax_distributed(enable_x64=cfg.enable_x64)
     if banner:
         import jax
+
         if jax.process_index() == 0:
             from luna.utils.logo import print_LUNA_banner
+
             print_LUNA_banner()
     from luna.main import run
+
     return run(cfg, task, U0=U0, ic=ic)
 
 
@@ -325,6 +372,7 @@ def args(argv=None, **defaults):
     defaults: `args(nx=64, reps=5)` -> {"nx": ..., "reps": ...}. For a script
     with no Config; one that builds a Config uses `script_main`."""
     import sys
+
     argv = sys.argv[1:] if argv is None else argv
     _, kv = split_args(argv)
     out = dict(defaults)
@@ -359,14 +407,19 @@ def task_options(task, argv):
     """`argv` split for an adjoint task: (the task with its options bound, the
     rest). The options are its keyword-only arguments, typed by their defaults."""
     import functools
-    opts = {n: p for n, p in inspect.signature(task).parameters.items()
-            if p.kind is inspect.Parameter.KEYWORD_ONLY}
+
+    opts = {
+        n: p
+        for n, p in inspect.signature(task).parameters.items()
+        if p.kind is inspect.Parameter.KEYWORD_ONLY
+    }
     picked, rest = {}, []
     for tok in argv:
         name = tok.split("=", 1)[0].strip()
         if "=" in tok and name in opts:
-            picked[name] = parse_value(tok.split("=", 1)[1],
-                                       _kind(inspect.Parameter.empty, opts[name].default), name)
+            picked[name] = parse_value(
+                tok.split("=", 1)[1], _kind(inspect.Parameter.empty, opts[name].default), name
+            )
         else:
             rest.append(tok)
     return (functools.partial(task, **picked) if picked else task), rest
@@ -378,6 +431,7 @@ def script_main(config_fn, argv=None, report=None, task=None):
     autodiff_mode run), the task's keyword options come off the command line
     too and main.run hands the prepared run to it."""
     import sys
+
     argv = sys.argv[1:] if argv is None else argv
     if task is not None:
         task, argv = task_options(task, argv)
@@ -386,6 +440,7 @@ def script_main(config_fn, argv=None, report=None, task=None):
     res = launch(cfg) if task is None else launch(cfg, task=task)
     if report is not None:
         import jax
+
         if jax.process_index() == 0:
             report(res)
     return res

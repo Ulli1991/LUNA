@@ -12,6 +12,7 @@ to (re)generate that figure.
 """
 
 import pytest
+
 pytestmark = pytest.mark.slow
 
 import jax.numpy as jnp
@@ -19,6 +20,7 @@ import numpy as np
 
 
 # Observables: smooth functionals of the state with analytic Sedov-Taylor exponents.
+
 
 def _grid_coords(Nx, L):
     dx = L / Nx
@@ -48,7 +50,7 @@ def total_kinetic_energy(U, Nx, L):
     ∂lnKE/∂lnρ₀ = 0. Tests that energy *partition* survives the limiter."""
     dx = L / Nx
     ke = 0.5 / U[0] * (U[1] ** 2 + U[2] ** 2 + U[3] ** 2)
-    return jnp.sum(ke) * (dx ** 3)
+    return jnp.sum(ke) * (dx**3)
 
 
 def total_thermal_energy(U, Nx, L, gamma):
@@ -57,7 +59,7 @@ def total_thermal_energy(U, Nx, L, gamma):
     dx = L / Nx
     ke = 0.5 / U[0] * (U[1] ** 2 + U[2] ** 2 + U[3] ** 2)
     P = (gamma - 1.0) * (U[4] - ke)
-    return jnp.sum(P / (gamma - 1.0)) * (dx ** 3)
+    return jnp.sum(P / (gamma - 1.0)) * (dx**3)
 
 
 def total_angular_momentum_sq(U, Nx, L):
@@ -69,7 +71,7 @@ def total_angular_momentum_sq(U, Nx, L):
     lx = Y * pz - Z * py
     ly = Z * px - X * pz
     lz = X * py - Y * px
-    return jnp.sum(lx * lx + ly * ly + lz * lz) * (dx ** 3)
+    return jnp.sum(lx * lx + ly * ly + lz * lz) * (dx**3)
 
 
 def _smooth_max(field, weight, k=8.0):
@@ -79,7 +81,7 @@ def _smooth_max(field, weight, k=8.0):
     of state so the gradient is well-defined. k controls sharpness; k=8 is a
     middle-ground between robustness and how close we get to true max.
     """
-    w = weight ** k
+    w = weight**k
     num = jnp.sum(field * w)
     den = jnp.sum(w) + 1e-30
     return num / den
@@ -112,26 +114,26 @@ def post_shock_temperature(U, Nx, L, gamma):
 def observables_dict(U, Nx, L, gamma):
     """Return all observables in a stable-ordered dict."""
     return dict(
-        R           = shock_radius(U, Nx, L),
-        KE_total    = total_kinetic_energy(U, Nx, L),
-        TE_total    = total_thermal_energy(U, Nx, L, gamma),
-        L_sq_total  = total_angular_momentum_sq(U, Nx, L),
-        P_postshock = post_shock_pressure(U, Nx, L, gamma),
-        rho_postshock = post_shock_density(U, Nx, L),
-        T_postshock = post_shock_temperature(U, Nx, L, gamma),
+        R=shock_radius(U, Nx, L),
+        KE_total=total_kinetic_energy(U, Nx, L),
+        TE_total=total_thermal_energy(U, Nx, L, gamma),
+        L_sq_total=total_angular_momentum_sq(U, Nx, L),
+        P_postshock=post_shock_pressure(U, Nx, L, gamma),
+        rho_postshock=post_shock_density(U, Nx, L),
+        T_postshock=post_shock_temperature(U, Nx, L, gamma),
     )
 
 
 # Map of observable name -> (analytic ∂ln(·)/∂lnE, analytic ∂ln(·)/∂lnρ₀,
 #                            is_zero — True means "expected to be 0, not log").
 OBSERVABLE_ANALYTIC = {
-    "R":             (+1/5,  -1/5,  False),   # shock radius
-    "KE_total":      (+1.0,   0.0,  False),   # Sedov energy partition
-    "TE_total":      (+1.0,   0.0,  False),
-    "L_sq_total":    (None,   None, True),    # exactly zero by symmetry
-    "P_postshock":   (+2/5,  +3/5,  False),
-    "rho_postshock": ( 0.0,  +1.0,  False),
-    "T_postshock":   (+2/5,  -2/5,  False),
+    "R": (+1 / 5, -1 / 5, False),  # shock radius
+    "KE_total": (+1.0, 0.0, False),  # Sedov energy partition
+    "TE_total": (+1.0, 0.0, False),
+    "L_sq_total": (None, None, True),  # exactly zero by symmetry
+    "P_postshock": (+2 / 5, +3 / 5, False),
+    "rho_postshock": (0.0, +1.0, False),
+    "T_postshock": (+2 / 5, -2 / 5, False),
 }
 
 
@@ -150,12 +152,29 @@ def build_rollout(Nx, n_steps, t_end):
     from luna.setup.run_kind import run_kind
     from luna.template_config import Config
 
-    cfg = replace(Config(), test_problem="Sedov-Blast-3D", SPATIAL_DIMENSION=3,
-                  Nx=Nx, Ny=Nx, Nz=Nx, Lx=1.0, Ly=1.0, Lz=1.0, BOUNDARY=0, gamma=5.0 / 3.0,
-                  ORDER=1, LIMITER=1, riemann_solver="hllc", enable_x64=True,
-                  autodiff_mode=True, autodiff_n_steps=n_steps,
-                  autodiff_fixed_dt=t_end / n_steps, write_snapshots=False,
-                  enable_diagnostics=False, enable_checkpointing=False)
+    cfg = replace(
+        Config(),
+        test_problem="Sedov-Blast-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=Nx,
+        Ny=Nx,
+        Nz=Nx,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        BOUNDARY=0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=1,
+        riemann_solver="hllc",
+        enable_x64=True,
+        autodiff_mode=True,
+        autodiff_n_steps=n_steps,
+        autodiff_fixed_dt=t_end / n_steps,
+        write_snapshots=False,
+        enable_diagnostics=False,
+        enable_checkpointing=False,
+    )
     cfg = resolve(cfg)
     kind = run_kind(cfg)
     layout = decomposition(cfg, kind)
@@ -170,7 +189,8 @@ def build_rollout(Nx, n_steps, t_end):
         ambient sound speed fixed."""
         problem = sedov3d.Params(E=params[0], rho_bg=params[1], p_bg=1e-4 * params[1], r_blast=1.24)
         return jax.lax.with_sharding_constraint(
-            sedov3d.sedov_blast_3d(replace(cfg, problem=problem)), init.U.sharding)
+            sedov3d.sedov_blast_3d(replace(cfg, problem=problem)), init.U.sharding
+        )
 
     return U0, (lambda U: simulate(theta, U)), cfg
 
@@ -182,7 +202,7 @@ def _run_validation(Nx=32, n_steps=200, t_end=0.08):
 
     U0, rollout, cfg = build_rollout(Nx, n_steps, t_end)
     gamma, L = cfg.gamma, cfg.Lx
-    params = jnp.array([0.5, 1.0], dtype=jnp.float64)        # E0, rho0
+    params = jnp.array([0.5, 1.0], dtype=jnp.float64)  # E0, rho0
     obs_keys = list(OBSERVABLE_ANALYTIC.keys())
 
     def obs_vec(p):
@@ -194,7 +214,7 @@ def _run_validation(Nx=32, n_steps=200, t_end=0.08):
 
     v0 = np.asarray(obs_vec(params))
     log_params = jnp.log(params)
-    J_ad = np.asarray(jax.jacfwd(log_obs_vec)(log_params))   # forward-mode AD
+    J_ad = np.asarray(jax.jacfwd(log_obs_vec)(log_params))  # forward-mode AD
     J_fd = np.zeros_like(J_ad)
     for i in range(len(obs_keys)):
         J_fd[i] = central_diff(lambda u, _i=i: log_obs_vec(u)[_i], log_params, h=1e-3)
@@ -207,7 +227,7 @@ def test_sedov_self_similar_gradients():
     # subgradients (AD != FD by design) and L^2 is a pure symmetry check.
     SMOOTH = {"R", "KE_total", "TE_total", "rho_postshock"}
     obs_keys, J_ad, J_fd, v0, cfg, t_end = _run_validation()
-    ke_scale = abs(v0[obs_keys.index("KE_total")])            # symmetry scale
+    ke_scale = abs(v0[obs_keys.index("KE_total")])  # symmetry scale
 
     def _close(ad_val, ana):
         # 5% relative for genuine exponents; 0.05 absolute when the analytic
@@ -219,20 +239,20 @@ def test_sedov_self_similar_gradients():
     checked = 0
     for i, k in enumerate(obs_keys):
         ana_E, ana_rho, is_zero = OBSERVABLE_ANALYTIC[k]
-        if is_zero:                                           # symmetry: L^2 << KE
+        if is_zero:  # symmetry: L^2 << KE
             assert abs(v0[i]) < 0.05 * ke_scale, (
-                f"{k}: symmetry broken |v0|={v0[i]:.2e} "
-                f"(5%*KE={0.05*ke_scale:.2e})")
+                f"{k}: symmetry broken |v0|={v0[i]:.2e} (5%*KE={0.05 * ke_scale:.2e})"
+            )
             continue
         if k not in SMOOTH:
             continue
-        assert _close(J_ad[i, 0], ana_E), (
-            f"{k}: dlnE AD {J_ad[i,0]:+.4f} vs analytic {ana_E:+.4f}")
+        assert _close(J_ad[i, 0], ana_E), f"{k}: dlnE AD {J_ad[i, 0]:+.4f} vs analytic {ana_E:+.4f}"
         assert _close(J_ad[i, 1], ana_rho), (
-            f"{k}: dlnrho AD {J_ad[i,1]:+.4f} vs analytic {ana_rho:+.4f}")
-        err_fd = max(abs(J_ad[i, 0] - J_fd[i, 0]),
-                     abs(J_ad[i, 1] - J_fd[i, 1])) / (
-                     max(abs(J_fd[i, 0]), abs(J_fd[i, 1])) + 1e-3)
+            f"{k}: dlnrho AD {J_ad[i, 1]:+.4f} vs analytic {ana_rho:+.4f}"
+        )
+        err_fd = max(abs(J_ad[i, 0] - J_fd[i, 0]), abs(J_ad[i, 1] - J_fd[i, 1])) / (
+            max(abs(J_fd[i, 0]), abs(J_fd[i, 1])) + 1e-3
+        )
         assert err_fd < 0.05, f"{k}: AD vs FD mismatch {err_fd:.2e}"
         checked += 1
     assert checked >= 3, f"only {checked} smooth observables checked"
@@ -244,23 +264,26 @@ def _save_figure(obs_keys, J_ad, J_fd, v0, cfg, t_end):
     import os
 
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     from luna.utils.figstyle import FIGSIZE, apply_style, decorate
+
     apply_style()
 
     SMOOTH = {"R", "KE_total", "TE_total", "rho_postshock"}
-    pretty = {"R": "R", "KE_total": r"KE", "TE_total": r"TE",
-              "rho_postshock": r"\rho_s"}
+    pretty = {"R": "R", "KE_total": r"KE", "TE_total": r"TE", "rho_postshock": r"\rho_s"}
     an, ad, fd, labels = [], [], [], []
     for i, k in enumerate(obs_keys):
         if k not in SMOOTH:
             continue
         ana_E, ana_rho, _ = OBSERVABLE_ANALYTIC[k]
         for j, (ana, ch) in enumerate(((ana_E, "E"), (ana_rho, r"\rho_0"))):
-            an.append(ana); ad.append(J_ad[i, j]); fd.append(J_fd[i, j])
-            labels.append(fr"$\partial\ln {pretty[k]}/\partial\ln {ch}$")
+            an.append(ana)
+            ad.append(J_ad[i, j])
+            fd.append(J_fd[i, j])
+            labels.append(rf"$\partial\ln {pretty[k]}/\partial\ln {ch}$")
     an, ad, fd = np.array(an), np.array(ad), np.array(fd)
 
     fig, ax = plt.subplots(1, 2, figsize=(FIGSIZE[0] * 2, FIGSIZE[1]))
@@ -269,9 +292,9 @@ def _save_figure(obs_keys, J_ad, J_fd, v0, cfg, t_end):
     hi = max(an.max(), ad.max()) + 0.15
     ax[0].plot([lo, hi], [lo, hi], "-", color="0.5", lw=1.0, zorder=1, label=r"$y=x$")
     for x, y, lab, c in zip(an, ad, labels, colors):
-        ax[0].scatter(x, y, s=70, color=c, zorder=3, edgecolor="k",
-                      linewidth=0.4, label=lab)
-    ax[0].set_xlim(lo, hi); ax[0].set_ylim(lo, hi)
+        ax[0].scatter(x, y, s=70, color=c, zorder=3, edgecolor="k", linewidth=0.4, label=lab)
+    ax[0].set_xlim(lo, hi)
+    ax[0].set_ylim(lo, hi)
     ax[0].set_xlabel("analytic Sedov-Taylor exponent")
     ax[0].set_ylabel("AD log-derivative")
     ax[0].legend(loc="upper left", fontsize=7, framealpha=0.9)
@@ -281,7 +304,8 @@ def _save_figure(obs_keys, J_ad, J_fd, v0, cfg, t_end):
     yy = np.arange(len(labels))
     ax[1].barh(yy, abserr, color=colors, zorder=3)
     ax[1].axvline(0.01, color="0.5", ls="-", lw=1.0, label=r"$10^{-2}$")
-    ax[1].set_yticks(yy); ax[1].set_yticklabels(labels)
+    ax[1].set_yticks(yy)
+    ax[1].set_yticklabels(labels)
     for tick, c in zip(ax[1].get_yticklabels(), colors):
         tick.set_color(c)
     ax[1].set_xscale("log")
@@ -293,8 +317,11 @@ def _save_figure(obs_keys, J_ad, J_fd, v0, cfg, t_end):
     os.makedirs("code_paper_figs", exist_ok=True)
     out = "code_paper_figs/autodiff_sedov_validation.png"
     fig.savefig(out)
-    print(f"max|AD-analytic|={float(np.max(np.abs(ad - an))):.3e}  "
-          f"max|AD-FD|={float(np.max(abserr)):.3e}  ->  {out}", flush=True)
+    print(
+        f"max|AD-analytic|={float(np.max(np.abs(ad - an))):.3e}  "
+        f"max|AD-FD|={float(np.max(abserr)):.3e}  ->  {out}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

@@ -42,7 +42,7 @@ rocm = ["jax[rocm7-local]>=0.10.0,<0.11"]          # AMD: needs a ROCm 7 install
 plot = ["matplotlib>=3.5"]
 test = ["pytest>=7.0"]
 notebooks = ["jupyter", "matplotlib>=3.5", "scipy>=1.9"]
-dev = ["black>=24.0", "ruff>=0.16", "build", "twine"]
+dev = ["ruff>=0.16", "build", "twine"]
 
 [project.scripts]
 luna = "luna.main:cli"                               # `luna run_file.py Nx=256` = `python main.py ...`
@@ -78,10 +78,6 @@ filterwarnings = [
     "ignore::UserWarning",
 ]
 
-[tool.black]
-line-length = 100
-target-version = ["py311", "py312", "py313"]
-
 [tool.ruff]
 line-length = 100
 target-version = "py311"
@@ -90,7 +86,7 @@ target-version = "py311"
 # Bug-finding rules only; each ignore below is a deliberate pattern in this code.
 select = ["E", "F", "W", "B"]
 ignore = [
-    "E501",  # line too long — black's job
+    "E501",  # line too long — the formatter's job
     "E731",  # lambda assignment
     "E401",  # multiple imports on one line
     "E402",  # imports after JAX_PLATFORMS / sys.path setup
@@ -103,3 +99,7 @@ ignore = [
 ]
 
 # Import sorting ("I") is off: import order around the environment setup is deliberate.
+
+[tool.ruff.format]
+# Notebooks keep their cells as written.
+exclude = ["*.ipynb"]

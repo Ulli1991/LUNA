@@ -5,23 +5,26 @@ import os
 from dataclasses import dataclass
 import numpy as np
 
+
 @dataclass
 class DMICs:
     """Dark-matter initial conditions loaded from a MUSIC/Gadget HDF5 file."""
-    pos: np.ndarray        # (N, 3) comoving positions, in the file's length unit
-    vel: np.ndarray        # (N, 3) Gadget velocities (sqrt(a) dx/dt)
-    mass: np.ndarray       # (N,) particle masses
-    box_size: float        # comoving box size
-    a: float               # scale factor of the IC
+
+    pos: np.ndarray  # (N, 3) comoving positions, in the file's length unit
+    vel: np.ndarray  # (N, 3) Gadget velocities (sqrt(a) dx/dt)
+    mass: np.ndarray  # (N,) particle masses
+    box_size: float  # comoving box size
+    a: float  # scale factor of the IC
     redshift: float
     Omega_m: float
     Omega_L: float
-    h: float               # H0 / (100 km/s/Mpc)
+    h: float  # H0 / (100 km/s/Mpc)
     ids: np.ndarray = None  # (N,) ParticleIDs from the file, else the 0-based file index
 
     @property
     def n_part(self) -> int:
         return self.pos.shape[0]
+
 
 def _ids(g, sl, start, n):
     if "ParticleIDs" in g:
@@ -31,6 +34,7 @@ def _ids(g, sl, start, n):
 
 def music_part_count(path: str, part_type: int = 0) -> int:
     import h5py
+
     n = 0
     for fn in _ic_file_list(path):
         with h5py.File(fn, "r") as f:
@@ -52,25 +56,30 @@ def _ic_file_list(path):
 def _header_cosmo(H):
     # MUSIC1 writes scalars, monofonIC 1-element arrays
     s = lambda v: float(np.asarray(v).reshape(-1)[0])
-    missing = [k for k in ("BoxSize", "Time", "OmegaLambda", "HubbleParam")
-               if k not in H] + (["Omega0/OmegaMatter"]
-                                 if "Omega0" not in H and "OmegaMatter" not in H else [])
+    missing = [k for k in ("BoxSize", "Time", "OmegaLambda", "HubbleParam") if k not in H] + (
+        ["Omega0/OmegaMatter"] if "Omega0" not in H and "OmegaMatter" not in H else []
+    )
     if missing:
-        raise KeyError(f"MUSIC/Gadget IC header lacks {missing}: refusing to "
-                       "assume a cosmology (this is how unit bugs hide)")
+        raise KeyError(
+            f"MUSIC/Gadget IC header lacks {missing}: refusing to "
+            "assume a cosmology (this is how unit bugs hide)"
+        )
     box = s(H["BoxSize"])
     # monofonIC writes Mpc/h, MUSIC1 kpc/h; no header says which, so BoxSize < 1e3 means Mpc/h
     len_fac = 1e3 if box < 1e3 else 1.0
     a = s(H.get("Time", 1.0))
-    return (box * len_fac, len_fac, a,
-            s(H.get("Redshift", 1.0 / a - 1.0)),
-            s(H.get("Omega0", H.get("OmegaMatter", 0.3))),
-            s(H.get("OmegaLambda", 0.7)),
-            s(H.get("HubbleParam", 0.7)))
+    return (
+        box * len_fac,
+        len_fac,
+        a,
+        s(H.get("Redshift", 1.0 / a - 1.0)),
+        s(H.get("Omega0", H.get("OmegaMatter", 0.3))),
+        s(H.get("OmegaLambda", 0.7)),
+        s(H.get("HubbleParam", 0.7)),
+    )
 
 
-def read_music_dm_ic(path: str, part_type: int = 1,
-                     lo: int = None, hi: int = None) -> DMICs:
+def read_music_dm_ic(path: str, part_type: int = 1, lo: int = None, hi: int = None) -> DMICs:
     import h5py
 
     files = _ic_file_list(path)
@@ -84,8 +93,11 @@ def read_music_dm_ic(path: str, part_type: int = 1,
         g = f[f"PartType{part_type}"]
         sl = slice(lo, hi)
         pos = np.asarray(g["Coordinates"][sl], dtype=np.float64) * len_fac
-        vel = (np.asarray(g["Velocities"][sl], dtype=np.float64)
-               if "Velocities" in g else np.zeros_like(pos))
+        vel = (
+            np.asarray(g["Velocities"][sl], dtype=np.float64)
+            if "Velocities" in g
+            else np.zeros_like(pos)
+        )
         n = pos.shape[0]
         if "Masses" in g:
             mass = np.asarray(g["Masses"][sl], dtype=np.float64)
@@ -94,8 +106,18 @@ def read_music_dm_ic(path: str, part_type: int = 1,
             mass = np.full(n, mtable[part_type], dtype=np.float64)
         ids = _ids(g, sl, lo or 0, n)
 
-    return DMICs(pos=pos, vel=vel, mass=mass, box_size=box, a=a, redshift=z,
-                 Omega_m=Om, Omega_L=OL, h=hub, ids=ids)
+    return DMICs(
+        pos=pos,
+        vel=vel,
+        mass=mass,
+        box_size=box,
+        a=a,
+        redshift=z,
+        Omega_m=Om,
+        Omega_L=OL,
+        h=hub,
+        ids=ids,
+    )
 
 
 def _read_music_dm_ic_multi(files, part_type, lo, hi):
@@ -107,7 +129,7 @@ def _read_music_dm_ic_multi(files, part_type, lo, hi):
         mtable = np.asarray(H["MassTable"], dtype=np.float64)
 
     pos_c, vel_c, mass_c, ids_c = [], [], [], []
-    off = 0                                     # global offset of the current file
+    off = 0  # global offset of the current file
     for fn in files:
         with h5py.File(fn, "r") as f:
             g = f[f"PartType{part_type}"]
@@ -115,16 +137,17 @@ def _read_music_dm_ic_multi(files, part_type, lo, hi):
             a0 = 0 if lo is None else max(0, lo - off)
             a1 = n if hi is None else min(n, hi - off)
             if a0 < a1:
-                pos_c.append(np.asarray(g["Coordinates"][a0:a1],
-                                        dtype=np.float64) * len_fac)
-                vel_c.append(np.asarray(g["Velocities"][a0:a1],
-                                        dtype=np.float64)
-                             if "Velocities" in g
-                             else np.zeros((a1 - a0, 3)))
-                mass_c.append(np.asarray(g["Masses"][a0:a1], dtype=np.float64)
-                              if "Masses" in g
-                              else np.full(a1 - a0, mtable[part_type],
-                                           dtype=np.float64))
+                pos_c.append(np.asarray(g["Coordinates"][a0:a1], dtype=np.float64) * len_fac)
+                vel_c.append(
+                    np.asarray(g["Velocities"][a0:a1], dtype=np.float64)
+                    if "Velocities" in g
+                    else np.zeros((a1 - a0, 3))
+                )
+                mass_c.append(
+                    np.asarray(g["Masses"][a0:a1], dtype=np.float64)
+                    if "Masses" in g
+                    else np.full(a1 - a0, mtable[part_type], dtype=np.float64)
+                )
                 ids_c.append(_ids(g, slice(a0, a1), off + a0, a1 - a0))
             off += n
 
@@ -132,16 +155,26 @@ def _read_music_dm_ic_multi(files, part_type, lo, hi):
     vel = np.concatenate(vel_c) if vel_c else np.zeros((0, 3))
     mass = np.concatenate(mass_c) if mass_c else np.zeros(0)
     ids = np.concatenate(ids_c) if ids_c else np.zeros(0, np.int64)
-    return DMICs(pos=pos, vel=vel, mass=mass, box_size=box, a=a, redshift=z,
-                 Omega_m=Om, Omega_L=OL, h=hub, ids=ids)
+    return DMICs(
+        pos=pos,
+        vel=vel,
+        mass=mass,
+        box_size=box,
+        a=a,
+        redshift=z,
+        Omega_m=Om,
+        Omega_L=OL,
+        h=hub,
+        ids=ids,
+    )
 
 
 @dataclass
 class GasICs:
-    pos: np.ndarray        # (N,3) comoving positions
-    vel: np.ndarray        # (N,3) Gadget velocities (sqrt(a) dx/dt)
-    mass: np.ndarray       # (N,) particle masses
-    u_int: np.ndarray      # (N,) specific internal energy (Gadget units)
+    pos: np.ndarray  # (N,3) comoving positions
+    vel: np.ndarray  # (N,3) Gadget velocities (sqrt(a) dx/dt)
+    mass: np.ndarray  # (N,) particle masses
+    u_int: np.ndarray  # (N,) specific internal energy (Gadget units)
     box_size: float
     a: float
     redshift: float
@@ -163,35 +196,57 @@ def read_music_gas_ic(path: str, lo: int = None, hi: int = None) -> GasICs:
         g = f["PartType0"]
         sl = slice(lo, hi)
         pos = np.asarray(g["Coordinates"][sl], dtype=np.float64) * len_fac
-        vel = (np.asarray(g["Velocities"][sl], dtype=np.float64)
-               if "Velocities" in g else np.zeros_like(pos))
+        vel = (
+            np.asarray(g["Velocities"][sl], dtype=np.float64)
+            if "Velocities" in g
+            else np.zeros_like(pos)
+        )
         n = pos.shape[0]
         if "Masses" in g:
             mass = np.asarray(g["Masses"][sl], dtype=np.float64)
         else:
             mtable = np.asarray(H["MassTable"], dtype=np.float64)
             mass = np.full(n, mtable[0], dtype=np.float64)
-        u_int = (np.asarray(g["InternalEnergy"][sl], dtype=np.float64)
-                 if "InternalEnergy" in g else np.zeros(n, dtype=np.float64))
-    return GasICs(pos=pos, vel=vel, mass=mass, u_int=u_int, box_size=box, a=a,
-                  redshift=z, Omega_m=Om, Omega_L=OL, h=hub)
+        u_int = (
+            np.asarray(g["InternalEnergy"][sl], dtype=np.float64)
+            if "InternalEnergy" in g
+            else np.zeros(n, dtype=np.float64)
+        )
+    return GasICs(
+        pos=pos,
+        vel=vel,
+        mass=mass,
+        u_int=u_int,
+        box_size=box,
+        a=a,
+        redshift=z,
+        Omega_m=Om,
+        Omega_L=OL,
+        h=hub,
+    )
 
 
-def write_synthetic_dm_ic(path: str, Np: int = 32, box: float = 1.0,
-                          a: float = 0.02, Omega_m: float = 0.3,
-                          Omega_L: float = 0.7, h: float = 0.7,
-                          amp: float = 0.15) -> str:
+def write_synthetic_dm_ic(
+    path: str,
+    Np: int = 32,
+    box: float = 1.0,
+    a: float = 0.02,
+    Omega_m: float = 0.3,
+    Omega_L: float = 0.7,
+    h: float = 0.7,
+    amp: float = 0.15,
+) -> str:
     import h5py
 
     q = (np.arange(Np) + 0.5) * (box / Np)
     QX, QY, QZ = np.meshgrid(q, q, q, indexing="ij")
     k = 2.0 * np.pi / box
-    psi = amp * np.sin(k * QX) / k                     # Zel'dovich displacement (x)
+    psi = amp * np.sin(k * QX) / k  # Zel'dovich displacement (x)
     X = (QX + psi) % box
     pos = np.stack([X, QY, QZ], axis=-1).reshape(-1, 3).astype(np.float32)
     vel = np.zeros_like(pos)
     n = pos.shape[0]
-    m_part = Omega_m * box ** 3 / n                    # mean matter density * V / N
+    m_part = Omega_m * box**3 / n  # mean matter density * V / N
 
     with h5py.File(path, "w") as f:
         H = f.create_group("Header")
@@ -221,23 +276,34 @@ G_AREPO = _arepo_units().GravityConstant
 
 def ic_rows(ic, keep):
     from dataclasses import replace
-    kw = {f: np.asarray(getattr(ic, f))[keep]
-          for f in ("pos", "vel", "mass", "u_int", "ids") if getattr(ic, f, None) is not None}
+
+    kw = {
+        f: np.asarray(getattr(ic, f))[keep]
+        for f in ("pos", "vel", "mass", "u_int", "ids")
+        if getattr(ic, f, None) is not None
+    }
     return replace(ic, **kw)
 
 
 def music_run_config(ic: DMICs, Nx: int, base=None):
     from dataclasses import replace
     from luna.template_config import Config
+
     cfg = Config() if base is None else base
     return replace(
         cfg,
-        SPATIAL_DIMENSION=3, Nx=Nx, Ny=Nx, Nz=Nx,
-        Lx=ic.box_size, Ly=ic.box_size, Lz=ic.box_size,
+        SPATIAL_DIMENSION=3,
+        Nx=Nx,
+        Ny=Nx,
+        Nz=Nx,
+        Lx=ic.box_size,
+        Ly=ic.box_size,
+        Lz=ic.box_size,
         BOUNDARY=0,
         CosmologicalIntegration=True,
-        cosmo_Omega_m=ic.Omega_m, cosmo_Omega_L=ic.Omega_L,
-        cosmo_H0=0.1,                                  # km/s per kpc/h for any h: never 0.1*h
+        cosmo_Omega_m=ic.Omega_m,
+        cosmo_Omega_L=ic.Omega_L,
+        cosmo_H0=0.1,  # km/s per kpc/h for any h: never 0.1*h
         a_init=ic.a,
         GRAVITATIONAL_G=G_AREPO,
         units=_arepo_units(),

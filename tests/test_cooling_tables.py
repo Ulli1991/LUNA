@@ -1,4 +1,5 @@
 """Cooling: the KI fit against published equilibria, the tables against the fit, and the isothermal projection's precision."""
+
 import dataclasses
 
 import numpy as np
@@ -34,7 +35,7 @@ def interp_bound(spacings, x):
     # interpolation does not grow a max-norm error.
     h = max(spacings)
     xs = np.linspace(x - 2 * h, x + 2 * h, 4001)
-    g = np.log10(ki_fit(10.0 ** xs))
+    g = np.log10(ki_fit(10.0**xs))
     g2 = np.abs(np.diff(g, 2)).max() / (xs[1] - xs[0]) ** 2
     return np.log(10.0) * sum(s * s for s in spacings) / 8.0 * g2
 
@@ -46,7 +47,7 @@ def test_fit_balances_the_published_states():
     for n, T, dn, dT in EQUILIBRIA:
         bound = rounding_bound(n, T, dn, dT)
         check(f"KI fit n={n} T={T:g} |ln(n Lambda/Gamma)|", abs(np.log(n * ki_fit(T))), bound)
-        assert abs(np.log(n * ki_fit(T, c=14.0))) > bound      # teeth: the misprint is rejected
+        assert abs(np.log(n * ki_fit(T, c=14.0))) > bound  # teeth: the misprint is rejected
 
 
 @pytest.mark.parametrize("name", ["koyama_inutsuka", "combined"])
@@ -59,24 +60,37 @@ def test_tables_reproduce_the_fit(name):
     spacings = [np.diff(ki.log_T).max()] + ([np.diff(table.log_T).max()] if table is not ki else [])
     for n, T, _, _ in EQUILIBRIA:
         bound = interp_bound(spacings, np.log10(T))
-        check(f"{name} n={n} T={T:g} |table / fit - 1|", abs(balance(table, n, T) / (n * ki_fit(T)) - 1.0), bound)
+        check(
+            f"{name} n={n} T={T:g} |table / fit - 1|",
+            abs(balance(table, n, T) / (n * ki_fit(T)) - 1.0),
+            bound,
+        )
         bad = dataclasses.replace(table, heating=1.01 * table.heating)
-        assert abs(balance(bad, n, T) / (n * ki_fit(T)) - 1.0) > bound      # teeth
+        assert abs(balance(bad, n, T) / (n * ki_fit(T)) - 1.0) > bound  # teeth
 
 
-@pytest.mark.parametrize("mode", ["fp64", pytest.param("fp32", marks=pytest.mark.precision("fp32"))])
+@pytest.mark.parametrize(
+    "mode", ["fp64", pytest.param("fp32", marks=pytest.mark.precision("fp32"))]
+)
 def test_isothermal_projection_keeps_the_run_precision(mode):
     """After the projection the step's own pressure, (gamma - 1)(E - KE), is cs2 rho to the run's round-off."""
     import jax.numpy as jnp
     from luna.sources.eos_projection import isothermal_project
+
     dtype = jnp.float64 if mode == "fp64" else jnp.float32
     rng = np.random.default_rng(5)
     rho = 1.0 + rng.random((8, 8))
-    U = jnp.asarray(np.stack([rho, rng.standard_normal((8, 8)), rng.standard_normal((8, 8)), 10 + rho]), dtype)
+    U = jnp.asarray(
+        np.stack([rho, rng.standard_normal((8, 8)), rng.standard_normal((8, 8)), 10 + rho]), dtype
+    )
     cs2, gamma = 0.1, 5.0 / 3.0
     V = isothermal_project(U, cs2, gamma)
     assert V.dtype == dtype
     V = np.asarray(V, np.float64)
     p = (gamma - 1.0) * (V[-1] - 0.5 * (V[1] ** 2 + V[2] ** 2) / V[0])
-    tol = 1e-14 if mode == "fp64" else 1e-5       # fp32: E - KE cancellation, ~10 ulp
-    check(f"{mode} isothermal projection max |p / (cs2 rho) - 1|", float(np.abs(p / (cs2 * V[0]) - 1.0).max()), tol)
+    tol = 1e-14 if mode == "fp64" else 1e-5  # fp32: E - KE cancellation, ~10 ulp
+    check(
+        f"{mode} isothermal projection max |p / (cs2 rho) - 1|",
+        float(np.abs(p / (cs2 * V[0]) - 1.0).max()),
+        tol,
+    )

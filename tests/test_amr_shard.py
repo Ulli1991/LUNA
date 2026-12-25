@@ -32,14 +32,18 @@ def test_shard_map_multilevel_subcycle_matches_single_device():
     dt = float(driver.compute_dt(h, cfg, gamma=GAMMA, CFL=0.8))
     ref = driver.advance(h, dt, cfg, gamma=GAMMA)
     out = jax.jit(lambda hh: shard.advance_shmap(hh, dt, cfg, mesh, gamma=GAMMA))(h)
-    assert all(jnp.allclose(o.data[: int(o.n_active)], r.data[: int(r.n_active)], atol=1e-10)
-               for o, r in zip(out, ref))
+    assert all(
+        jnp.allclose(o.data[: int(o.n_active)], r.data[: int(r.n_active)], atol=1e-10)
+        for o, r in zip(out, ref)
+    )
 
     dtb = float(driver.compute_dt_subcycle(h, cfg, gamma=GAMMA, CFL=0.8))
     ref_s = driver.advance_subcycle(h, dtb, cfg, gamma=GAMMA)
     out_s = jax.jit(lambda hh: shard.advance_subcycle_shmap(hh, dtb, cfg, mesh, gamma=GAMMA))(h)
-    assert all(jnp.allclose(o.data[: int(o.n_active)], r.data[: int(r.n_active)], atol=1e-10)
-               for o, r in zip(out_s, ref_s))
+    assert all(
+        jnp.allclose(o.data[: int(o.n_active)], r.data[: int(r.n_active)], atol=1e-10)
+        for o, r in zip(out_s, ref_s)
+    )
 
 
 def test_shard_subcycle_gravity_reflux_matches_single_device():
@@ -55,8 +59,9 @@ def test_shard_subcycle_gravity_reflux_matches_single_device():
     D = len(devs)
     cfg = cfg3d(32, max_levels=1, boundary=0)
     U = blob_U(32, amp=3.0, sigma=0.08, p_amp=0.0)
-    h = driver.build_hierarchy(U, cfg, thresholds=[1.5], criterion="overdensity",
-                               pad_to=D, periodic=True)
+    h = driver.build_hierarchy(
+        U, cfg, thresholds=[1.5], criterion="overdensity", pad_to=D, periodic=True
+    )
     assert int(h[1].n_active) > 0
     mesh = Mesh(np.asarray(devs), ("blocks",))
 
@@ -67,18 +72,30 @@ def test_shard_subcycle_gravity_reflux_matches_single_device():
     def gravity(L, lvl, parent_phig, dt, t_sub):
         if L == 0:
             st["m"] = jnp.mean(assemble_base_level(lvl.data[:n_base, 0:1], cfg)[0])
-        phi = solve_phi_level(lvl, parent_phig, cfg, fourpiG=fourpiG, boundary=0,
-                              mean_rho=st["m"], level=L, n_vcycles=2)
-        return (kick_level(lvl, phi, parent_phig, dt, L, cfg),
-                _ghost_phi(phi, lvl, parent_phig, cfg))
+        phi = solve_phi_level(
+            lvl,
+            parent_phig,
+            cfg,
+            fourpiG=fourpiG,
+            boundary=0,
+            mean_rho=st["m"],
+            level=L,
+            n_vcycles=2,
+        )
+        return (
+            kick_level(lvl, phi, parent_phig, dt, L, cfg),
+            _ghost_phi(phi, lvl, parent_phig, cfg),
+        )
 
     dtb = float(driver.compute_dt_subcycle(h, cfg, gamma=GAMMA, CFL=0.8))
-    ref = driver.advance_subcycle(h, dtb, cfg, gamma=GAMMA,
-                                  gravity=gravity, reflux=True)
-    out = jax.jit(lambda hh: shard.advance_subcycle_shmap(
-        hh, dtb, cfg, mesh, gamma=GAMMA, gravity=gravity, reflux=True))(h)
-    diffs = [float(jnp.max(jnp.abs(o.data[: int(o.n_active)]
-                                   - r.data[: int(r.n_active)])))
-             for o, r in zip(out, ref)]
-    assert max(diffs) < 1e-10, \
-        f"shard vs single-device per-level max|diff| = {diffs}"
+    ref = driver.advance_subcycle(h, dtb, cfg, gamma=GAMMA, gravity=gravity, reflux=True)
+    out = jax.jit(
+        lambda hh: shard.advance_subcycle_shmap(
+            hh, dtb, cfg, mesh, gamma=GAMMA, gravity=gravity, reflux=True
+        )
+    )(h)
+    diffs = [
+        float(jnp.max(jnp.abs(o.data[: int(o.n_active)] - r.data[: int(r.n_active)])))
+        for o, r in zip(out, ref)
+    ]
+    assert max(diffs) < 1e-10, f"shard vs single-device per-level max|diff| = {diffs}"

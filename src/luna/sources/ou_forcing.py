@@ -17,9 +17,12 @@ def setup_ou_forcing(cfg, sharding, is_main_process: bool = True):
     dtype = float if getattr(cfg, "autodiff_mode", False) else jnp.float32
     driver = OUDriver(cfg.ou_config, dtype=dtype)
     dx, dy, dz = cfg.Lx / cfg.Nx, cfg.Ly / cfg.Ny, cfg.Lz / cfg.Nz
-    ax_x, ax_y, ax_z = (tuple(sharding.spec[1:]) + (None,))[:3]   # 2D: no z axis
-    specs = {"x": PartitionSpec(None, None, ax_x), "yz": PartitionSpec(None, ax_y, ax_z),
-             "xyz": PartitionSpec(None, ax_x, ax_y, ax_z)}
+    ax_x, ax_y, ax_z = (tuple(sharding.spec[1:]) + (None,))[:3]  # 2D: no z axis
+    specs = {
+        "x": PartitionSpec(None, None, ax_x),
+        "yz": PartitionSpec(None, ax_y, ax_z),
+        "xyz": PartitionSpec(None, ax_x, ax_y, ax_z),
+    }
 
     def _pin(arr, kind):
         return jax.lax.with_sharding_constraint(arr, NamedSharding(sharding.mesh, specs[kind]))
@@ -28,8 +31,11 @@ def setup_ou_forcing(cfg, sharding, is_main_process: bool = True):
         # Traced, not closed over: a captured multi-process sharded array breaks reverse-mode AD.
         x = (jnp.arange(cfg.Nx, dtype=dtype) + 0.5) * dx
         y = (jnp.arange(cfg.Ny, dtype=dtype) + 0.5) * dy
-        z = ((jnp.arange(cfg.Nz, dtype=dtype) + 0.5) * dz if cfg.SPATIAL_DIMENSION == 3
-             else jnp.zeros(1, dtype=dtype))
+        z = (
+            (jnp.arange(cfg.Nz, dtype=dtype) + 0.5) * dz
+            if cfg.SPATIAL_DIMENSION == 3
+            else jnp.zeros(1, dtype=dtype)
+        )
         return x, y, z
 
     key = jax.random.PRNGKey(int(cfg.ou_seed))
@@ -58,13 +64,20 @@ def setup_ou_forcing(cfg, sharding, is_main_process: bool = True):
 
     # The kick follows hydro_kernel: Pallas builds the force per tile and never stores it (docs/history/CODE_NOTES.md).
     from luna.hydro import muscl_hancock_pallas as mhp
-    why = (None if cfg.SPATIAL_DIMENSION == 3 and not getattr(cfg, "autodiff_mode", False)
-           else "the OU kick outside 3-D or under autodiff_mode (the XLA kick runs there)")
+
+    why = (
+        None
+        if cfg.SPATIAL_DIMENSION == 3 and not getattr(cfg, "autodiff_mode", False)
+        else "the OU kick outside 3-D or under autodiff_mode (the XLA kick runs there)"
+    )
     kernel = "XLA"
     if mhp.select(getattr(cfg, "hydro_kernel", "xla"), why):
         from luna.hydro.turbulence_pallas import make_kick
+
         kernel = "Pallas"
-        _kick = make_kick(driver, sharding.mesh, sharding.spec, (cfg.Nx, cfg.Ny, cfg.Nz), (dx, dy, dz))
+        _kick = make_kick(
+            driver, sharding.mesh, sharding.spec, (cfg.Nx, cfg.Ny, cfg.Nz), (dx, dy, dz)
+        )
 
     if is_main_process:
         print(
@@ -76,5 +89,12 @@ def setup_ou_forcing(cfg, sharding, is_main_process: bool = True):
             f"rms_a={cfg.ou_config.rms_acceleration}"
         )
 
-    return {"a": a_state, "key": key, "evolve": _evolve, "kick": _kick,
-            "driver": driver, "b": b_state, "unit_evolve": _unit_evolve}
+    return {
+        "a": a_state,
+        "key": key,
+        "evolve": _evolve,
+        "kick": _kick,
+        "driver": driver,
+        "b": b_state,
+        "unit_evolve": _unit_evolve,
+    }

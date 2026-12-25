@@ -101,7 +101,9 @@ def test_light_rates_against_compiled_reference():
     from pathlib import Path
     from luna.nuclear import light_rates
 
-    reference = json.loads(Path(reference_path("microphysics/nuclear_rates/nuclear_light_rates.json")).read_text())
+    reference = json.loads(
+        Path(reference_path("microphysics/nuclear_rates/nuclear_light_rates.json")).read_text()
+    )
     temperature = jnp.asarray(reference["temperature"])
     expected = np.asarray(reference["values"])
     for index, name in enumerate(reference["rates"]):
@@ -138,7 +140,9 @@ def test_all_unscreened_rates_against_reference():
     from pathlib import Path
     from luna.nuclear import alpha_rates, light_rates
 
-    reference = json.loads(Path(reference_path("microphysics/nuclear_rates/nuclear_all_rates.json")).read_text())
+    reference = json.loads(
+        Path(reference_path("microphysics/nuclear_rates/nuclear_all_rates.json")).read_text()
+    )
     temperature = jnp.asarray(reference["temperature"])
     alpha = jax.jit(alpha_rates.alpha_capture)(temperature)
     alpha_proton, capture = jax.jit(alpha_rates.proton_branches)(temperature)
@@ -288,7 +292,9 @@ def test_screen5_against_compiled_reference():
     from pathlib import Path
     from luna.nuclear.screening import screen5_log
 
-    reference = json.loads(Path(reference_path("microphysics/screen5/screen5_reference.json")).read_text())
+    reference = json.loads(
+        Path(reference_path("microphysics/screen5/screen5_reference.json")).read_text()
+    )
     inputs = np.asarray(reference["inputs"])
     value = jax.jit(screen5_log)(inputs[:, 0], inputs[:, 1], inputs[:, 6:], *inputs[:, 2:6].T)
     np.testing.assert_allclose(value, reference["log_enhancement"], rtol=3e-12, atol=1e-13)
@@ -350,7 +356,9 @@ def test_sneut5_against_compiled_reference():
     from pathlib import Path
     from luna.nuclear.neutrinos import sneut5
 
-    reference = json.loads(Path(reference_path("microphysics/sneut5/sneut5_reference.json")).read_text())
+    reference = json.loads(
+        Path(reference_path("microphysics/sneut5/sneut5_reference.json")).read_text()
+    )
     inputs = np.asarray(reference["inputs"])
     losses = jax.jit(sneut5)(*inputs.T)
     assert np.asarray(losses.valid).all()
@@ -413,7 +421,9 @@ def test_complete_rhs_against_compiled_upstream():
         _REACTANTS,
     )
 
-    reference = json.loads(Path(reference_path("microphysics/aprox13_rhs/aprox13_rhs_reference.json")).read_text())
+    reference = json.loads(
+        Path(reference_path("microphysics/aprox13_rhs/aprox13_rhs_reference.json")).read_text()
+    )
     inputs = np.asarray(reference["inputs"])
     expected = np.asarray(reference["derivatives"])
     stoichiometry = jnp.asarray(_PRODUCTS - _REACTANTS)
@@ -606,8 +616,15 @@ def test_central_ignition_energy_and_unchanged_mass(ion_radiation_table):
     fractions = jnp.zeros(13).at[1:3].set(0.5)
     temperature = jnp.full(8, 1e8)
     thermal = initial_state(ion_radiation_table, rho, temperature, fractions)
-    state = (jnp.zeros((16, 8)).at[0].set(rho).at[2:-1].set(rho * fractions[:, None])
-             .at[-1].set(rho * thermal[:, -1]))
+    state = (
+        jnp.zeros((16, 8))
+        .at[0]
+        .set(rho)
+        .at[2:-1]
+        .set(rho * fractions[:, None])
+        .at[-1]
+        .set(rho * thermal[:, -1])
+    )
     heated, guess, added = ignite_white_dwarf(
         ion_radiation_table, state, temperature, 3 * dx, 2e9, dx
     )
@@ -618,28 +635,50 @@ def test_central_ignition_energy_and_unchanged_mass(ion_radiation_table):
     assert np.asarray(recovered.valid).all()
     np.testing.assert_allclose(recovered.temperature, guess, rtol=2e-10)
     # Independent shell-volume integration of the injected thermal energy.
-    volume = 4 * np.pi * dx**3 * (np.arange(8)**2 + np.arange(8) + 1 / 3)
-    np.testing.assert_allclose(added, np.dot(np.asarray(heated[-1] - state[-1]), volume), rtol=2e-15)
+    volume = 4 * np.pi * dx**3 * (np.arange(8) ** 2 + np.arange(8) + 1 / 3)
+    np.testing.assert_allclose(
+        added, np.dot(np.asarray(heated[-1] - state[-1]), volume), rtol=2e-15
+    )
 
 
-def test_ignition_keeps_cold_reference_and_restart_energy(tmp_path, monkeypatch, ion_radiation_table):
+def test_ignition_keeps_cold_reference_and_restart_energy(
+    tmp_path, monkeypatch, ion_radiation_table
+):
     import h5py
     from luna import stellar
     from luna.nuclear.burn import initial_state
 
-    cfg = stellar.Config(case="white-dwarf", cells=4, length=4e7, density=1e6,
-                         temperature=1e8, hot_temperature=2e9, ignition_radius=2e7,
-                         geometry="spherical", gravity=True, well_balanced=True)
+    cfg = stellar.Config(
+        case="white-dwarf",
+        cells=4,
+        length=4e7,
+        density=1e6,
+        temperature=1e8,
+        hot_temperature=2e9,
+        ignition_radius=2e7,
+        geometry="spherical",
+        gravity=True,
+        well_balanced=True,
+    )
     fractions = jnp.zeros(13).at[1:3].set(0.5)
     thermal = initial_state(ion_radiation_table, cfg.density, cfg.temperature, fractions)
-    base = (jnp.zeros((16, 4)).at[0].set(cfg.density)
-            .at[2:-1].set(cfg.density * fractions[:, None]).at[-1].set(cfg.density * thermal[-1]))
+    base = (
+        jnp.zeros((16, 4))
+        .at[0]
+        .set(cfg.density)
+        .at[2:-1]
+        .set(cfg.density * fractions[:, None])
+        .at[-1]
+        .set(cfg.density * thermal[-1])
+    )
     monkeypatch.setattr(stellar, "load_table", lambda path: ion_radiation_table)
-    monkeypatch.setattr(stellar, "initial_conditions",
-                        lambda table, cfg: (base, jnp.full(4, cfg.temperature)))
+    monkeypatch.setattr(
+        stellar, "initial_conditions", lambda table, cfg: (base, jnp.full(4, cfg.temperature))
+    )
     references = []
-    monkeypatch.setattr(stellar, "make_step",
-                        lambda *args, **kwargs: references.append(kwargs["equilibrium"]))
+    monkeypatch.setattr(
+        stellar, "make_step", lambda *args, **kwargs: references.append(kwargs["equilibrium"])
+    )
     path = tmp_path / "table"
     path.write_text("synthetic EOS identity")
     first = stellar.run(path, cfg, 0, tmp_path / "first")
@@ -654,17 +693,30 @@ def test_ignition_keeps_cold_reference_and_restart_energy(tmp_path, monkeypatch,
         assert np.asarray(a["state"][-1] > base[-1]).any()
 
 
-@pytest.mark.parametrize("changes", [
-    {"ignition_radius": -1}, {"ignition_radius": float("nan")},
-    {"ignition_radius": 1e7}, {"ignition_radius": 4e7},
-    {"burn": False}, {"hot_temperature": 1e7}, {"case": "co"},
-])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"ignition_radius": -1},
+        {"ignition_radius": float("nan")},
+        {"ignition_radius": 1e7},
+        {"ignition_radius": 4e7},
+        {"burn": False},
+        {"hot_temperature": 1e7},
+        {"case": "co"},
+    ],
+)
 def test_central_ignition_refuses_invalid_setup(changes):
     from dataclasses import replace
     from luna.stellar import Config
 
-    cfg = Config(case="white-dwarf", cells=4, length=4e7, ignition_radius=2e7,
-                 geometry="spherical", gravity=True)
+    cfg = Config(
+        case="white-dwarf",
+        cells=4,
+        length=4e7,
+        ignition_radius=2e7,
+        geometry="spherical",
+        gravity=True,
+    )
     with pytest.raises(ValueError):
         replace(cfg, **changes).validate()
 
@@ -675,16 +727,27 @@ def test_stellar_diagnostic_burning_and_boundary_budgets():
 
     rho, dx, cells = 1e6, 1e7, 4
     fractions = jnp.zeros(13).at[1:3].set(0.5)
-    state = (jnp.zeros((16, cells)).at[0].set(rho)
-             .at[2:-1].set(rho * fractions[:, None]).at[-1].set(rho * 1e17))
+    state = (
+        jnp.zeros((16, cells))
+        .at[0]
+        .set(rho)
+        .at[2:-1]
+        .set(rho * fractions[:, None])
+        .at[-1]
+        .set(rho * 1e17)
+    )
     initial, profile = measure(state, jnp.full(cells, 1e8), dx)
-    mass = 4 * np.pi / 3 * rho * (cells * dx)**3
+    mass = 4 * np.pi / 3 * rho * (cells * dx) ** 3
     np.testing.assert_allclose(initial["mass_g"], mass, rtol=2e-15)
-    np.testing.assert_allclose(initial["gravitational_energy_erg"],
-                               -3 * G * mass**2 / (5 * cells * dx), rtol=2e-15)
+    np.testing.assert_allclose(
+        initial["gravitational_energy_erg"], -3 * G * mass**2 / (5 * cells * dx), rtol=2e-15
+    )
     for percent in (50, 90, 99):
-        np.testing.assert_allclose(initial["mass_radii_cm"][str(percent)],
-                                   cells * dx * (percent / 100)**(1 / 3), rtol=2e-15)
+        np.testing.assert_allclose(
+            initial["mass_radii_cm"][str(percent)],
+            cells * dx * (percent / 100) ** (1 / 3),
+            rtol=2e-15,
+        )
     np.testing.assert_allclose(profile["mass_fractions"].sum(axis=0), 1)
     ash = fractions.at[1].add(-0.1).at[-1].add(0.1)
     heat = float(binding_energy(ash) - binding_energy(fractions))
@@ -695,7 +758,9 @@ def test_stellar_diagnostic_burning_and_boundary_budgets():
     np.testing.assert_allclose(budget["net_co_consumed_g"], 0.1 * mass, rtol=2e-14)
     assert budget["energy_budget_error"] < 2e-14
     injected = 1e45
-    extra = dict(current, gas_plus_gravity_energy_erg=current["gas_plus_gravity_energy_erg"] + injected)
+    extra = dict(
+        current, gas_plus_gravity_energy_erg=current["gas_plus_gravity_energy_erg"] + injected
+    )
     wrong = budgets(initial, extra, np.zeros(16))
     np.testing.assert_allclose(wrong["energy_budget_residual_erg"], injected, rtol=1e-11)
     boundary = np.zeros(16)
@@ -709,8 +774,9 @@ def test_stellar_history_and_radial_profile_export(tmp_path):
     from luna.stellar import Config, write_checkpoint
     from tools.analyze_stellar import analyze
 
-    cfg = Config(case="white-dwarf", cells=4, length=4e7, density=1e6,
-                 geometry="spherical", gravity=True)
+    cfg = Config(
+        case="white-dwarf", cells=4, length=4e7, density=1e6, geometry="spherical", gravity=True
+    )
     state = jnp.zeros((16, 4)).at[0].set(1e6).at[3:5].set(5e5).at[-1].set(1e23)
     temperature = jnp.full(4, 1e8)
     diagnostic = dict(boundary_budget=[0.0] * 16, ignition_energy=0.0)

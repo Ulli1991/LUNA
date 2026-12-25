@@ -4,6 +4,7 @@ Checks the LUNA feedback-application physics (sources.feedback.inject_energy)
 via the worker's energy_injection: injected energy and ejecta mass land in the
 gas, conserved, and localized near the injection site.
 """
+
 import os
 
 import numpy as np
@@ -20,9 +21,21 @@ from tests._helpers import check  # noqa: E402
 
 def _worker(N=16, **kw):
     cfg = _build_cfg_for_test(
-        test_problem="Sod-Shock-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0, gamma=5.0 / 3.0,
-        ORDER=1, LIMITER=1, GRAVITATIONAL_G=1.0, POISSON_BOUNDARY=0, **kw,
+        test_problem="Sod-Shock-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=1,
+        GRAVITATIONAL_G=1.0,
+        POISSON_BOUNDARY=0,
+        **kw,
     )
     w = LunaWorker(cfg)
     w.initialize_code()
@@ -39,8 +52,9 @@ def _uniform_gas(w, N, rho=1.0, P=1.0):
     g = w.gamma
     sh = (N, N, N)
     E = P / (g - 1.0)
-    w.state.U = jnp.asarray(np.stack([np.full(sh, rho), np.zeros(sh), np.zeros(sh),
-                                      np.zeros(sh), np.full(sh, E)]))
+    w.state.U = jnp.asarray(
+        np.stack([np.full(sh, rho), np.zeros(sh), np.zeros(sh), np.zeros(sh), np.full(sh, E)])
+    )
 
 
 def test_thermal_energy_injection_conserves_totals():
@@ -56,10 +70,10 @@ def test_thermal_energy_injection_conserves_totals():
     E1 = float(np.sum(U[4]) * dV)
     M1 = float(np.sum(U[0]) * dV)
 
-    np.testing.assert_allclose(E1 - E0, 10.0, rtol=1e-6)     # all injected energy lands
-    np.testing.assert_allclose(M1 - M0, 2.0, rtol=1e-6)      # ejecta mass conserved
+    np.testing.assert_allclose(E1 - E0, 10.0, rtol=1e-6)  # all injected energy lands
+    np.testing.assert_allclose(M1 - M0, 2.0, rtol=1e-6)  # ejecta mass conserved
     assert np.all(np.isfinite(U))
-    np.testing.assert_array_equal(U[1:4], 0.0)                 # thermal: no momentum at all
+    np.testing.assert_array_equal(U[1:4], 0.0)  # thermal: no momentum at all
     # localized: a corner cell far from the centre is unchanged
     assert U[4, 0, 0, 0] == pytest.approx(1.0 / (w.gamma - 1.0), rel=1e-9)
 
@@ -70,7 +84,7 @@ def test_kinetic_injection_adds_momentum_and_energy():
     _uniform_gas(w, N, rho=1.0, P=1.0)
     dV = (1.0 / N) ** 3
     E0 = float(np.sum(np.asarray(w.state.U[4])) * dV)
-    assert float(np.sum(np.abs(np.asarray(w.state.U[1])))) == 0.0   # no momentum yet
+    assert float(np.sum(np.abs(np.asarray(w.state.U[1])))) == 0.0  # no momentum yet
 
     w.energy_injection(energy=10.0, frac_kin=0.5, mass=0.0, x=0.5, y=0.5, z=0.5, radius=0.2)
     U = np.asarray(w.state.U)
@@ -78,7 +92,7 @@ def test_kinetic_injection_adds_momentum_and_energy():
     np.testing.assert_allclose(float(np.sum(U[4]) * dV) - E0, 10.0, rtol=1e-3)
     # radial kinetic kick created a momentum field (net ~0 by symmetry → use L1)
     assert float(np.sum(np.abs(U[1])) + np.sum(np.abs(U[2])) + np.sum(np.abs(U[3]))) > 0
-    np.testing.assert_allclose(float(np.sum(U[0]) * dV), 1.0, rtol=1e-13)   # mass = 0: rho unchanged
+    np.testing.assert_allclose(float(np.sum(U[0]) * dV), 1.0, rtol=1e-13)  # mass = 0: rho unchanged
     check("kinetic injection |sum p| / sum |p|", _net_momentum(U), 1e-13)
     assert np.all(np.isfinite(U))
 
@@ -112,5 +126,5 @@ def test_wind_injection_adds_mass_momentum_energy(add_heat):
     else:
         # the gas was at rest: what went in is the mixed flow's kinetic energy, exactly
         np.testing.assert_allclose(U[4] - ke, Eint0, rtol=1e-12, atol=1e-14)
-        assert float(np.sum(ke) * dV) < 0.5 * dm * vterm ** 2   # the inelastic mixing lost some
+        assert float(np.sum(ke) * dV) < 0.5 * dm * vterm**2  # the inelastic mixing lost some
     assert np.all(np.isfinite(U))

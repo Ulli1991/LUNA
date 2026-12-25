@@ -8,6 +8,7 @@ reproduced here rather than described.
 
 Mass is checked explicitly: what leaves the gas has to arrive on the sinks.
 """
+
 import os
 
 import numpy as np
@@ -57,11 +58,20 @@ def _reference_accrete(sk, U, pos, vel, mass, active):
 
 
 def _sinks(n_max=4, N=24, boundary=0, r_acc=None, rho_create=1.0):
-    return Sinks(N3=(N, N, N), box3=(1.0, 1.0, 1.0), G=1.0, boundary=boundary,
-                 n_max=n_max, softening=0.0,
-                 accretion_radius=r_acc if r_acc is not None else 2.0 / N,
-                 creation_density=rho_create, creation_separation=0.0,
-                 create_frac=0.9, sink_sink=False, is_main=False)
+    return Sinks(
+        N3=(N, N, N),
+        box3=(1.0, 1.0, 1.0),
+        G=1.0,
+        boundary=boundary,
+        n_max=n_max,
+        softening=0.0,
+        accretion_radius=r_acc if r_acc is not None else 2.0 / N,
+        creation_density=rho_create,
+        creation_separation=0.0,
+        create_frac=0.9,
+        sink_sink=False,
+        is_main=False,
+    )
 
 
 def _gas(N, seed=0):
@@ -69,8 +79,7 @@ def _gas(N, seed=0):
     rho = 1.0 + rng.uniform(0.0, 4.0, (N, N, N))
     v = rng.normal(0.0, 0.3, (3, N, N, N))
     e = 1.0 + rng.uniform(0.0, 0.5, (N, N, N))
-    U = np.stack([rho, rho * v[0], rho * v[1], rho * v[2],
-                  e + 0.5 * rho * (v ** 2).sum(axis=0)])
+    U = np.stack([rho, rho * v[0], rho * v[1], rho * v[2], e + 0.5 * rho * (v**2).sum(axis=0)])
     return jnp.asarray(U)
 
 
@@ -81,8 +90,7 @@ def _state(sk, positions):
     for i, p in enumerate(positions):
         pos[i] = p
         act[i] = 1.0
-    return (jnp.asarray(pos), jnp.zeros((n, 3)), jnp.zeros(n),
-            jnp.asarray(act))
+    return (jnp.asarray(pos), jnp.zeros((n, 3)), jnp.zeros(n), jnp.asarray(act))
 
 
 @pytest.mark.parametrize("boundary", [0, 1])
@@ -97,8 +105,7 @@ def test_window_matches_the_whole_grid(boundary):
     Ub, _, vb, mb, _ = _reference_accrete(sk, U, pos, vel, mass, act)
 
     np.testing.assert_allclose(np.asarray(ma), np.asarray(mb), rtol=1e-12)
-    np.testing.assert_allclose(np.asarray(va), np.asarray(vb), rtol=1e-12,
-                               atol=1e-14)
+    np.testing.assert_allclose(np.asarray(va), np.asarray(vb), rtol=1e-12, atol=1e-14)
     np.testing.assert_allclose(np.asarray(Ua), np.asarray(Ub), rtol=1e-12)
     assert float(np.asarray(ma).sum()) > 0.0, "nothing was accreted"
 
@@ -125,15 +132,15 @@ def test_a_sink_on_a_periodic_face_reaches_across_it():
 
     assert float(ma[0]) > float(mb[0]) * 1.5, (
         "the window should reach across the face and take more than the "
-        "old kernel did: {:.6f} vs {:.6f}".format(float(ma[0]), float(mb[0])))
+        "old kernel did: {:.6f} vs {:.6f}".format(float(ma[0]), float(mb[0]))
+    )
 
     # and the gas it took is on the far side of the boundary
     drained = np.asarray(U[0]) - np.asarray(Ua[0])
     assert drained[-1, N // 2, N // 2] > 0.0, "nothing taken across the face"
 
     # mass still balances, which is the property that must not bend
-    lost = (float(np.asarray(U[0]).sum())
-            - float(np.asarray(Ua[0]).sum())) * sk.dV
+    lost = (float(np.asarray(U[0]).sum()) - float(np.asarray(Ua[0]).sum())) * sk.dV
     np.testing.assert_allclose(float(ma.sum()), lost, rtol=1e-11)
 
 
@@ -176,8 +183,7 @@ def test_empty_slots_cost_nothing_and_change_nothing():
     U = _gas(N, seed=11)
     n = sk.n_max
     pos = jnp.zeros((n, 3))
-    Ua, _, _, ma, _ = sk._accrete(U, pos, jnp.zeros((n, 3)), jnp.zeros(n),
-                                  jnp.zeros(n))
+    Ua, _, _, ma, _ = sk._accrete(U, pos, jnp.zeros((n, 3)), jnp.zeros(n), jnp.zeros(n))
     np.testing.assert_array_equal(np.asarray(Ua), np.asarray(U))
     assert float(np.asarray(ma).sum()) == 0.0
 
@@ -185,7 +191,7 @@ def test_empty_slots_cost_nothing_and_change_nothing():
 def test_the_window_never_wraps_onto_itself():
     """2R+1 > N would gather a cell twice and drain it twice."""
     for N in (8, 9, 16, 24, 64):
-        sk = _sinks(N=N, boundary=0, r_acc=10.0)      # absurd on purpose
+        sk = _sinks(N=N, boundary=0, r_acc=10.0)  # absurd on purpose
         assert 2 * sk.R_acc + 1 <= N, N
 
 
@@ -195,21 +201,25 @@ def _reference_create(sk, U, pos, vel, mass, active, phi, divv):
     Nx, Ny, Nz = sk.N3
     rho = U[0]
     idx = jnp.argmin(phi.reshape(-1))
-    ix = idx // (Ny * Nz); iy = (idx // Nz) % Ny; iz = idx % Nz
-    rho_pk = rho[ix, iy, iz]; divv_pk = divv[ix, iy, iz]
+    ix = idx // (Ny * Nz)
+    iy = (idx // Nz) % Ny
+    iz = idx % Nz
+    rho_pk = rho[ix, iy, iz]
+    divv_pk = divv[ix, iy, iz]
     pk = jnp.array([X[ix, iy, iz], Y[ix, iy, iz], Z[ix, iy, iz]])
-    d2 = (pos[:, 0]-pk[0])**2 + (pos[:, 1]-pk[1])**2 + (pos[:, 2]-pk[2])**2
+    d2 = (pos[:, 0] - pk[0]) ** 2 + (pos[:, 1] - pk[1]) ** 2 + (pos[:, 2] - pk[2]) ** 2
     near = jnp.any(active * (d2 < sk.r_sep * sk.r_sep))
     free_slot = jnp.argmin(active.astype(jnp.int32))
     has_free = jnp.any(active < 0.5)
-    r2 = (X - pk[0])**2 + (Y - pk[1])**2 + (Z - pk[2])**2
+    r2 = (X - pk[0]) ** 2 + (Y - pk[1]) ** 2 + (Z - pk[2]) ** 2
     rem = sk.create_frac * (r2 < sk.r_acc * sk.r_acc).astype(rho.dtype)
     M0 = jnp.sum(rem * rho) * dV
-    p0 = jnp.array([jnp.sum(rem * U[1]), jnp.sum(rem * U[2]),
-                    jnp.sum(rem * U[3])]) * dV
+    p0 = jnp.array([jnp.sum(rem * U[1]), jnp.sum(rem * U[2]), jnp.sum(rem * U[3])]) * dV
     v0 = jnp.where(M0 > 0, p0 / M0, 0.0)
-    vx = U[1] / rho; vy = U[2] / rho; vz = U[3] / rho
-    v_rel2 = (vx - v0[0])**2 + (vy - v0[1])**2 + (vz - v0[2])**2
+    vx = U[1] / rho
+    vy = U[2] / rho
+    vz = U[3] / rho
+    v_rel2 = (vx - v0[0]) ** 2 + (vy - v0[1]) ** 2 + (vz - v0[2]) ** 2
     inb = r2 < sk.r_acc * sk.r_acc
     E_kin = jnp.sum(inb * 0.5 * rho * v_rel2) * dV
     E_th = jnp.sum(inb * (U[4] - 0.5 * rho * (vx**2 + vy**2 + vz**2))) * dV
@@ -245,8 +255,7 @@ def test_windowed_creation_matches_the_whole_grid(boundary):
     U = _gas(N, seed=5)
     phi, divv = _well(N, (0.52, 0.47, 0.5))
     n = sk.n_max
-    args = (U, jnp.zeros((n, 3)), jnp.zeros((n, 3)), jnp.zeros(n),
-            jnp.zeros(n), phi, divv)
+    args = (U, jnp.zeros((n, 3)), jnp.zeros((n, 3)), jnp.zeros(n), jnp.zeros(n), phi, divv)
 
     Ua, pa, va, ma, aa = sk._maybe_create(*args)
     Ub, pb, vb, mb, ab = _reference_create(sk, *args)
@@ -255,13 +264,11 @@ def test_windowed_creation_matches_the_whole_grid(boundary):
     np.testing.assert_array_equal(np.asarray(aa), np.asarray(ab))
     np.testing.assert_allclose(np.asarray(ma), np.asarray(mb), rtol=1e-12)
     np.testing.assert_allclose(np.asarray(pa), np.asarray(pb), rtol=1e-12)
-    np.testing.assert_allclose(np.asarray(va), np.asarray(vb), rtol=1e-12,
-                               atol=1e-14)
+    np.testing.assert_allclose(np.asarray(va), np.asarray(vb), rtol=1e-12, atol=1e-14)
     np.testing.assert_allclose(np.asarray(Ua), np.asarray(Ub), rtol=1e-12)
 
     # and the mass a new sink starts with is exactly the mass the gas lost
-    lost = (float(np.asarray(U[0]).sum())
-            - float(np.asarray(Ua[0]).sum())) * sk.dV
+    lost = (float(np.asarray(U[0]).sum()) - float(np.asarray(Ua[0]).sum())) * sk.dV
     np.testing.assert_allclose(float(ma.sum()), lost, rtol=1e-11)
 
 
@@ -273,11 +280,10 @@ def test_no_candidate_leaves_the_gas_alone():
     phi, divv = _well(N, (0.5, 0.5, 0.5))
     n = sk.n_max
     Ua, _, _, ma, aa = sk._maybe_create(
-        U, jnp.zeros((n, 3)), jnp.zeros((n, 3)), jnp.zeros(n), jnp.zeros(n),
-        phi, divv)
+        U, jnp.zeros((n, 3)), jnp.zeros((n, 3)), jnp.zeros(n), jnp.zeros(n), phi, divv
+    )
     assert float(aa.sum()) == 0.0
     np.testing.assert_array_equal(np.asarray(Ua), np.asarray(U))
-
 
 
 def _core(N, eint):
@@ -305,22 +311,29 @@ def test_only_a_bound_core_makes_a_sink(eint, formed):
     sk = _sinks(N=N, boundary=0, rho_create=1.0)
     U, phi, divv = _core(N, eint)
     n = sk.n_max
-    _, _, _, _, act = sk._maybe_create(U, jnp.zeros((n, 3)), jnp.zeros((n, 3)),
-                                       jnp.zeros(n), jnp.zeros(n), phi, divv)
+    _, _, _, _, act = sk._maybe_create(
+        U, jnp.zeros((n, 3)), jnp.zeros((n, 3)), jnp.zeros(n), jnp.zeros(n), phi, divv
+    )
     assert float(act.sum()) == formed
 
 
 def _reference_field(sk, pos, mass, active):
     """The sink field as it was: r2 ** -1.5 per slot, to the nearest image
     when the sinks wrap (a periodic box)."""
-    X, Y, Z, G, eps2 = *_grid(sk), sk.G, sk.eps ** 2
-    img = ((lambda d, L: d - L * jnp.round(d / L)) if sk.wrap else (lambda d, L: d))
+    X, Y, Z, G, eps2 = *_grid(sk), sk.G, sk.eps**2
+    img = (lambda d, L: d - L * jnp.round(d / L)) if sk.wrap else (lambda d, L: d)
     Lx, Ly, Lz = sk.box3
-    gx = jnp.zeros_like(X); gy = jnp.zeros_like(X); gz = jnp.zeros_like(X)
+    gx = jnp.zeros_like(X)
+    gy = jnp.zeros_like(X)
+    gz = jnp.zeros_like(X)
     for i in range(sk.n_max):
-        ddx = img(X - pos[i, 0], Lx); ddy = img(Y - pos[i, 1], Ly); ddz = img(Z - pos[i, 2], Lz)
-        inv_r3 = active[i] * G * mass[i] * (ddx*ddx + ddy*ddy + ddz*ddz + eps2) ** -1.5
-        gx = gx - ddx * inv_r3; gy = gy - ddy * inv_r3; gz = gz - ddz * inv_r3
+        ddx = img(X - pos[i, 0], Lx)
+        ddy = img(Y - pos[i, 1], Ly)
+        ddz = img(Z - pos[i, 2], Lz)
+        inv_r3 = active[i] * G * mass[i] * (ddx * ddx + ddy * ddy + ddz * ddz + eps2) ** -1.5
+        gx = gx - ddx * inv_r3
+        gy = gy - ddy * inv_r3
+        gz = gz - ddz * inv_r3
     return gx, gy, gz
 
 
@@ -336,8 +349,9 @@ def test_sink_field_matches_the_power_form():
     of the field (two sinks' fields cancel to zero between them, so a
     per-cell relative error is not defined there)."""
     sk, pos, mass, act = _two_sinks()
-    for a, b in zip(jax.jit(sk._sink_field_on_grid)(pos, mass, act),
-                    _reference_field(sk, pos, mass, act)):
+    for a, b in zip(
+        jax.jit(sk._sink_field_on_grid)(pos, mass, act), _reference_field(sk, pos, mass, act)
+    ):
         scale = float(jnp.max(jnp.abs(b)))
         assert scale > 0.0
         assert float(jnp.max(jnp.abs(a - b))) <= 1e-13 * scale
@@ -347,11 +361,11 @@ def test_kick_with_the_field_program_matches_the_precomputed_field():
     """The gas kick evaluating the sinks' field program inside itself gives
     the kick fed the precomputed field arrays."""
     from luna.gravity.backend import kick_gas_body, kick_gas_fields_body
+
     sk, pos, mass, act = _two_sinks()
     U = _gas(24)
     g = tuple(0.1 * c for c in _reference_field(sk, pos[::-1], mass[::-1], act[::-1]))
-    fn, args = sk.field_on_gas(Particles(pos, jnp.zeros_like(pos), mass, act,
-                                         jnp.zeros_like(pos)))
+    fn, args = sk.field_on_gas(Particles(pos, jnp.zeros_like(pos), mass, act, jnp.zeros_like(pos)))
     kick = jax.jit(kick_gas_fields_body, static_argnums=(4,))
     got = kick(U, g, 0.7, 1e-3, (fn,), (args,))
     want = kick_gas_body(U, g, 0.7, 1e-3, extra=_reference_field(sk, pos, mass, act))

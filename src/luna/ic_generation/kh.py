@@ -1,4 +1,5 @@
 """2D Kelvin-Helmholtz: two periodic shear layers."""
+
 from dataclasses import dataclass
 
 import jax.numpy as jnp
@@ -9,6 +10,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Kelvin-Helmholtz's parameters, cfg.problem."""
+
     noise_amp: float = 0.0
 
 
@@ -36,7 +38,7 @@ def kelvin_helmholtz(cfg, x_slice=None, y_slice=None):
     A = 0.01
     sigma = 0.1 * Ly
     Y1, Y2 = 0.25 * Ly, 0.75 * Ly
-    lam = 0.5 * Ly                   # seeded wavelength
+    lam = 0.5 * Ly  # seeded wavelength
     rho_low, rho_high = 1.0, 2.0
     delta = (rho_high - rho_low) / rho_low
 
@@ -48,6 +50,7 @@ def kelvin_helmholtz(cfg, x_slice=None, y_slice=None):
     noise_amp = float(cfg.problem.noise_amp)
     if noise_amp > 0.0:
         import numpy as _np
+
         _rng = _np.random.default_rng(1234)
         nloc = jnp.asarray(_rng.standard_normal((Nx, Ny))[x_start:x_end, y_start:y_end])
         uy = noise_amp * nloc * envelope

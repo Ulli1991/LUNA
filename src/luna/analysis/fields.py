@@ -1,4 +1,5 @@
 """Per-block helpers inside shard_map over P(None, 'x', 'y', 'z'): periodic shifts, derived fields."""
+
 import jax
 import jax.numpy as jnp
 
@@ -23,14 +24,16 @@ def roll_ahead(x, d, lag, mesh_shape, lead=0):
     if r == 0:
         return a
     b = _block_ahead(x, AXES[d], n_dev, q + 1)
-    return jnp.concatenate([jax.lax.slice_in_dim(a, r, n, axis=ax),
-                            jax.lax.slice_in_dim(b, 0, r, axis=ax)], axis=ax)
+    return jnp.concatenate(
+        [jax.lax.slice_in_dim(a, r, n, axis=ax), jax.lax.slice_in_dim(b, 0, r, axis=ax)], axis=ax
+    )
 
 
 def ddx(f, d, dx, mesh_shape, n_global, lead=0):
     """Second-order central difference of f along spatial axis d."""
-    return (roll_ahead(f, d, 1, mesh_shape, lead)
-            - roll_ahead(f, d, n_global - 1, mesh_shape, lead)) / (2.0 * dx)
+    return (
+        roll_ahead(f, d, 1, mesh_shape, lead) - roll_ahead(f, d, n_global - 1, mesh_shape, lead)
+    ) / (2.0 * dx)
 
 
 def primitives(U, gamma, isothermal=False):

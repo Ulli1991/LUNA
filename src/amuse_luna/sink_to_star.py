@@ -1,11 +1,13 @@
 """Sink-to-star handoff: turn accumulated LUNA sink mass into AMUSE star particles."""
+
 import numpy as np
 from amuse.datamodel import Particles
 from amuse.units import units as u
 
 
-def spawn_stars_from_sinks(worker, m_star, grav=None, se=None, store=True,
-                           sigma_factor=0.0, rng=None):
+def spawn_stars_from_sinks(
+    worker, m_star, grav=None, se=None, store=True, sigma_factor=0.0, rng=None
+):
     """Spawn one `m_star` star per sink with mass >= `m_star`, debit the sink, return the stars.
 
     Star velocity = sink velocity + `sigma_factor` x accreted-gas sound speed x N(0,1)."""

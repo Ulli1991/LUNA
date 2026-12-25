@@ -7,7 +7,7 @@
 <!-- What you ran and the result. Hardware and precision for GPU runs. -->
 - [ ] `python tools/run_tests.py` (CPU fast tier)
 - [ ] `python tools/run_tests.py --devices 2`
-- [ ] `ruff check .`
+- [ ] `ruff check .` and `ruff format --check .`
 - [ ] New behaviour has a test against an independent reference, with each bound's source stated
 - [ ] A refactor leaves results bitwise unchanged (say how you checked)
 

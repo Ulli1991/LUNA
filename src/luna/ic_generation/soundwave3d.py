@@ -1,4 +1,5 @@
 """3D linear sound wave along the box diagonal."""
+
 import jax.numpy as jnp
 
 from ._grid import local_range

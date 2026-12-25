@@ -2,6 +2,7 @@
 
 Exchange and conservation rules: see docs/ARCHITECTURE.md.
 """
+
 import numpy as np
 
 from luna.setup.state import Particles
@@ -10,13 +11,15 @@ from luna.setup.state import Particles
 def _fixed_ceiling(prec):
     """Largest 1+delta a fixed-point deposit can hold before integer overflow."""
     import jax.numpy as jnp
+
     bits = 63 if prec.fixed_int is jnp.int64 else 31
-    return float(2 ** bits - 1) / float(2 ** prec.fixed_bits)
+    return float(2**bits - 1) / float(2**prec.fixed_bits)
 
 
 def _host_ids(host, n_total):
     """The host rows' particle IDs: the IC's, else the row index."""
     import jax
+
     dt = np.int64 if jax.config.jax_enable_x64 else np.int32
     if host.ids is not None:
         return np.asarray(host.ids, dt)
@@ -34,8 +37,20 @@ class DarkMatter:
     name = "dm"
     needs_gather = True
 
-    def __init__(self, backend, *, box, dx, eta, eps_soft, prec, capacity_factor,
-                 face_capacity_factor, resort_every, is_main=True):
+    def __init__(
+        self,
+        backend,
+        *,
+        box,
+        dx,
+        eta,
+        eps_soft,
+        prec,
+        capacity_factor,
+        face_capacity_factor,
+        resort_every,
+        is_main=True,
+    ):
         self.backend = backend
         self.box = float(box)
         self.dx = float(dx)
@@ -63,28 +78,35 @@ class DarkMatter:
         """
         mass_host = np.asarray(host.mass)
         pos, p, mass, act, ids = self.backend.assemble_particles(
-            host.pos, host.p, mass_host, _host_ids(host, n_total), n_total,
-            self.capacity_factor)
+            host.pos, host.p, mass_host, _host_ids(host, n_total), n_total, self.capacity_factor
+        )
         if n_total is not None:
-            pos, p, mass, act, ids, n_over = self.backend.settle(pos, p, mass, act, ids,
-                                                                 host.pos)
+            pos, p, mass, act, ids, n_over = self.backend.settle(pos, p, mass, act, ids, host.pos)
             if int(n_over) != 0:
-                raise RuntimeError(f"[dm] IC settle: {int(n_over)} particles overflowed "
-                                   "the counted face buffers")
-        m_total = (float(n_total) * float(np.mean(mass_host)) if n_total is not None
-                   else float(np.sum(mass_host)))
+                raise RuntimeError(
+                    f"[dm] IC settle: {int(n_over)} particles overflowed the counted face buffers"
+                )
+        m_total = (
+            float(n_total) * float(np.mean(mass_host))
+            if n_total is not None
+            else float(np.sum(mass_host))
+        )
         # fixed-point unit: the global mean density (constant, since mass is conserved)
-        self._deposit = self.backend.make_deposit(m_total / self.box ** 3)
+        self._deposit = self.backend.make_deposit(m_total / self.box**3)
         if self.is_main:
-            extra = (f" (capacity {self.backend.capacity} per block)"
-                     if getattr(self.backend, "sharded", False) else "")
+            extra = (
+                f" (capacity {self.backend.capacity} per block)"
+                if getattr(self.backend, "sharded", False)
+                else ""
+            )
             print(f"[dm] {n_total or pos.shape[0]} particles, {self.prec}{extra}", flush=True)
         return Particles(pos, p, mass, act, ids=ids)
 
     def settle_after_restart(self, part):
         """Checkpointed buffers may hold particles just outside their block."""
         pos, p, mass, act, ids, n_over = self.backend.exchange(
-            part.pos, part.p, part.mass, part.active, part.ids, self.fcf)
+            part.pos, part.p, part.mass, part.active, part.ids, self.fcf
+        )
         if int(n_over) != 0:
             raise RuntimeError(f"[dm] restart settle: {int(n_over)} movers dropped")
         self.cum_drift = 0.0
@@ -109,7 +131,8 @@ class DarkMatter:
         mass, act, ids, n_over = part.mass, part.active, part.ids, 0
         if self.exchanged:
             pos, p_half, mass, act, ids, n_over = self.backend.exchange(
-                pos, p_half, mass, act, ids, self.fcf)
+                pos, p_half, mass, act, ids, self.fcf
+            )
             self.cum_drift = 0.0
             self.n_exchanges += 1
         else:
@@ -139,43 +162,61 @@ class DarkMatter:
 
     def check(self, stats, step):
         """Raise on lost particles at an exchange or a fixed-point deposit overflow."""
-        if self.exchanged and (int(self.n_over) != 0
-                               or int(stats["n_active"]) != self.n_active0
-                               or abs(stats["mass"] - self.mass0) > 1e-8 * self.mass0):
+        if self.exchanged and (
+            int(self.n_over) != 0
+            or int(stats["n_active"]) != self.n_active0
+            or abs(stats["mass"] - self.mass0) > 1e-8 * self.mass0
+        ):
             raise RuntimeError(
                 f"[dm] exchange conservation violated at step {step}: overflow="
                 f"{int(self.n_over)}, n_active {int(stats['n_active'])} vs {self.n_active0}, "
-                f"mass {stats['mass']:.15e} vs {self.mass0:.15e}")
+                f"mass {stats['mass']:.15e} vs {self.mass0:.15e}"
+            )
         if self.prec.fixed_deposit and stats["delta_min"] < -1.0 - 1e-9:
             raise RuntimeError(
                 f"fixed-point deposit: delta_min = {stats['delta_min']:.3f} < -1, i.e. a "
                 "NEGATIVE density cell: an integer wrap in the scatter, which the "
-                "1+delta_max ceiling check cannot catch. Use gravity_precision='double' (int64).")
+                "1+delta_max ceiling check cannot catch. Use gravity_precision='double' (int64)."
+            )
         if self.prec.fixed_deposit and 1.0 + stats["delta_max"] > 0.5 * _fixed_ceiling(self.prec):
             raise RuntimeError(
                 f"fixed-point deposit: 1+delta_max = {1 + stats['delta_max']:.0f} is within "
                 f"2x of the integer ceiling {_fixed_ceiling(self.prec):.0f} "
                 f"({self.prec.fixed_int.__name__} at S=2^{self.prec.fixed_bits}). Use "
-                "gravity_precision='double' (int64).")
+                "gravity_precision='double' (int64)."
+            )
 
     def snapshot(self, cfg, part, a, ic, n_total):
         """Write a Gadget particle snapshot with ParticleIDs (each process its own rows)."""
         import jax
         from luna.file_io.write_gadget import write_gadget_dm_snapshot
+
         pos = self.backend.local_rows(part.pos)
         p = self.backend.local_rows(part.p)
         act = self.backend.local_rows(part.active) > 0
         ids = None if part.ids is None else self.backend.local_rows(part.ids)[act]
         if jax.process_count() == 1:
-            write_gadget_dm_snapshot(cfg, pos[act], p[act] / a ** 1.5, a, ic, ids=ids)
+            write_gadget_dm_snapshot(cfg, pos[act], p[act] / a**1.5, a, ic, ids=ids)
         else:
-            write_gadget_dm_snapshot(cfg, pos[act], p[act] / a ** 1.5, a, ic,
-                                     rank=jax.process_index(), nproc=jax.process_count(),
-                                     n_total=int(n_total), ids=ids)
+            write_gadget_dm_snapshot(
+                cfg,
+                pos[act],
+                p[act] / a**1.5,
+                a,
+                ic,
+                rank=jax.process_index(),
+                nproc=jax.process_count(),
+                n_total=int(n_total),
+                ids=ids,
+            )
 
     def checkpoint_arrays(self, part):
-        arrays = {"dm_pos": part.pos, "dm_p": part.p, "dm_mass": part.mass,
-                  "dm_active": part.active}
+        arrays = {
+            "dm_pos": part.pos,
+            "dm_p": part.p,
+            "dm_mass": part.mass,
+            "dm_active": part.active,
+        }
         if part.ids is not None:
             arrays["dm_ids"] = part.ids
         return arrays
@@ -184,7 +225,12 @@ class DarkMatter:
         """Particles from checkpoint arrays (IDs optional)."""
         ids = arrays.get("dm_ids")
         if ids is None and part.ids is not None and self.is_main:
-            print("[dm] checkpoint carries no particle IDs: snapshots will have none",
-                  flush=True)
-        return Particles(arrays["dm_pos"], arrays["dm_p"], arrays["dm_mass"],
-                         arrays["dm_active"], part.g, ids=ids)
+            print("[dm] checkpoint carries no particle IDs: snapshots will have none", flush=True)
+        return Particles(
+            arrays["dm_pos"],
+            arrays["dm_p"],
+            arrays["dm_mass"],
+            arrays["dm_active"],
+            part.g,
+            ids=ids,
+        )

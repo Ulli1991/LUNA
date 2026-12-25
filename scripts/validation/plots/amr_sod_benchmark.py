@@ -10,6 +10,7 @@ and conserves to near machine eps.
 
 Env: AMR_DIR, UNI_DIR, BENCH_TAG.
 """
+
 import json
 import os
 
@@ -73,27 +74,41 @@ def main():
     xf = np.linspace(0, 1, 2000)
     ex = dict(rho=sample(*TORO[1][:2], GAMMA, (xf - 0.5) / A["t"])[0])
     ax.plot(xf, ex["rho"], "k-", lw=1.4, label="exact (Toro)")
-    ax.plot(U["x"], U["rho"], "o-", ms=2.5, lw=0.8, color="#d62728",
-            label=f"uniform {uni_last['Nx']}")
-    ax.plot(A["x"], A["rho"], "o-", ms=2.5, lw=0.8, color="#1f77b4",
-            label=f"AMR (eff. {amr_last['Nx']})")
-    ax.set_xlabel("x"); ax.set_ylabel(r"$\rho$")
+    ax.plot(
+        U["x"], U["rho"], "o-", ms=2.5, lw=0.8, color="#d62728", label=f"uniform {uni_last['Nx']}"
+    )
+    ax.plot(
+        A["x"],
+        A["rho"],
+        "o-",
+        ms=2.5,
+        lw=0.8,
+        color="#1f77b4",
+        label=f"AMR (eff. {amr_last['Nx']})",
+    )
+    ax.set_xlabel("x")
+    ax.set_ylabel(r"$\rho$")
     ax.set_title(f"Sod 3D (planar) at t={A['t']:.2f}")
     ax.legend(frameon=False, fontsize=9)
-    ax2.semilogy(U["x"], np.abs(U["rho"] - U["exact"]), color="#d62728",
-                 lw=1, label="uniform")
-    ax2.semilogy(A["x"], np.abs(A["rho"] - A["exact"]), color="#1f77b4",
-                 lw=1, label="AMR")
-    ax2.set_xlabel("x"); ax2.set_ylabel(r"$|\rho - \rho_{\rm exact}|$")
+    ax2.semilogy(U["x"], np.abs(U["rho"] - U["exact"]), color="#d62728", lw=1, label="uniform")
+    ax2.semilogy(A["x"], np.abs(A["rho"] - A["exact"]), color="#1f77b4", lw=1, label="AMR")
+    ax2.set_xlabel("x")
+    ax2.set_ylabel(r"$|\rho - \rho_{\rm exact}|$")
     ax2.legend(frameon=False, fontsize=9)
     fig.tight_layout()
     out = f"code_paper_figs/amr_benchmark_sod{TAG}.png"
     save(fig, out, dpi=150)
     print("wrote", out)
     with open(out.replace(".png", ".json"), "w") as f:
-        json.dump(dict(t=A["t"],
-                       amr=dict(L1=A["L1"], dM=dM_a, dE=dE_a),
-                       uniform=dict(L1=U["L1"], dM=dM_u, dE=dE_u)), f, indent=2)
+        json.dump(
+            dict(
+                t=A["t"],
+                amr=dict(L1=A["L1"], dM=dM_a, dE=dE_a),
+                uniform=dict(L1=U["L1"], dM=dM_u, dE=dE_u),
+            ),
+            f,
+            indent=2,
+        )
 
 
 if __name__ == "__main__":

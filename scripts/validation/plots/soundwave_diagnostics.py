@@ -10,6 +10,7 @@ Compare to the baseline (current eigenmode, PLM, CFL=0.4): slope ≈ -1.00.
 
 Submitted with `submit_validation_1d.sh` setting VAL_TARGET=diagnostic.
 """
+
 import numpy as np
 
 from scripts.validation.runner import sweep
@@ -41,7 +42,7 @@ COMMON = dict(
     gamma=GAMMA,
     t_end=T_END,
     time_bet_snaps=T_END,
-    LIMITER=1,        # MonCen
+    LIMITER=1,  # MonCen
     PLOT_AFTER_SIM=False,
     enable_x64=True,
     clear_output_dir=True,

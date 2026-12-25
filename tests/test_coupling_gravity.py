@@ -22,9 +22,18 @@ from luna.gravity.particle_mesh import ParticleMeshGravity  # noqa: E402
 
 def _grav_cfg(N=16):
     return _build_cfg_for_test(
-        test_problem="Sod-Shock-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0, gamma=1.4,
-        GRAVITATIONAL_G=1.0, POISSON_BOUNDARY=0,
+        test_problem="Sod-Shock-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=1.4,
+        GRAVITATIONAL_G=1.0,
+        POISSON_BOUNDARY=0,
     )
 
 
@@ -45,9 +54,9 @@ def test_cic_deposit_conserves_mass():
 def test_sample_at_points_matches_single_point_interp():
     bg = ParticleMeshGravity(_grav_cfg(16))
     # a smooth field to interpolate
-    c = (jnp.arange(16) + 0.5) / 16                 # unit box, cell centres
+    c = (jnp.arange(16) + 0.5) / 16  # unit box, cell centres
     X, Y, Z = jnp.meshgrid(c, c, c, indexing="ij")
-    field = X ** 2 + 2.0 * Y - Z
+    field = X**2 + 2.0 * Y - Z
     pts = jnp.array([[0.5, 0.5, 0.5], [0.2, 0.8, 0.4], [0.91, 0.13, 0.66]])
     vec = np.asarray(bg.sample_at_points(field, pts))
     one = np.array([float(bg._interp_one(field, p)) for p in pts])
@@ -68,9 +77,9 @@ def test_kick_gas_updates_momentum_and_energy():
     bg = ParticleMeshGravity(_grav_cfg(8))
     N = 8
     U = jnp.zeros((5, N, N, N))
-    U = U.at[0].set(2.0)        # rho = 2
-    U = U.at[4].set(10.0)       # E
-    g = jnp.ones((N, N, N))     # uniform accel in x
+    U = U.at[0].set(2.0)  # rho = 2
+    U = U.at[4].set(10.0)  # E
+    g = jnp.ones((N, N, N))  # uniform accel in x
     dt = 0.1
     U2 = bg.kick_gas(U, g, 0.0 * g, 0.0 * g, dt)
     # momentum_x = rho * a * dt = 2 * 1 * 0.1

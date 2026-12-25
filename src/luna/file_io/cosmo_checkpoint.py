@@ -2,6 +2,7 @@
 
 See docs/RUNNING.md (Checkpoints).
 """
+
 import glob
 import os
 import re
@@ -62,8 +63,10 @@ def find_latest_cosmo_checkpoint(checkpoint_dir):
     files = glob.glob(os.path.join(checkpoint_dir, "cosmo_*.hdf5"))
     if not files:
         return None
-    return max(files, key=lambda p: (int(_STEP_RE.match(os.path.basename(p)).group(1)),
-                                     os.path.getmtime(p)))
+    return max(
+        files,
+        key=lambda p: (int(_STEP_RE.match(os.path.basename(p)).group(1)), os.path.getmtime(p)),
+    )
 
 
 def manage_cosmo_checkpoints(checkpoint_dir, max_checkpoints):
@@ -76,7 +79,7 @@ def manage_cosmo_checkpoints(checkpoint_dir, max_checkpoints):
         if m:
             by_step.setdefault(int(m.group(1)), []).append(fn)
     steps = sorted(by_step)
-    for st in steps[:max(len(steps) - max_checkpoints, 0)]:
+    for st in steps[: max(len(steps) - max_checkpoints, 0)]:
         for fn in by_step[st]:
             os.remove(fn)
 
@@ -88,15 +91,22 @@ def _load_sharded(files, name, sharding, gshape_expected=None):
             g = f["arrays"][name]
             gshape = tuple(int(n) for n in g.attrs["global_shape"])
             for k, s in g["shards"].items():
-                stored.append((fn, k, tuple(int(v) for v in s.attrs["start"]),
-                               tuple(int(v) for v in s.attrs["stop"])))
+                stored.append(
+                    (
+                        fn,
+                        k,
+                        tuple(int(v) for v in s.attrs["start"]),
+                        tuple(int(v) for v in s.attrs["stop"]),
+                    )
+                )
                 if dtype is None:
                     dtype = s["data"].dtype
     if gshape_expected is not None and tuple(gshape_expected) != gshape:
         raise ValueError(
             f"cosmo checkpoint '{name}' has global shape {gshape}, the run expects "
             f"{tuple(gshape_expected)}: particle buffers need the same device count and "
-            "capacity (dm_capacity_factor) as the run that wrote the checkpoint")
+            "capacity (dm_capacity_factor) as the run that wrote the checkpoint"
+        )
     bufs = []
     for dev, index in sharding.addressable_devices_indices_map(gshape).items():
         start = [int(sl.start or 0) for sl in index]
@@ -114,8 +124,10 @@ def _load_sharded(files, name, sharding, gshape_expected=None):
                 block[dst] = f["arrays"][name]["shards"][k]["data"][src]
             filled += int(np.prod([h - l for l, h in zip(lo, hi)]))
         if filled != block.size:
-            raise ValueError(f"cosmo checkpoint '{name}': stored shards cover {filled} of "
-                             f"{block.size} entries of the block on {dev}")
+            raise ValueError(
+                f"cosmo checkpoint '{name}': stored shards cover {filled} of "
+                f"{block.size} entries of the block on {dev}"
+            )
         bufs.append(jax.device_put(block, dev))
     return jax.make_array_from_single_device_arrays(gshape, sharding, bufs)
 
@@ -127,9 +139,12 @@ def load_cosmo_checkpoint(fn, live_arrays):
     """
     files = cosmo_checkpoint_files(fn)
     with h5py.File(files[0], "r") as f:
-        scalars = {k: f.attrs[k] for k in f.attrs
-                   if k not in ("format_version", "process_id", "process_count", "config_json",
-                                 "code_revision")}
+        scalars = {
+            k: f.attrs[k]
+            for k in f.attrs
+            if k
+            not in ("format_version", "process_id", "process_count", "config_json", "code_revision")
+        }
         names = list(f["arrays"].keys())
     out = {}
     for name, live in live_arrays.items():
@@ -145,14 +160,18 @@ def load_cosmo_checkpoint(fn, live_arrays):
 def restore_cosmo_state(cfg, arrays, is_main_process=True):
     """Restore ``arrays`` from cfg.restart_file or the newest checkpoint; return (arrays, a, tau, step)."""
     from luna.file_io.checkpoint_utils import checkpoint_dir
+
     fn = cfg.restart_file or find_latest_cosmo_checkpoint(checkpoint_dir(cfg))
     if fn is None:
         raise FileNotFoundError(f"restart=True but no cosmo_*.hdf5 in {checkpoint_dir(cfg)}")
     out, sc = load_cosmo_checkpoint(fn, arrays)
     a, tau, step = float(sc["a"]), float(sc["tau"]), int(sc["step"])
     if is_main_process:
-        print(f"[cosmo] restart from {os.path.basename(fn)}: step {step}, a={a:.5f} "
-              f"(z={1/a-1:.3f}), tau={tau:.6e}, arrays {list(arrays)}", flush=True)
+        print(
+            f"[cosmo] restart from {os.path.basename(fn)}: step {step}, a={a:.5f} "
+            f"(z={1 / a - 1:.3f}), tau={tau:.6e}, arrays {list(arrays)}",
+            flush=True,
+        )
     return out, a, tau, step
 
 
@@ -162,10 +181,17 @@ def maybe_write_cosmo_checkpoint(cfg, step, a, tau, arrays, is_main_process=True
     if every <= 0 or step % every != 0:
         return None
     from luna.file_io.checkpoint_utils import checkpoint_dir
-    fn = write_cosmo_checkpoint(checkpoint_dir(cfg), step, cfg, arrays,
-                                {"a": float(a), "tau": float(tau), "step": int(step)})
+
+    fn = write_cosmo_checkpoint(
+        checkpoint_dir(cfg),
+        step,
+        cfg,
+        arrays,
+        {"a": float(a), "tau": float(tau), "step": int(step)},
+    )
     if jax.process_count() > 1:
         from jax.experimental import multihost_utils
+
         multihost_utils.sync_global_devices("cosmo_checkpoint")
     if is_main_process:
         manage_cosmo_checkpoints(checkpoint_dir(cfg), int(cfg.max_checkpoints))

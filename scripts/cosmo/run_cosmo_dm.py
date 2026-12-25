@@ -10,19 +10,26 @@ Parameters: ic (the Arepo-HDF5 IC path) and mesh (PM cells per side). a_end,
 dm_capacity_factor, write_snapshots, output_dir and every other Config field
 follow as field=value.
 """
+
 from dataclasses import replace
 
 
-from luna.setup.cli import script_main            # noqa: E402
-from luna.template_config import Config           # noqa: E402
+from luna.setup.cli import script_main  # noqa: E402
+from luna.template_config import Config  # noqa: E402
 
 
 def config(ic="music/ics_arepo.hdf5", mesh=64):
     return replace(
         Config(),
-        run="dm", CosmologicalIntegration=True, music_ic_path=ic, Nx=mesh,
-        dm_capacity_factor=1.5, POISSON_FMG_EXTRA_VCYCLES=4, dloga_max=0.02,
-        output_dir="snapshots/cosmo_dm", PLOT_AFTER_SIM=False,
+        run="dm",
+        CosmologicalIntegration=True,
+        music_ic_path=ic,
+        Nx=mesh,
+        dm_capacity_factor=1.5,
+        POISSON_FMG_EXTRA_VCYCLES=4,
+        dloga_max=0.02,
+        output_dir="snapshots/cosmo_dm",
+        PLOT_AFTER_SIM=False,
         enable_x64=True,
     )
 

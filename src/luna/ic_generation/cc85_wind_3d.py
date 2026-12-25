@@ -13,6 +13,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """CC85-Wind-3D's parameters, cfg.problem."""
+
     n_ambient_cgs: float = 1.0e-4
     T_ambient_K: float = 1.0e6
 

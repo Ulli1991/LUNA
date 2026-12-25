@@ -162,7 +162,9 @@ def ignite_white_dwarf(table, state, temperature, radius, peak_temperature, dx):
     profile = jnp.where(active, (1 - (centers / radius) ** 2) ** 2, 0.0)
     if not bool(jnp.any(active)) or peak_temperature <= float(jnp.max(temperature[active])):
         raise ValueError("ignition must heat at least one cell above its initial temperature")
-    heated = jnp.where(active, temperature + (peak_temperature - temperature) * profile, temperature)
+    heated = jnp.where(
+        active, temperature + (peak_temperature - temperature) * profile, temperature
+    )
     rho = state[0]
     thermal = initial_state(table, rho, heated, (state[2:-1] / rho).T)
     energy = rho * thermal[:, -1] + 0.5 * state[1] ** 2 / rho
@@ -213,10 +215,7 @@ def read_checkpoint(path, cfg, table_hash):
         stored_config = json.loads(source.attrs["config"])
         # Fields added after schema v1 take their defaults.
         stored_config = {**asdict(Config()), **stored_config}
-        if (
-            stored_config != asdict(cfg)
-            or source.attrs["table_sha256"] != table_hash
-        ):
+        if stored_config != asdict(cfg) or source.attrs["table_sha256"] != table_hash:
             raise ValueError("stellar restart physics or EOS table mismatch")
         state, temperature = np.asarray(source["state"]), np.asarray(source["temperature"])
         time, steps = float(source.attrs["time"]), int(source.attrs["steps"])

@@ -4,6 +4,7 @@ StepLog owns the print cadence (cfg.output_cadence), always flushes (buffered
 SLURM logs otherwise show nothing until the job ends), and appends an
 Athena++-style history.csv so a crashed run can be diagnosed offline.
 """
+
 import os
 import time
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ class RunResult:
 
     Iterates as ``(t, n_steps, output_dir)`` so tuple unpacking keeps working.
     """
+
     t: float = None
     n_steps: int = None
     output_dir: str = None
@@ -34,6 +36,7 @@ def result_of(state, cfg, physics):
     """The RunResult of an evolved state: the gas grid, the dark matter's
     live rows, and the particle census the harnesses check."""
     from luna.setup.run_kind import DM
+
     t = state.a if physics.clock.comoving else state.t
     extra = {}
     if state.U is not None:
@@ -42,9 +45,14 @@ def result_of(state, cfg, physics):
         extra["boundary_mass"] = state.sources["boundary_mass"]
     if "dm" in state.species:
         dm = state.species["dm"]
-        extra.update(dm_pos=dm.pos, dm_p=dm.p, dm_active=dm.active, dm_ids=dm.ids,
-                     n_particles=int(state.stats.get("n_active", 0)),
-                     mass=state.stats.get("mass"))
+        extra.update(
+            dm_pos=dm.pos,
+            dm_p=dm.p,
+            dm_active=dm.active,
+            dm_ids=dm.ids,
+            n_particles=int(state.stats.get("n_active", 0)),
+            mass=state.stats.get("mass"),
+        )
         g = physics.gravity
         sp = next(s for s in g.species if s.name == "dm")
         extra["n_exchanges"] = sp.n_exchanges
@@ -82,8 +90,9 @@ class StepLog:
         print(line, flush=True)
         if self.hist is not None and row is not None:
             with open(self.hist, "a") as fh:
-                fh.write(",".join(f"{v:.6e}" if isinstance(v, float) else str(v)
-                                  for v in row) + "\n")
+                fh.write(
+                    ",".join(f"{v:.6e}" if isinstance(v, float) else str(v) for v in row) + "\n"
+                )
 
     def elapsed(self):
         return time.time() - self.t0
@@ -101,7 +110,8 @@ def require_finite(value, *, what, step, t, hint=""):
     otherwise fall out of its time loop and exit 0 with garbage output.
     """
     import numpy as _np
+
     if not _np.isfinite(value):
         raise RuntimeError(
-            f"non-finite {what} at step {step} (t={t:.6e}): the state went "
-            f"NaN/Inf. {hint}".rstrip())
+            f"non-finite {what} at step {step} (t={t:.6e}): the state went NaN/Inf. {hint}".rstrip()
+        )

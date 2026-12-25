@@ -2,6 +2,7 @@
 
 Each case also runs a deliberately broken solve that the same bound must catch (docs/GRAVITY.md).
 """
+
 import os
 
 import pytest
@@ -13,8 +14,12 @@ N_CPU, N_GPU = 32, 128
 # case: (sequence(N), boundary, restart steps, broken solve the bound must catch)
 CASES = {
     "jeans": (lambda N: gw.jeans(N), 0, (), ("skip", 8)),
-    "dt_jump": (lambda N: gw.moving_blob(N, [0.005] * 6 + [0.02] * 4 + [0.002] * 4), 0, (),
-                ("skip", 6)),
+    "dt_jump": (
+        lambda N: gw.moving_blob(N, [0.005] * 6 + [0.02] * 4 + [0.002] * 4),
+        0,
+        (),
+        ("skip", 6),
+    ),
     "restart": (lambda N: gw.turbulence(N, n=12), 0, (6,), ("skip", 6)),
     "turbulence_fast": (lambda N: gw.turbulence(N, n=12, dt=0.05), 0, (), ("skip", 6)),
     "turbulence_slow": (lambda N: gw.turbulence(N, n=12, dt=0.005, t0=0.5), 0, (), ("skip", 6)),

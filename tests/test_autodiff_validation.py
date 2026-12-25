@@ -34,15 +34,21 @@ import numpy as np
 import pytest
 
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from tests.test_autodiff_identities import (                  # noqa: E402
-    L, N, _hydro_step, _mesh, _random_like, _smooth_state)
+from tests.test_autodiff_identities import (  # noqa: E402
+    L,
+    N,
+    _hydro_step,
+    _mesh,
+    _random_like,
+    _smooth_state,
+)
 
 pytestmark = pytest.mark.fast
 
-NSTEP = 4          # fixed: the finite-difference baseline must not move
+NSTEP = 4  # fixed: the finite-difference baseline must not move
 
 
 def _rollout(step, n=NSTEP):
@@ -50,6 +56,7 @@ def _rollout(step, n=NSTEP):
         for _ in range(n):
             U = step(U)
         return U
+
     return run
 
 
@@ -63,6 +70,7 @@ def _scalar_loss(step, n=NSTEP):
 # ---------------------------------------------------------------------------
 # central finite differences with a step-size sweep and an order
 # ---------------------------------------------------------------------------
+
 
 def test_gradient_matches_central_differences():
     """Autodiff against central differences over a sweep of step sizes, at a
@@ -99,6 +107,7 @@ def test_gradient_matches_central_differences():
 # one-sided finite differences through a shock
 # ---------------------------------------------------------------------------
 
+
 def _sod_state():
     """A discontinuity on the grid: the limiter is active and the derivative
     genuinely jumps."""
@@ -121,7 +130,7 @@ def test_gradient_through_a_shock_matches_the_tighter_one_sided_difference():
     step = _hydro_step(_mesh())
     loss = jax.jit(_scalar_loss(step))
     U = _sod_state()
-    idx = (0, N // 2, N // 2, N // 2)          # a cell right at the jump
+    idx = (0, N // 2, N // 2, N // 2)  # a cell right at the jump
     g = float(jax.jit(jax.grad(_scalar_loss(step)))(U)[idx])
 
     f0 = float(loss(U))
@@ -131,12 +140,14 @@ def test_gradient_through_a_shock_matches_the_tighter_one_sided_difference():
     one_sided = min(abs(g - fwd), abs(g - bwd)) / max(abs(fwd), abs(bwd), 1e-300)
     assert one_sided < 1e-4, (
         f"autodiff {g:.6e} matches neither one-sided difference "
-        f"(forward {fwd:.6e}, backward {bwd:.6e})")
+        f"(forward {fwd:.6e}, backward {bwd:.6e})"
+    )
 
 
 # ---------------------------------------------------------------------------
 # the hand-written rule against plain unrolled autodiff
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("bc,name", [(0, "periodic"), (1, "Neumann")])
 def test_custom_vjp_agrees_with_unrolled_autodiff(bc, name):
@@ -148,6 +159,7 @@ def test_custom_vjp_agrees_with_unrolled_autodiff(bc, name):
     regression test for it."""
     from luna.gravity.poisson_diff import solve_poisson_fmg_diff
     from luna.gravity.poisson_multigrid import solve_poisson_fmg
+
     rng = np.random.default_rng(3)
     rho = jnp.asarray(rng.normal(size=(N, N, N)))
     rho = rho - jnp.mean(rho)
@@ -158,10 +170,9 @@ def test_custom_vjp_agrees_with_unrolled_autodiff(bc, name):
         return 0.5 * jnp.sum(phi * phi)
 
     def loss_unrolled(r):
-        phi = solve_poisson_fmg(r, dx, 1.0, boundary=bc, n_vcycles_per_level=2,
-                                n_extra_vcycles=12)
+        phi = solve_poisson_fmg(r, dx, 1.0, boundary=bc, n_vcycles_per_level=2, n_extra_vcycles=12)
         if bc == 0:
-            phi = phi - jnp.mean(phi)          # the gauge the custom rule pins
+            phi = phi - jnp.mean(phi)  # the gauge the custom rule pins
         return 0.5 * jnp.sum(phi * phi)
 
     gc = jax.jit(jax.grad(loss_custom))(rho)
@@ -184,6 +195,7 @@ def test_custom_vjp_agrees_with_unrolled_autodiff(bc, name):
 # precision
 # ---------------------------------------------------------------------------
 
+
 def test_single_precision_gradients_are_reported_not_assumed():
     """Reverse mode through an iterative solve in single precision is
     reported unusable elsewhere (pmwd's reversibility table: 1e-11 in fp64,
@@ -205,6 +217,7 @@ def test_single_precision_gradients_are_reported_not_assumed():
 # ---------------------------------------------------------------------------
 # guards on the tests themselves
 # ---------------------------------------------------------------------------
+
 
 def test_the_test_point_is_not_degenerate():
     """A configuration with an identically zero gradient makes every check
@@ -232,7 +245,7 @@ def test_a_corrupted_adjoint_is_caught_by_the_identities():
 
     def wrong_vjp(U, w):
         (JTw,) = jax.vjp(step, U)[1](w)
-        return 1.01 * JTw                      # the corruption
+        return 1.01 * JTw  # the corruption
 
     _, Jv = jax.jvp(step, (U,), (v,))
     a = float(jnp.vdot(Jv, w))
@@ -240,4 +253,5 @@ def test_a_corrupted_adjoint_is_caught_by_the_identities():
     rel = abs(a - b) / max(abs(a), abs(b))
     assert rel > 1e-3, (
         "a 1% corruption of the adjoint did NOT move the transpose identity: "
-        "the identity test cannot be detecting what it claims to")
+        "the identity test cannot be detecting what it claims to"
+    )

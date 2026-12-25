@@ -6,6 +6,7 @@ at 1024^3 then carried a cell with negative pressure into the CFL and stopped
 the projection exists, it lifts a vacuum cell and a negative-pressure cell and
 leaves a healthy one alone, and the Jeans floor is Truelove's
 P >= G rho^2 (N dx)^2 / pi."""
+
 import math
 from dataclasses import replace
 from types import SimpleNamespace
@@ -29,9 +30,21 @@ N = 8
 
 def _cfg(**kw):
     cfg = _build_cfg_for_test(
-        test_problem="Sod-Shock-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0, gamma=GAMMA,
-        ORDER=1, LIMITER=0, GRAVITATIONAL_G=2.0, POISSON_BOUNDARY=0)
+        test_problem="Sod-Shock-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=GAMMA,
+        ORDER=1,
+        LIMITER=0,
+        GRAVITATIONAL_G=2.0,
+        POISSON_BOUNDARY=0,
+    )
     return replace(cfg, **kw)
 
 
@@ -40,10 +53,10 @@ def _state():
     U = np.zeros((5, N, N, N))
     U[0] = 1.0
     U[4] = 1.0 / (GAMMA - 1.0)
-    U[0, 1, 1, 1] = -1e-3                     # a rarefaction overshot below zero
+    U[0, 1, 1, 1] = -1e-3  # a rarefaction overshot below zero
     U[1, 1, 1, 1] = 0.5
     U[0, 5, 5, 5] = 1.0
-    U[1, 5, 5, 5] = 2.0                       # kinetic 2.0 > E: negative pressure
+    U[1, 5, 5, 5] = 2.0  # kinetic 2.0 > E: negative pressure
     U[4, 5, 5, 5] = 1.0
     return jnp.asarray(U)
 
@@ -78,7 +91,7 @@ def test_the_floors_lift_the_bad_cells_and_leave_the_rest():
     assert np.all(V[1:4, 1, 1, 1] == 0.0)
     assert V[4, 1, 1, 1] == pytest.approx(ct * 1e-3 * rho_bar / (GAMMA - 1.0), rel=1e-12)
     # the negative-pressure cell keeps its momentum, gets the floor pressure
-    ke = 0.5 * 2.0 ** 2 / 1.0
+    ke = 0.5 * 2.0**2 / 1.0
     assert V[1, 5, 5, 5] == 2.0
     P = (GAMMA - 1.0) * (V[4, 5, 5, 5] - ke)
     assert P == pytest.approx(ct * 1.0, rel=1e-12)
@@ -94,4 +107,5 @@ def test_the_proper_jeans_floor_is_truelove():
     (fl,) = [p for p in proj if type(p).__name__ == "CosmoFloors"]
     dx = cfg.Lx / cfg.Nx
     assert fl.jeans_coeff(clock.scale(0.0)) == pytest.approx(
-        cfg.GRAVITATIONAL_G * (4.0 * dx) ** 2 / math.pi, rel=1e-12)
+        cfg.GRAVITATIONAL_G * (4.0 * dx) ** 2 / math.pi, rel=1e-12
+    )

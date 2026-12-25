@@ -4,6 +4,7 @@ The pgen (src/pgen/luna_ic.cpp of an AthenaK checkout, branch luna_ic; tools/ath
 rho, mx, my, mz, E, and writes its dumps in the same layout. 1D (3, Nx) and 2D (4, Nx, Ny) states are padded
 with zero transverse momenta. No JAX here: host numpy only.
 """
+
 import json
 import os
 
@@ -26,12 +27,15 @@ def to_luna5(U):
 
 def from_luna5(U5, sdim):
     """The LUNA state of `sdim` dimensions from a (5, Nx, Ny, Nz) array; refuses nonzero dropped momenta."""
-    shape = U5.shape[1:1 + sdim]
+    shape = U5.shape[1 : 1 + sdim]
     drop = [U5[1 + d] for d in range(sdim, 3)]
     if any(np.any(m != 0.0) for m in drop):
         raise ValueError(f"{sdim}D state with nonzero momentum along a collapsed axis")
-    return np.stack([U5[0].reshape(shape)] + [U5[1 + d].reshape(shape) for d in range(sdim)]
-                    + [U5[4].reshape(shape)])
+    return np.stack(
+        [U5[0].reshape(shape)]
+        + [U5[1 + d].reshape(shape) for d in range(sdim)]
+        + [U5[4].reshape(shape)]
+    )
 
 
 def write_ic(U, out_dir, box, gamma, name):
@@ -39,8 +43,16 @@ def write_ic(U, out_dir, box, gamma, name):
     U5 = to_luna5(U)
     os.makedirs(out_dir, exist_ok=True)
     np.save(os.path.join(out_dir, "U.npy"), U5)
-    meta = dict(test_problem=name, Nx=U5.shape[1], Ny=U5.shape[2], Nz=U5.shape[3],
-                Lx=float(box[0]), Ly=float(box[1]), Lz=float(box[2]), gamma=float(gamma))
+    meta = dict(
+        test_problem=name,
+        Nx=U5.shape[1],
+        Ny=U5.shape[2],
+        Nz=U5.shape[3],
+        Lx=float(box[0]),
+        Ly=float(box[1]),
+        Lz=float(box[2]),
+        gamma=float(gamma),
+    )
     with open(os.path.join(out_dir, "meta.json"), "w") as f:
         json.dump(meta, f, indent=1)
 
@@ -80,13 +92,45 @@ def errs(path):
     """The last line of an AthenaK -errs.dat (OutputErrors) as a dict."""
     with open(path) as f:
         lines = [ln.split() for ln in f if ln.strip()]
-    keys = ["Nx1", "Nx2", "Nx3", "Ncycle", "RMS-L1", "L-infty", "d_L1", "M1_L1", "M2_L1", "M3_L1", "E_L1"]
+    keys = [
+        "Nx1",
+        "Nx2",
+        "Nx3",
+        "Ncycle",
+        "RMS-L1",
+        "L-infty",
+        "d_L1",
+        "M1_L1",
+        "M2_L1",
+        "M3_L1",
+        "E_L1",
+    ]
     return {k: float(v) for k, v in zip(keys, lines[-1])}
 
 
-def athinput(path, *, n, box, bc, block, recon, integrator, cfl, tlim, gamma, ic_dir, hst_dt=None,
-             dump=False, dump_vars=5, errors=False, accel=None, floor=None, gravity=None, potential=None,
-             basename="run"):
+def athinput(
+    path,
+    *,
+    n,
+    box,
+    bc,
+    block,
+    recon,
+    integrator,
+    cfl,
+    tlim,
+    gamma,
+    ic_dir,
+    hst_dt=None,
+    dump=False,
+    dump_vars=5,
+    errors=False,
+    accel=None,
+    floor=None,
+    gravity=None,
+    potential=None,
+    basename="run",
+):
     """Write an AthenaK input for pgen luna_ic: n, box, block per axis (1 on collapsed axes), bc per axis
     ('periodic' or 'reflect'), accel = (dir 1..3, value) for const_accel (AthenaK reads it from
     <hydro_srcterms>; in <hydro> it is silently ignored), floor = dfloor = pfloor (AthenaK's default FLT_MIN
@@ -97,30 +141,64 @@ def athinput(path, *, n, box, bc, block, recon, integrator, cfl, tlim, gamma, ic
     ng = 2 if recon == "plm" else 3
     mesh = [f"nghost = {ng}"]
     for a in range(3):
-        mesh += [f"nx{a + 1} = {n[a]}", f"x{a + 1}min = 0.0", f"x{a + 1}max = {box[a]!r}",
-                 f"ix{a + 1}_bc = {bc[a]}", f"ox{a + 1}_bc = {bc[a]}"]
+        mesh += [
+            f"nx{a + 1} = {n[a]}",
+            f"x{a + 1}min = 0.0",
+            f"x{a + 1}max = {box[a]!r}",
+            f"ix{a + 1}_bc = {bc[a]}",
+            f"ox{a + 1}_bc = {bc[a]}",
+        ]
     hydro = ["eos = ideal", f"reconstruct = {recon}", "rsolver = hllc", f"gamma = {gamma!r}"]
     if floor is not None:
         hydro += [f"dfloor = {floor!r}", f"pfloor = {floor!r}"]
-    prob = [f"ic_dir = {ic_dir}", f"user_hist = {'true' if hst_dt else 'false'}",
-            f"dump = {'true' if dump else 'false'}", f"dump_vars = {dump_vars}", "final_dump = true",
-            f"errors = {'true' if errors else 'false'}"]
+    prob = [
+        f"ic_dir = {ic_dir}",
+        f"user_hist = {'true' if hst_dt else 'false'}",
+        f"dump = {'true' if dump else 'false'}",
+        f"dump_vars = {dump_vars}",
+        "final_dump = true",
+        f"errors = {'true' if errors else 'false'}",
+    ]
     if potential is not None:
-        prob += ["user_srcs = true", "potential = sin", f"phi0 = {float(potential[0])!r}",
-                 f"wavelength = {float(potential[1])!r}", f"axis = {int(potential[2])}"]
-    blocks = {"job": [f"basename = {basename}"], "mesh": mesh,
-              "meshblock": [f"nx{a + 1} = {block[a]}" for a in range(3)],
-              "time": ["evolution = dynamic", f"integrator = {integrator}", f"cfl_number = {cfl!r}", "nlim = -1",
-                       f"tlim = {tlim!r}", "ndiag = 1000000"],
-              "hydro": hydro, "problem": prob}
+        prob += [
+            "user_srcs = true",
+            "potential = sin",
+            f"phi0 = {float(potential[0])!r}",
+            f"wavelength = {float(potential[1])!r}",
+            f"axis = {int(potential[2])}",
+        ]
+    blocks = {
+        "job": [f"basename = {basename}"],
+        "mesh": mesh,
+        "meshblock": [f"nx{a + 1} = {block[a]}" for a in range(3)],
+        "time": [
+            "evolution = dynamic",
+            f"integrator = {integrator}",
+            f"cfl_number = {cfl!r}",
+            "nlim = -1",
+            f"tlim = {tlim!r}",
+            "ndiag = 1000000",
+        ],
+        "hydro": hydro,
+        "problem": prob,
+    }
     if accel:
-        blocks["hydro_srcterms"] = ["const_accel = true", f"const_accel_dir = {accel[0]}",
-                                    f"const_accel_val = {accel[1]!r}"]
+        blocks["hydro_srcterms"] = [
+            "const_accel = true",
+            f"const_accel_dir = {accel[0]}",
+            f"const_accel_val = {accel[1]!r}",
+        ]
     if gravity is not None:
         if any(b & (b - 1) or b != block[0] for b in block):
-            raise ValueError(f"MeshBlock {block}: AthenaK multigrid needs cubic power-of-two MeshBlocks")
-        blocks["gravity"] = [f"four_pi_G = {float(gravity)!r}", "full_multigrid = true", "threshold = 0.0",
-                             "mg_nghost = 1"]
+            raise ValueError(
+                f"MeshBlock {block}: AthenaK multigrid needs cubic power-of-two MeshBlocks"
+            )
+        blocks["gravity"] = [
+            f"four_pi_G = {float(gravity)!r}",
+            "full_multigrid = true",
+            "threshold = 0.0",
+            "mg_nghost = 1",
+        ]
         blocks.setdefault("hydro_srcterms", []).append("self_gravity = true")
     if hst_dt:
         blocks["output1"] = ["file_type = hst", f"dt = {hst_dt!r}", "data_format = %25.17e"]

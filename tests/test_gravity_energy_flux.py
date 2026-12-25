@@ -2,6 +2,7 @@
 Phi = (Phi^n + Phi^n+1)/2 (Mullen, Hanawa & Gammie 2020, eq. 57-68), half to each side or (next to a cell that would
 lose half its internal energy) all to the donor cell, so E_kin + E_th + W is conserved to the Poisson solve's
 tolerance with no pressure floor. A7 / A8 problems in flux mode; historical kick baselines stay explicit in the A7 / A8 files."""
+
 import functools
 from dataclasses import replace
 
@@ -28,7 +29,7 @@ MC_BOUNDS = {
     # 1.98e-6 7.62e-6 5.53e-5 6.29e-5 7.74e-5 5.92e-5 5.51e-5 ... 5.47e-5 at t = 3
 }
 # |dE| / |E0| at solve tol 1e-4 / round-off at 1e-10 (Evrard 32, to t = 1.5)
-SOLVE_BOUND = {1e-4: 5.7e-5, 1e-10: 5.8e-11}     # 4.35e-5, 4.42e-11
+SOLVE_BOUND = {1e-4: 5.7e-5, 1e-10: 5.8e-11}  # 4.35e-5, 4.42e-11
 # energy the positivity limiter moved (conservatively) / |E0| by t = 3: 2.49e-4 at 32 (5 steps), none at 64
 MOVED_BOUND = {32: 3.3e-4, 64: 0.0}
 
@@ -60,19 +61,25 @@ def run(cfg, U0, times, mesh=None, faces=None):
     def tracked(proj):
         def f(U, a):
             out = proj(U, a)
-            added[0] += float(jnp.sum(out[-1]) - jnp.sum(U[-1])) * h ** 3
+            added[0] += float(jnp.sum(out[-1]) - jnp.sum(U[-1])) * h**3
             return out
+
         return f
+
     physics.projections[:] = [tracked(p) for p in physics.projections]
-    state = initial_state(Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), physics.hydro.sharding)), physics)
+    state = initial_state(
+        Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), physics.hydro.sharding)), physics
+    )
     state = physics.gravity.init(state)
     e0 = sum(self_gravity_energies(np.asarray(U0), h, cfg.GRAVITATIONAL_G))
     rows, moved = [], 0.0
 
     def eth(U):
         return U[-1] - 0.5 * (U[1] ** 2 + U[2] ** 2 + U[3] ** 2) / U[0]
+
     e_min0 = float(eth(np.asarray(U0)).min())
     from luna.setup.face_report import FaceLog
+
     log = FaceLog(cfg, physics.hydro.grid, is_main=False)
     for t_end in times:
         while state.t < t_end:
@@ -80,15 +87,25 @@ def run(cfg, U0, times, mesh=None, faces=None):
             reports = []
             state = step(state, dt, t_new, physics, reports=reports)
             log.push(reports[0], state.step, float(t_new))
-            log.flush()                                   # refuses an unphysical face unless allowed
-            physics.gravity.check(state)                  # as the production loop (evolve.py)
+            log.flush()  # refuses an unphysical face unless allowed
+            physics.gravity.check(state)  # as the production loop (evolve.py)
             moved += float(state.stats.get("flux_moved", 0.0))
         U = np.asarray(state.U)
         assert np.isfinite(U).all(), f"non-finite state at t={t_end}"
         de = sum(self_gravity_energies(U, h, cfg.GRAVITATIONAL_G)) - e0
-        dp = max(abs(U[1 + d].sum() - U0[1 + d].sum()) for d in range(3)) / np.sqrt(U0[0].sum() * U0[-1].sum())
-        rows.append((t_end, abs(de) / abs(e0), abs(de - added[0]) / abs(e0), float(dp),
-                     float(eth(U).min()) / e_min0, moved / abs(e0)))
+        dp = max(abs(U[1 + d].sum() - U0[1 + d].sum()) for d in range(3)) / np.sqrt(
+            U0[0].sum() * U0[-1].sum()
+        )
+        rows.append(
+            (
+                t_end,
+                abs(de) / abs(e0),
+                abs(de - added[0]) / abs(e0),
+                float(dp),
+                float(eth(U).min()) / e_min0,
+                moved / abs(e0),
+            )
+        )
     check_faces(cfg, log.total, faces)
     return rows, U
 
@@ -105,8 +122,14 @@ def evrard_cfg(n, **kw):
 @functools.lru_cache(maxsize=None)
 def evrard(n, times=TIMES, **kw):
     from luna.ic_generation.ic import initial_conditions
+
     cfg = evrard_cfg(n, **dict(kw))
-    return run(cfg, np.asarray(initial_conditions(cfg)), times, faces=FACES_MC.get(n) if cfg.LIMITER == 1 else None)[0]
+    return run(
+        cfg,
+        np.asarray(initial_conditions(cfg)),
+        times,
+        faces=FACES_MC.get(n) if cfg.LIMITER == 1 else None,
+    )[0]
 
 
 @pytest.mark.parametrize("n", list(BOUNDS))
@@ -115,7 +138,9 @@ def test_evrard_flux_energy(n):
     is bounded (none at 64); kick mode measures 3.0 / 1.5 at t = 3."""
     rows = evrard(n)
     for t, err, _, _, emin, moved in rows:
-        print(f"MEASURED evrard flux N={n} t={t} |dE/E0|={err:.4g} min e_th/e_th0={emin:.3g} limiter {moved:.3g}")
+        print(
+            f"MEASURED evrard flux N={n} t={t} |dE/E0|={err:.4g} min e_th/e_th0={emin:.3g} limiter {moved:.3g}"
+        )
     for (t, err, *_), b in zip(rows, BOUNDS[n]):
         check(f"evrard flux N={n} t={t} |dE/E0|", err, b)
     assert min(r[4] for r in rows) > 0.0
@@ -150,12 +175,15 @@ def test_kick_misses_the_flux_bound():
 def test_flux_bound_catches_one_sided_potential(monkeypatch):
     """Teeth: the face work from Phi^n+1 alone instead of the step average (the centring eq. 59 asks for)."""
     import luna.gravity.backend as backend
+
     real = backend.flux_work_body
 
     def one_sided(psi0, psi1, s0, s1, F, dt, inv_dx, pad, donor=None):
         return real(psi1, psi1, s1, s1, F, dt, inv_dx, pad, donor)
+
     monkeypatch.setattr(backend, "flux_work_body", one_sided)
     from luna.ic_generation.ic import initial_conditions
+
     cfg = evrard_cfg(32, gravity_warm_tol=1e-10, gravity_warm_max_cycles=40)
     rows = run(cfg, np.asarray(initial_conditions(cfg)), TIMES[:2])[0]
     print(f"MEASURED one-sided potential |dE|/|E0| = {rows[-1][1]:.3g}")
@@ -165,6 +193,7 @@ def test_flux_bound_catches_one_sided_potential(monkeypatch):
 def test_flux_refuses_an_unconverged_solve():
     """The warm solve stopping at gravity_warm_max_cycles above gravity_warm_tol is an energy error: refused."""
     from luna.ic_generation.ic import initial_conditions
+
     cfg = evrard_cfg(32, gravity_warm_tol=1e-12, gravity_warm_max_cycles=1)
     with pytest.raises(RuntimeError, match="warm solve stopped at 1 cycles"):
         run(cfg, np.asarray(initial_conditions(cfg)), TIMES[:1])
@@ -174,16 +203,18 @@ def test_half_split_alone_goes_negative(monkeypatch):
     """Teeth: without the donor faces and the limiter (FLUX_ETH_KEEP -> -inf) the half split takes the cold Evrard
     ambient at 32^3 to a negative internal energy (it NaNs at the first step or the bounce)."""
     import luna.gravity.backend as backend
+
     monkeypatch.setattr(backend, "FLUX_ETH_KEEP", -1e300)
     from luna.ic_generation.ic import initial_conditions
+
     cfg = evrard_cfg(32)
     try:
         rows = run(cfg, np.asarray(initial_conditions(cfg)), TIMES[:5])[0]
-    except RuntimeError as e:                            # require_finite (run_report.py:105) on the NaN dt
+    except RuntimeError as e:  # require_finite (run_report.py:115) on the NaN dt
         print(f"MEASURED half split alone: {str(e)[:100]}")
         assert str(e).startswith("non-finite dt at step "), str(e)
         return
-    except AssertionError as e:                          # run()'s own finiteness check
+    except AssertionError as e:  # run()'s own finiteness check
         print(f"MEASURED half split alone: {str(e)[:100]}")
         assert str(e).startswith("non-finite state at t="), str(e)
         return
@@ -193,7 +224,7 @@ def test_half_split_alone_goes_negative(monkeypatch):
 
 
 # a random smooth self-gravitating box: no symmetry, warm gas, no floor
-TURB_BOUND = 2.7e-8                   # 2.06e-8 (kick at 32: see the MEASURED line of the teeth below)
+TURB_BOUND = 2.7e-8  # 2.06e-8 (kick at 32: see the MEASURED line of the teeth below)
 
 
 def turb_U(n, seed=7):
@@ -202,17 +233,35 @@ def turb_U(n, seed=7):
     kk = np.sqrt(k[:, None, None] ** 2 + k[None, :, None] ** 2 + k[None, None, :] ** 2)
 
     def field():
-        f = np.real(np.fft.ifftn(np.fft.fftn(rng.standard_normal((n, n, n))) * ((kk > 0) & (kk <= 4))))
+        f = np.real(
+            np.fft.ifftn(np.fft.fftn(rng.standard_normal((n, n, n))) * ((kk > 0) & (kk <= 4)))
+        )
         return f / np.abs(f).max()
+
     rho = 1.0 + 0.3 * field()
     v = [0.3 * field() for _ in range(3)]
     p = np.full_like(rho, 0.36 / (5 / 3))
-    return np.stack([rho, *(rho * vi for vi in v), p / (2 / 3) + 0.5 * rho * sum(vi * vi for vi in v)])
+    return np.stack(
+        [rho, *(rho * vi for vi in v), p / (2 / 3) + 0.5 * rho * sum(vi * vi for vi in v)]
+    )
 
 
 def turb_cfg(n, **kw):
-    base = dict(test_problem="Jeans-Instability-3D", SPATIAL_DIMENSION=3, Nx=n, Ny=n, Nz=n, Lx=1.0, Ly=1.0, Lz=1.0,
-                BOUNDARY=0, gamma=5 / 3, SELF_GRAVITY=True, GRAVITATIONAL_G=1.0, gravity_energy="flux")
+    base = dict(
+        test_problem="Jeans-Instability-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=n,
+        Ny=n,
+        Nz=n,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        BOUNDARY=0,
+        gamma=5 / 3,
+        SELF_GRAVITY=True,
+        GRAVITATIONAL_G=1.0,
+        gravity_energy="flux",
+    )
     return accuracy_cfg(**{**base, **kw})
 
 
@@ -235,17 +284,20 @@ def test_turbulent_box_kick_misses_the_flux_bound():
 
 def test_turbulent_box_momentum_is_the_kicks():
     """Momentum takes the same cell-centred kick in both modes: its drift (the solve's residual) is the kick's."""
-    dp = {m: max(r[3] for r in run(turb_cfg(32, gravity_energy=m), turb_U(32), (0.25,))[0]) for m in ("kick", "flux")}
+    dp = {
+        m: max(r[3] for r in run(turb_cfg(32, gravity_energy=m), turb_U(32), (0.25,))[0])
+        for m in ("kick", "flux")
+    }
     print(f"MEASURED turbulent box max |dP|/sqrt(ME) kick {dp['kick']:.3g} flux {dp['flux']:.3g}")
     assert dp["flux"] <= 2.0 * dp["kick"] + 1e-15
 
 
 # A7 in flux mode: {(njeans, scheme): {N: L1}}, 1.3x measured; kick-mode bounds in test_gravity_jeans_wave
 JEANS_L1 = {
-    (0.5, "hllc-minmod"): {32: 0.11, 64: 0.026},    # 0.0821, 0.0197: kick's to 4 digits
-    (0.5, "hllc-mc"): {32: 0.029, 64: 0.0034},      # 0.0223, 0.00257
-    (1.5, "hllc-minmod"): {32: 0.087, 64: 0.021},   # 0.0666, 0.0157 (kick 0.0683, 0.0160)
-    (1.5, "hllc-mc"): {32: 0.054, 64: 0.012},       # 0.0413, 0.00932 (kick 0.0430, 0.00964)
+    (0.5, "hllc-minmod"): {32: 0.11, 64: 0.026},  # 0.0821, 0.0197: kick's to 4 digits
+    (0.5, "hllc-mc"): {32: 0.029, 64: 0.0034},  # 0.0223, 0.00257
+    (1.5, "hllc-minmod"): {32: 0.087, 64: 0.021},  # 0.0666, 0.0157 (kick 0.0683, 0.0160)
+    (1.5, "hllc-mc"): {32: 0.054, 64: 0.012},  # 0.0413, 0.00932 (kick 0.0430, 0.00964)
 }
 
 
@@ -272,6 +324,7 @@ def test_pallas_flux_kick_is_the_xla_kick(dtype):
 
     from luna.gravity import kick_pallas
     from luna.gravity.backend import _flux_kick_fn, kick_gas_flux_body
+
     rng = np.random.default_rng(3)
     U = jnp.asarray(rng.random((5, 8, 8, 64)) + 0.5, dtype)
     g = tuple(jnp.asarray(rng.standard_normal((8, 8, 64)), dtype) for _ in range(3))
@@ -280,7 +333,7 @@ def test_pallas_flux_kick_is_the_xla_kick(dtype):
     b = np.asarray(jax.jit(kick_gas_flux_body)(U, g, 0.7, 0.013, dE))
     assert a.dtype == b.dtype == np.dtype(dtype) and np.abs(b - np.asarray(U)).max() > 0.0
     np.testing.assert_array_equal(a, b)
-    assert _flux_kick_fn("pallas", True) is kick_gas_flux_body          # autodiff: XLA
+    assert _flux_kick_fn("pallas", True) is kick_gas_flux_body  # autodiff: XLA
     with pytest.raises(ValueError, match="gravity_kernel='pallas'"):
         _flux_kick_fn("pallas", False)(U, tuple(q.astype("float16") for q in g), 0.7, 0.013, dE)
 
@@ -288,16 +341,19 @@ def test_pallas_flux_kick_is_the_xla_kick(dtype):
 def _one_mesh():
     import jax
     from jax.sharding import Mesh
+
     return Mesh(np.array(jax.devices()[:1]).reshape(1, 1, 1), ("x", "y", "z"))
 
 
 def _block_mesh():
     import jax
+
     if jax.device_count() < 2:
         pytest.skip("needs 2 or more devices")
     from luna.gravity.particle_mesh_blocks import make_block_mesh
+
     pdims = (2, 2, 2) if jax.device_count() >= 8 else (2, 1, 1)
-    return make_block_mesh(jax.devices()[:int(np.prod(pdims))], pdims)
+    return make_block_mesh(jax.devices()[: int(np.prod(pdims))], pdims)
 
 
 @pytest.mark.parametrize("amp", (1e-3, 1.0), ids=("local", "limited"))
@@ -316,6 +372,7 @@ def test_flux_close_sharded_is_one_device(iso, amp):
     from luna.setup.hydro import build_hydro
     from luna.setup.mesh import DENSE
     from luna.setup.run_kind import GAS
+
     mesh8 = _block_mesh()
     n = 16
     over = dict(BOUNDARY=4, POISSON_BOUNDARY=3) if iso else {}
@@ -330,7 +387,9 @@ def test_flux_close_sharded_is_one_device(iso, amp):
         U1, F = hyd.step_flux(Ul, 1e-3)
         sh = NamedSharding(mesh, P("x", "y", "z"))
         rng = np.random.default_rng(1)
-        psi0, psi1, W1 = (jax.device_put(jnp.asarray(amp * rng.standard_normal((n, n, n))), sh) for _ in range(3))
+        psi0, psi1, W1 = (
+            jax.device_put(jnp.asarray(amp * rng.standard_normal((n, n, n))), sh) for _ in range(3)
+        )
         g = grav.backend.grad(psi1, 2)
         U2, moved = grav.backend.close_flux(U1, g, 1.0, 5e-4, psi0, psi1, 1.0, F, W1, 1e-3)
         out.append((np.asarray(U1), np.asarray(U2), float(moved)))
@@ -347,12 +406,16 @@ def test_flux_close_sharded_is_one_device(iso, amp):
 def test_flux_sharded_run_is_one_device():
     """A short flux-mode run on a block mesh equals one device to the solve's layout round-off."""
     mesh8 = _block_mesh()
-    cfg = turb_cfg(16, gravity_warm_tol=0.0, gravity_proper_mixed=False, gravity_warm_extrapolate=False)
+    cfg = turb_cfg(
+        16, gravity_warm_tol=0.0, gravity_proper_mixed=False, gravity_warm_extrapolate=False
+    )
     U0 = turb_U(16)
     r1, U1 = run(cfg, U0, (0.05,))
     r8, U8 = run(cfg, U0, (0.05,), mesh=mesh8)
     rel = np.abs(U1 - U8).max() / np.abs(U1).max()
-    print(f"MEASURED flux sharded vs one device max rel diff {rel:.3g}, |dE/E0| {r1[0][1]:.3g} / {r8[0][1]:.3g}")
+    print(
+        f"MEASURED flux sharded vs one device max rel diff {rel:.3g}, |dE/E0| {r1[0][1]:.3g} / {r8[0][1]:.3g}"
+    )
     assert rel < 1e-10
 
 
@@ -366,6 +429,7 @@ def _traced_step(energy, n=16, dt=1e-3):
     from luna.setup.mesh import DENSE
     from luna.setup.run_kind import GAS
     from luna.setup.state import State
+
     cfg = turb_cfg(n, autodiff_mode=True, gravity_warm_tol=0.0, gravity_energy=energy)
     mesh = _one_mesh()
     hyd = build_hydro(cfg, mesh, is_main=False)
@@ -380,6 +444,7 @@ def _traced_step(energy, n=16, dt=1e-3):
         else:
             st = st.update(U=hyd.step(st.U, dt))
         return grav.after(st, 0.5 * dt, dt).U
+
     return step, grav
 
 
@@ -387,21 +452,28 @@ def test_flux_close_adjoint_is_the_transpose():
     """<J v, w> == <v, J^T w> for the closing flux kick in all its inputs (U, psi0, psi1, F, W1): round-off."""
     import jax
     import jax.numpy as jnp
+
     _, grav = _traced_step("flux")
     n, rng = 16, np.random.default_rng(4)
-    r = lambda *s: jnp.asarray(rng.standard_normal(s))          # noqa: E731
+    r = lambda *s: jnp.asarray(rng.standard_normal(s))  # noqa: E731
     U = jnp.asarray(turb_U(n))
     x = (U, r(n, n, n), r(n, n, n), (r(n + 1, n, n), r(n, n + 1, n), r(n, n, n + 1)), r(n, n, n))
 
     def f(x):
         U, psi0, psi1, F, W1 = x
-        return grav.backend.close_flux(U, grav.backend.grad(psi1, 2), 1.0, 5e-4, psi0, psi1, 1.0, F, W1, 1e-3)[0]
+        return grav.backend.close_flux(
+            U, grav.backend.grad(psi1, 2), 1.0, 5e-4, psi0, psi1, 1.0, F, W1, 1e-3
+        )[0]
+
     v = jax.tree_util.tree_map(lambda a: jnp.asarray(rng.standard_normal(a.shape)), x)
     w = r(5, n, n, n)
     _, Jv = jax.jvp(f, (x,), (v,))
     (JTw,) = jax.vjp(f, x)[1](w)
     a = float(jnp.vdot(Jv, w))
-    b = sum(float(jnp.vdot(p, q)) for p, q in zip(jax.tree_util.tree_leaves(v), jax.tree_util.tree_leaves(JTw)))
+    b = sum(
+        float(jnp.vdot(p, q))
+        for p, q in zip(jax.tree_util.tree_leaves(v), jax.tree_util.tree_leaves(JTw))
+    )
     print(f"MEASURED flux close transpose {abs(a - b) / abs(a):.2g}")
     assert abs(a - b) <= 1e-12 * abs(a)
 
@@ -411,6 +483,7 @@ def test_flux_gradient_matches_finite_differences():
     limit both)."""
     import jax
     import jax.numpy as jnp
+
     U = jnp.asarray(turb_U(16))
     rng = np.random.default_rng(2)
     u = jnp.asarray(rng.standard_normal(U.shape)) * 1e-3 * U
@@ -427,10 +500,18 @@ def test_flux_gradient_matches_finite_differences():
     assert rel["flux"] <= 2.0 * rel["kick"] + 1e-9
 
 
-@pytest.mark.parametrize("over,why", [
-    (dict(sinks_enabled=True), "sinks"), (dict(sil_weights="w.npz"), "SiL corrector"),
-    (dict(cosmo_rho_floor=1e-3), "cosmo_rho_floor=0"), (dict(cc85_enabled=True), "no cc85 wind"),
-    (dict(hydro_fused=True), "hydro_fused"), (dict(ORDER=0), "ORDER=1"), (dict(SELF_GRAVITY=False), "SELF_GRAVITY")])
+@pytest.mark.parametrize(
+    "over,why",
+    [
+        (dict(sinks_enabled=True), "sinks"),
+        (dict(sil_weights="w.npz"), "SiL corrector"),
+        (dict(cosmo_rho_floor=1e-3), "cosmo_rho_floor=0"),
+        (dict(cc85_enabled=True), "no cc85 wind"),
+        (dict(hydro_fused=True), "hydro_fused"),
+        (dict(ORDER=0), "ORDER=1"),
+        (dict(SELF_GRAVITY=False), "SELF_GRAVITY"),
+    ],
+)
 def test_flux_refuses_what_it_cannot_run(over, why):
     with pytest.raises(ValueError, match=why):
         replace(turb_cfg(16), **over).validate()
@@ -479,7 +560,7 @@ def run_isolated(n, times):
 
     def booked_step_flux(U, dt):
         U1, F = step_flux(U, dt)
-        booked[0] += float(jnp.sum(U1[-1]) - jnp.sum(U[-1])) * h ** 3
+        booked[0] += float(jnp.sum(U1[-1]) - jnp.sum(U[-1])) * h**3
         return U1, F
 
     def booked_close_flux(U, g, s, hh, psi0, psi1, s0, F, W1, dt):
@@ -487,21 +568,34 @@ def run_isolated(n, times):
         tot = 0.0
         for d in range(3):
             Fd = np.asarray(F[d])
-            lo, hi, fl, fh = [slice(1, -1)] * 3, [slice(1, -1)] * 3, [slice(None)] * 3, [slice(None)] * 3
+            lo, hi, fl, fh = (
+                [slice(1, -1)] * 3,
+                [slice(1, -1)] * 3,
+                [slice(None)] * 3,
+                [slice(None)] * 3,
+            )
             lo[d], hi[d], fl[d], fh[d] = 0, -1, 0, -1
-            tot += float(np.sum(Fd[tuple(fl)] * pp[tuple(lo)]) - np.sum(Fd[tuple(fh)] * pp[tuple(hi)]))
-        booked[0] += tot * dt * h ** 2
+            tot += float(
+                np.sum(Fd[tuple(fl)] * pp[tuple(lo)]) - np.sum(Fd[tuple(fh)] * pp[tuple(hi)])
+            )
+        booked[0] += tot * dt * h**2
         return close_flux(U, g, s, hh, psi0, psi1, s0, F, W1, dt)
+
     physics.hydro.step_flux, gb.close_flux = booked_step_flux, booked_close_flux
 
     def energy(U):
         """K + E_th + 1/2 sum rho psi dV, psi from FMG then 40 warm cycles."""
-        src, _ = gb.source(jax.device_put(jnp.asarray(U), physics.hydro.sharding), None, None, None, None)
+        src, _ = gb.source(
+            jax.device_put(jnp.asarray(U), physics.hydro.sharding), None, None, None, None
+        )
         psi = gb.solve(src, None)
         for _ in range(40):
             psi = gb.solve(src, psi)
-        return float(U[-1].sum() * h ** 3 + 0.5 * np.sum(U[0] * np.asarray(psi)) * h ** 3)
-    state = initial_state(Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), physics.hydro.sharding)), physics)
+        return float(U[-1].sum() * h**3 + 0.5 * np.sum(U[0] * np.asarray(psi)) * h**3)
+
+    state = initial_state(
+        Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), physics.hydro.sharding)), physics
+    )
     state = physics.gravity.init(state)
     e0, rows = energy(U0), []
     for t_end in times:
@@ -525,7 +619,9 @@ def test_evrard_flux_isolated_energy_is_booked_gpu():
         print(f"MEASURED evrard flux isolated 64 t={t} |dE/E0|={err:.4g} booked {err_b:.4g}")
     for (t, err, err_b), b in zip(rows, ISO_BOUNDS):
         check(f"evrard flux isolated 64 t={t} |dE - booked|/|E0|", err_b, b)
-        assert err > b, f"t={t}: unbooked {err:.3g} within the booked bound {b:.3g}: the booking has no teeth"
+        assert err > b, (
+            f"t={t}: unbooked {err:.3g} within the booked bound {b:.3g}: the booking has no teeth"
+        )
 
 
 # mass and energy put in between steps (the AMUSE worker's feedback), booked at the injection: 1.03e-7 (A100, job
@@ -540,11 +636,13 @@ def run_injected(n, refresh, t_end=0.5, t_inj=(0.1, 0.2, 0.3)):
 
     from amuse_luna.stepper import build
     from luna.sources.feedback import inject_energy
+
     cfg = turb_cfg(n)
     h = 1.0 / n
 
     def energy(U):
         return sum(self_gravity_energies(np.asarray(U), h, 1.0))
+
     ls = build(cfg, U0=turb_U(n))
     e0, booked = energy(ls.U), 0.0
     for k, t in enumerate(t_inj):
@@ -569,12 +667,23 @@ def test_injected_mass_gets_a_fresh_potential():
     assert stale > 100 * INJECT_BOUND, f"the old potential gives {stale:.3g}: the test has no teeth"
 
 
-@pytest.mark.parametrize("override", [
-    {}, {"SELF_GRAVITY": False}, {"SPATIAL_DIMENSION": 2}, {"ORDER": 0},
-    {"hydro_fused": True}, {"hydro_kernel": "pallas"}, {"AMR": True},
-    {"CosmologicalIntegration": True}, {"run": "dm"}, {"sinks_enabled": True},
-    {"chemistry": "net5"}, {"hydro_kernel": "auto"},
-])
+@pytest.mark.parametrize(
+    "override",
+    [
+        {},
+        {"SELF_GRAVITY": False},
+        {"SPATIAL_DIMENSION": 2},
+        {"ORDER": 0},
+        {"hydro_fused": True},
+        {"hydro_kernel": "pallas"},
+        {"AMR": True},
+        {"CosmologicalIntegration": True},
+        {"run": "dm"},
+        {"sinks_enabled": True},
+        {"chemistry": "net5"},
+        {"hydro_kernel": "auto"},
+    ],
+)
 def test_auto_energy_selection(override):
     from luna.setup.gravity_energy import resolve_gravity_energy
     from luna.template_config import Config
@@ -582,7 +691,9 @@ def test_auto_energy_selection(override):
     cfg = replace(Config(), SELF_GRAVITY=True, SPATIAL_DIMENSION=3)
     cfg = replace(cfg, **override)
     supported = not override or override in ({"hydro_kernel": "auto"}, {"hydro_kernel": "pallas"})
-    explicit_only = override == {"CosmologicalIntegration": True}     # runs when asked, 'auto' stays 'kick'
+    explicit_only = override == {
+        "CosmologicalIntegration": True
+    }  # runs when asked, 'auto' stays 'kick'
     assert cfg.gravity_energy == "auto"
     assert resolve_gravity_energy(cfg) == ("flux" if supported else "kick")
     assert resolve_gravity_energy(replace(cfg, gravity_energy="kick")) == "kick"
@@ -606,8 +717,14 @@ def test_energy_defaults_and_historical_baselines():
 
 
 # ---- the Pallas hydro kernels' face mass fluxes (goal: flux mode with hydro_kernel='pallas') ----------
-@pytest.mark.parametrize("mode", ("fp64", pytest.param("fp32", marks=pytest.mark.precision("fp32")),
-                                  pytest.param("mixed", marks=pytest.mark.precision("mixed"))))
+@pytest.mark.parametrize(
+    "mode",
+    (
+        "fp64",
+        pytest.param("fp32", marks=pytest.mark.precision("fp32")),
+        pytest.param("mixed", marks=pytest.mark.precision("mixed")),
+    ),
+)
 @pytest.mark.parametrize("limiter", (0, 1))
 def test_pallas_mass_flux_is_the_xla_mass_flux(mode, limiter):
     """3-D: fused and split kernels' F_rho == the XLA wide step's, and asking for the fluxes leaves dU unchanged:
@@ -618,6 +735,7 @@ def test_pallas_mass_flux_is_the_xla_mass_flux(mode, limiter):
     from luna.hydro import muscl_hancock_pallas as mhp
     from luna.hydro.muscl_hancock import _muscl_hancock_3d
     from tests.test_hydro_pallas import GAMMA, GPU, _SHAPES, _prims_nd
+
     shape = _SHAPES[3]
     W = _prims_nd(shape)
     if mode == "fp32":
@@ -625,14 +743,30 @@ def test_pallas_mass_flux_is_the_xla_mass_flux(mode, limiter):
     Wp = jnp.pad(W, [(0, 0)] + [(2, 2)] * 3, mode="wrap")
     dt, inv = 0.2 / max(shape) / 3.0, tuple(float(n) for n in shape)
     r32 = mode == "mixed"
-    _, Fx = jax.jit(lambda Wp: _muscl_hancock_3d(Wp, dt, gamma=GAMMA, limiter=limiter, riemann_solver="hllc",
-                                                 inv_dx=inv[0], inv_dy=inv[1], inv_dz=inv[2], boundary=0,
-                                                 wide=True, recon32=r32, mass_flux=True))(Wp)
+    _, Fx = jax.jit(
+        lambda Wp: _muscl_hancock_3d(
+            Wp,
+            dt,
+            gamma=GAMMA,
+            limiter=limiter,
+            riemann_solver="hllc",
+            inv_dx=inv[0],
+            inv_dy=inv[1],
+            inv_dz=inv[2],
+            boundary=0,
+            wide=True,
+            recon32=r32,
+            mass_flux=True,
+        )
+    )(Wp)
     tol = 1e-12 if mode == "fp64" else 1e-6
     for split in (False, True):
+
         def pal(Wp, m):
-            return mhp.divergence(Wp, dt, gamma=GAMMA, inv=inv, recon32=r32, split=split, limiter=limiter,
-                                  mass_flux=m)
+            return mhp.divergence(
+                Wp, dt, gamma=GAMMA, inv=inv, recon32=r32, split=split, limiter=limiter, mass_flux=m
+            )
+
         dU, Fp = jax.jit(lambda Wp: pal(Wp, True))(Wp)
         dU0 = jax.jit(lambda Wp: pal(Wp, False))(Wp)
         if GPU:
@@ -640,7 +774,10 @@ def test_pallas_mass_flux_is_the_xla_mass_flux(mode, limiter):
         assert np.abs(np.asarray(dU) - np.asarray(dU0)).max() <= tol * np.abs(np.asarray(dU0)).max()
         for d in range(3):
             a, b = np.asarray(Fx[d]), np.asarray(Fp[d])
-            assert a.shape == b.shape == tuple(n + (k == d) for k, n in enumerate(shape)) and a.dtype == b.dtype
+            assert (
+                a.shape == b.shape == tuple(n + (k == d) for k, n in enumerate(shape))
+                and a.dtype == b.dtype
+            )
             if GPU:
                 np.testing.assert_array_equal(b, a)
             assert np.abs(a - b).max() <= tol * np.abs(a).max()
@@ -653,12 +790,16 @@ def test_pallas_mass_flux_is_its_density_update(nd):
 
     from luna.hydro import muscl_hancock_pallas as mhp
     from tests.test_hydro_pallas import GAMMA, _SHAPES, _prims_nd
+
     shape = _SHAPES[nd]
     Wp = jax.numpy.pad(_prims_nd(shape), [(0, 0)] + [(2, 2)] * nd, mode="wrap")
     dt, inv = 0.2 / max(shape) / 3.0, tuple(float(n) for n in shape) + (1.0,) * (3 - nd)
     for split in (False, True):
-        dU, F = jax.jit(lambda Wp: mhp.divergence(Wp, dt, gamma=GAMMA, inv=inv, split=split, limiter=1,
-                                                  mass_flux=True))(Wp)
+        dU, F = jax.jit(
+            lambda Wp: mhp.divergence(
+                Wp, dt, gamma=GAMMA, inv=inv, split=split, limiter=1, mass_flux=True
+            )
+        )(Wp)
         div = sum(np.diff(-np.asarray(F[d]), axis=d) * inv[d] for d in range(nd))
         dr = np.asarray(dU)[0]
         assert np.abs(div - dr).max() <= 1e-12 * np.abs(dr).max()
@@ -673,6 +814,7 @@ def test_pallas_step_flux_is_the_xla_step_flux_gpu(iso):
     import jax.numpy as jnp
 
     from luna.setup.hydro import build_hydro
+
     n = 32
     over = dict(BOUNDARY=4, POISSON_BOUNDARY=3) if iso else {}
     U = jnp.asarray(turb_U(n))
@@ -695,14 +837,17 @@ def dm_ic(n, fdm=0.5, seed=11):
     kk = np.sqrt(k[:, None, None] ** 2 + k[None, :, None] ** 2 + k[None, None, :] ** 2)
 
     def field():
-        f = np.real(np.fft.ifftn(np.fft.fftn(rng.standard_normal((n, n, n))) * ((kk > 0) & (kk <= 4))))
+        f = np.real(
+            np.fft.ifftn(np.fft.fftn(rng.standard_normal((n, n, n))) * ((kk > 0) & (kk <= 4)))
+        )
         return (f / np.abs(f).max()).reshape(-1)
+
     dx = 1.0 / n
     x = (np.arange(n) + 0.5) * dx
     q = np.stack(np.meshgrid(x, x, x, indexing="ij"), axis=-1).reshape(-1, 3)
     pos = np.mod(q + 0.3 * dx * np.stack([field() for _ in range(3)], axis=-1), 1.0)
     vel = 0.3 * np.stack([field() for _ in range(3)], axis=-1)
-    return pos, vel, np.full(pos.shape[0], fdm * dx ** 3)
+    return pos, vel, np.full(pos.shape[0], fdm * dx**3)
 
 
 def run_dm(n, energy, t_end=0.25):
@@ -717,14 +862,18 @@ def run_dm(n, energy, t_end=0.25):
     from luna.setup.mesh import build_mesh, decomposition
     from luna.setup.run_kind import COUPLED
     from luna.setup.state import Particles
-    cfg = turb_cfg(n, run="gas+dm", gravity_energy=energy)      # validate() wants a MUSIC file for gas+dm
+
+    cfg = turb_cfg(
+        n, run="gas+dm", gravity_energy=energy
+    )  # validate() wants a MUSIC file for gas+dm
     layout = decomposition(cfg, COUPLED)
     mesh, _ = build_mesh(cfg, layout, COUPLED)
     U0 = turb_U(n)
     dm = Particles(*dm_ic(n))
     physics = assemble(cfg, mesh, COUPLED, layout, Initial(cfg=cfg, U=U0, dm=dm), is_main=False)
-    state = initial_state(Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), physics.hydro.sharding), dm=dm),
-                          physics)
+    state = initial_state(
+        Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), physics.hydro.sharding), dm=dm), physics
+    )
     grav = physics.gravity
     state = grav.init(state)
     h = 1.0 / n
@@ -737,7 +886,13 @@ def run_dm(n, energy, t_end=0.25):
 
     def energy_of(U, kdm, rho_dm):
         k, th, _ = self_gravity_energies(U, h, 1.0)
-        return k + th + kdm + self_gravity_energies(np.stack([U[0] + rho_dm] + [0 * U[0]] * 4), h, 1.0)[2]
+        return (
+            k
+            + th
+            + kdm
+            + self_gravity_energies(np.stack([U[0] + rho_dm] + [0 * U[0]] * 4), h, 1.0)[2]
+        )
+
     U, k0, r0 = parts(state)
     e0, own = energy_of(U, k0, r0), 0.0
     while state.t < t_end:
@@ -746,7 +901,7 @@ def run_dm(n, energy, t_end=0.25):
         state = step(state, dt, t_new, physics)
         grav.check(state)
         U, k1, r1 = parts(state)
-        own += k1 - k0 + float(np.sum((r1 - r0) * 0.5 * (psi0 + np.asarray(state.psi)))) * h ** 3
+        own += k1 - k0 + float(np.sum((r1 - r0) * 0.5 * (psi0 + np.asarray(state.psi)))) * h**3
         k0, r0 = k1, r1
     return (energy_of(U, k0, r0) - e0) / abs(e0), own / abs(e0)
 
@@ -757,9 +912,11 @@ def test_gas_dm_flux_energy():
     t = 0.75), it is the PM force (CIC-gathered 4th-order gradient) not being the gradient of the CIC potential."""
     err, own = run_dm(32, "flux")
     kick, own_k = run_dm(32, "kick")
-    print(f"MEASURED gas+dm 32 flux dE/|E0| {err:.3g} (particles' own {own:.3g}, rest {err - own:.3g}), "
-          f"kick {kick:.3g} ({own_k:.3g})")
-    check("gas+dm 32 flux |dE - particles' own| / |E0|", abs(err - own), 2.3e-9)     # 1.75e-9 (CPU)
+    print(
+        f"MEASURED gas+dm 32 flux dE/|E0| {err:.3g} (particles' own {own:.3g}, rest {err - own:.3g}), "
+        f"kick {kick:.3g} ({own_k:.3g})"
+    )
+    check("gas+dm 32 flux |dE - particles' own| / |E0|", abs(err - own), 2.3e-9)  # 1.75e-9 (CPU)
     assert abs(err) < abs(kick)
 
 
@@ -777,27 +934,42 @@ def test_flux_external_potential_and_booking_sharded_is_one_device():
     from luna.setup.hydro import build_hydro
     from luna.setup.mesh import DENSE
     from luna.setup.run_kind import GAS
+
     n = 16
     cfg = turb_cfg(n)
     U = jnp.asarray(turb_U(n))
     rng = np.random.default_rng(3)
-    host = [1e-3 * rng.standard_normal((n, n, n)) for _ in range(5)]      # psi0, psi1, W1, phi_ext, drho
+    host = [
+        1e-3 * rng.standard_normal((n, n, n)) for _ in range(5)
+    ]  # psi0, psi1, W1, phi_ext, drho
     out = []
     for mesh in (_one_mesh(), _block_mesh()):
         hyd = build_hydro(cfg, mesh, is_main=False)
         b = build_gravity(cfg, mesh, GAS, DENSE, ProperClock(0.0, 1.0), is_main=False).backend
         U1, F = hyd.step_flux(jax.device_put(U, hyd.sharding), 1e-3)
-        psi0, psi1, W1, ext, drho = (jax.device_put(jnp.asarray(a), NamedSharding(mesh, P("x", "y", "z")))
-                                     for a in host)
+        psi0, psi1, W1, ext, drho = (
+            jax.device_put(jnp.asarray(a), NamedSharding(mesh, P("x", "y", "z"))) for a in host
+        )
         g = b.grad(psi1, 2)
         plain = np.asarray(b.close_flux(U1, g, 1.0, 5e-4, psi0, psi1, 1.0, F, W1, 1e-3)[0])
-        zero = np.asarray(b.close_flux(U1, g, 1.0, 5e-4, psi0, psi1, 1.0, F, W1, 1e-3, phi_ext=0.0 * ext)[0])
-        with_ext = np.asarray(b.close_flux(U1, g, 1.0, 5e-4, psi0, psi1, 1.0, F, W1, 1e-3, phi_ext=ext)[0])
-        out.append((plain, zero, with_ext, float(b.booked_work(psi0, psi1, 1.0, 1.0, drho)),
-                    float(b.booked_work(psi0, psi1, 1.0, 1.0, drho, phi_ext=ext))))
+        zero = np.asarray(
+            b.close_flux(U1, g, 1.0, 5e-4, psi0, psi1, 1.0, F, W1, 1e-3, phi_ext=0.0 * ext)[0]
+        )
+        with_ext = np.asarray(
+            b.close_flux(U1, g, 1.0, 5e-4, psi0, psi1, 1.0, F, W1, 1e-3, phi_ext=ext)[0]
+        )
+        out.append(
+            (
+                plain,
+                zero,
+                with_ext,
+                float(b.booked_work(psi0, psi1, 1.0, 1.0, drho)),
+                float(b.booked_work(psi0, psi1, 1.0, 1.0, drho, phi_ext=ext)),
+            )
+        )
     d = host[4] - host[4].mean()
     phibar = 0.5 * (host[0] + host[1])
-    want = (float(np.sum(d * phibar)) / n ** 3, float(np.sum(d * (phibar + host[3]))) / n ** 3)
+    want = (float(np.sum(d * phibar)) / n**3, float(np.sum(d * (phibar + host[3]))) / n**3)
     for one, blocks in zip(out[0][:3], out[1][:3]):
         np.testing.assert_array_equal(one, blocks)
     np.testing.assert_array_equal(out[0][0], out[0][1])
@@ -807,7 +979,9 @@ def test_flux_external_potential_and_booking_sharded_is_one_device():
             assert abs(g_ - w) <= 1e-13 * abs(w), (g_, w)
 
 
-HOOK_BOUND = 1.8e-8          # |E + W - E0 - W0 - booked| / |E0| (32^3, t = 0.25): 1.35e-8 (CPU-8, job 31387079)
+HOOK_BOUND = (
+    1.8e-8  # |E + W - E0 - W0 - booked| / |E0| (32^3, t = 0.25): 1.35e-8 (CPU-8, job 31387079)
+)
 
 
 def run_hook(n, t_end=0.25, rate=0.2):
@@ -821,6 +995,7 @@ def run_hook(n, t_end=0.25, rate=0.2):
     from luna.setup.ics import Initial
     from luna.setup.mesh import build_mesh, decomposition
     from luna.setup.run_kind import run_kind
+
     cfg = turb_cfg(n)
     kind = run_kind(cfg)
     layout = decomposition(cfg, kind)
@@ -829,14 +1004,16 @@ def run_hook(n, t_end=0.25, rate=0.2):
     physics = assemble(cfg, mesh, kind, layout, Initial(cfg=cfg, U=U0), is_main=False)
     x = (np.arange(n) + 0.5) / n - 0.4
     X = np.meshgrid(x, x, x, indexing="ij")
-    bump = jnp.asarray(np.exp(-sum(c * c for c in X) / (2 * 0.08 ** 2)))
+    bump = jnp.asarray(np.exp(-sum(c * c for c in X) / (2 * 0.08**2)))
     sharding = physics.hydro.sharding
 
     def add_mass(state, h, dt):
         return state.update(U=jax.device_put(state.U.at[0].add(rate * dt * bump), sharding))
+
     physics.gravity.pre_solve.append(add_mass)
-    state = physics.gravity.init(initial_state(Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), sharding)),
-                                               physics))
+    state = physics.gravity.init(
+        initial_state(Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), sharding)), physics)
+    )
     h = 1.0 / n
     e0 = sum(self_gravity_energies(U0, h, 1.0))
     booked_w = booked_e = 0.0
@@ -854,6 +1031,8 @@ def test_pre_solve_mass_is_booked():
     """Mass a pre-solve op adds is seen by the closing solve and booked: E + W closes to the solve's tolerance with
     sum W_booked, which itself is >> the bound (the booking has teeth)."""
     err, booked = run_hook(32)
-    print(f"MEASURED flux pre-solve mass booked |dE - booked|/|E0| = {err:.3g}, booked W / |E0| = {booked:.3g}")
+    print(
+        f"MEASURED flux pre-solve mass booked |dE - booked|/|E0| = {err:.3g}, booked W / |E0| = {booked:.3g}"
+    )
     check("flux pre-solve mass |E - E0 - booked| / |E0|", err, HOOK_BOUND)
     assert booked > 100 * HOOK_BOUND

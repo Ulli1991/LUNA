@@ -25,8 +25,8 @@ import numpy as np
 import pytest
 
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
 pytestmark = pytest.mark.fast
 
@@ -34,12 +34,13 @@ N = 16
 L = 1.0
 GAMMA = 5.0 / 3.0
 G_SG = 1.0
-DT = 1.0e-3            # far below CFL: this is about derivatives, not accuracy
-TOL = 1.0e-11          # round-off at 16^3 in float64, not a fitted bound
+DT = 1.0e-3  # far below CFL: this is about derivatives, not accuracy
+TOL = 1.0e-11  # round-off at 16^3 in float64, not a fitted bound
 
 
 def _mesh():
     from jax.sharding import Mesh
+
     return Mesh(np.array(jax.devices()[:1]).reshape(1, 1, 1), ("x", "y", "z"))
 
 
@@ -53,7 +54,7 @@ def _smooth_state():
     vy = 0.05 * np.cos(2 * np.pi * X)
     vz = np.zeros_like(rho)
     p = 1.0 + 0.1 * np.cos(2 * np.pi * Y)
-    E = p / (GAMMA - 1.0) + 0.5 * rho * (vx ** 2 + vy ** 2 + vz ** 2)
+    E = p / (GAMMA - 1.0) + 0.5 * rho * (vx**2 + vy**2 + vz**2)
     return jnp.asarray(np.stack([rho, rho * vx, rho * vy, rho * vz, E]))
 
 
@@ -63,11 +64,27 @@ def _hydro_step(mesh, order=1, limiter=0, mass_flux=False):
     limiter is what production runs; mass_flux: (U, face mass fluxes)."""
     from luna.time_integration.integrators import create_muscl_hancock_modular_step
     from luna.utils.halo_exchange_shardmap import make_halo_shardmap
+
     dx, inv = L / N, N / L
     step = create_muscl_hancock_modular_step(
-        make_halo_shardmap(mesh, 3), GAMMA, order, limiter, dx, dx, dx,
-        inv, inv, inv, 0, 3, 0.4, riemann_solver="hllc", use_shardmap=True,
-        mesh=mesh, mass_flux=mass_flux)[1]
+        make_halo_shardmap(mesh, 3),
+        GAMMA,
+        order,
+        limiter,
+        dx,
+        dx,
+        dx,
+        inv,
+        inv,
+        inv,
+        0,
+        3,
+        0.4,
+        riemann_solver="hllc",
+        use_shardmap=True,
+        mesh=mesh,
+        mass_flux=mass_flux,
+    )[1]
     return lambda U: step(U, DT)
 
 
@@ -81,16 +98,27 @@ def _gravity_step(mesh, energy="kick"):
     from luna.setup.state import State
     from luna.template_config import Config
 
-    cfg = replace(Config(), SELF_GRAVITY=True, SPATIAL_DIMENSION=3,
-                  Nx=N, Ny=N, Nz=N, Lx=L, Ly=L, Lz=L, BOUNDARY=0,
-                  GRAVITATIONAL_G=G_SG, autodiff_mode=True, gravity_energy=energy)
+    cfg = replace(
+        Config(),
+        SELF_GRAVITY=True,
+        SPATIAL_DIMENSION=3,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=L,
+        Ly=L,
+        Lz=L,
+        BOUNDARY=0,
+        GRAVITATIONAL_G=G_SG,
+        autodiff_mode=True,
+        gravity_energy=energy,
+    )
     grav = build_gravity(cfg, mesh, GAS, DENSE, ProperClock(0.0, 1.0), is_main=False)
     hydro = _hydro_step(mesh, mass_flux=energy == "flux")
 
     def step(U):
-        st = State(U=U, t=jnp.asarray(0.0), a=jnp.asarray(1.0),
-                   step=jnp.asarray(0, jnp.int32))
-        st = grav.init(st)                  # the opening solve, as the runner does
+        st = State(U=U, t=jnp.asarray(0.0), a=jnp.asarray(1.0), step=jnp.asarray(0, jnp.int32))
+        st = grav.init(st)  # the opening solve, as the runner does
         st = grav.before(st, 0.5 * DT, DT)
         if energy == "flux":
             U1, F = hydro(st.U)
@@ -110,6 +138,7 @@ def _random_like(U, seed):
 # ---------------------------------------------------------------------------
 # 1. the adjoint is the transpose
 # ---------------------------------------------------------------------------
+
 
 def _dot_product_test(step, U, seed=0):
     """<J v, w> - <v, J^T w>, relative. Zero to round-off for any correct
@@ -159,14 +188,14 @@ def test_poisson_custom_vjp_is_the_transpose_of_the_solve():
     Nothing in the surveyed literature cross-checks a custom VJP against an
     independent rule for the same solve.
     """
-    from luna.gravity.poisson_diff import (solve_poisson_fmg_bidiff,
-                                           solve_poisson_fmg_diff)
+    from luna.gravity.poisson_diff import solve_poisson_fmg_bidiff, solve_poisson_fmg_diff
+
     rng = np.random.default_rng(5)
     dx = L / N
 
     def source(seed):
         r = jnp.asarray(rng.normal(size=(N, N, N)))
-        return r - jnp.mean(r)          # solvable for both singular BCs
+        return r - jnp.mean(r)  # solvable for both singular BCs
 
     rho, v, w = source(0), source(1), source(2)
     out = {}
@@ -187,11 +216,13 @@ def test_poisson_custom_vjp_is_the_transpose_of_the_solve():
     assert out["Neumann"] < 1e-5, (
         f"Neumann transpose mismatch {out['Neumann']:.2e} (periodic is "
         f"{out['periodic']:.2e}): the reverse-only rule is not the transpose "
-        "of the solve under this boundary")
+        "of the solve under this boundary"
+    )
     assert out["Neumann"] > 10 * out["periodic"], (
         "the Neumann transpose is now as tight as the periodic one "
         f"({out['Neumann']:.2e} vs {out['periodic']:.2e}) -- if the boundary "
-        "adjoint was fixed, tighten this test instead of deleting it")
+        "adjoint was fixed, tighten this test instead of deleting it"
+    )
 
 
 @pytest.mark.slow
@@ -216,6 +247,7 @@ def test_forward_mode_through_the_reverse_only_solve_is_refused():
     solve_poisson_fmg_bidiff (custom_linear_solve), which the linearity test
     above uses. Pinned so the refusal stays a clear error."""
     from luna.gravity.poisson_diff import solve_poisson_fmg_diff
+
     rho = jnp.asarray(np.random.default_rng(0).normal(size=(8, 8, 8)))
     rho = rho - jnp.mean(rho)
     with pytest.raises(Exception) as e:
@@ -226,6 +258,7 @@ def test_forward_mode_through_the_reverse_only_solve_is_refused():
 # ---------------------------------------------------------------------------
 # 2. conservation fixes the gradient exactly
 # ---------------------------------------------------------------------------
+
 
 def test_total_mass_gradient_is_one_on_density_and_zero_elsewhere():
     """Total mass after a step equals total mass before, for every state, so
@@ -262,14 +295,14 @@ def test_total_energy_gradient_is_one_on_energy_and_zero_elsewhere():
 # 3. the Taylor remainder is second order
 # ---------------------------------------------------------------------------
 
+
 def _taylor_slope(step, U, seed=7):
     """Convergence order of ||S(U+eps v) - S(U) - eps J v||."""
     v = _random_like(U, seed)
     S0 = step(U)
     _, Jv = jax.jvp(step, (U,), (v,))
     eps = np.array([1e-4, 1e-5, 1e-6])
-    r = np.array([float(jnp.linalg.norm(step(U + e * v) - S0 - e * Jv))
-                  for e in eps])
+    r = np.array([float(jnp.linalg.norm(step(U + e * v) - S0 - e * Jv)) for e in eps])
     assert np.all(r > 0), "remainder is exactly zero: the step is not perturbed"
     return float(np.polyfit(np.log(eps), np.log(r), 1)[0])
 
@@ -280,6 +313,7 @@ def test_the_poisson_solve_is_linear_and_its_remainder_vanishes():
     merely second order, it is zero to round-off -- and the tangent equals the
     map applied to the perturbation. A wrong linearisation cannot hide."""
     from luna.gravity.poisson_diff import solve_poisson_fmg_bidiff
+
     rng = np.random.default_rng(0)
     rho = jnp.asarray(rng.normal(size=(N, N, N)))
     rho = rho - jnp.mean(rho)
@@ -310,16 +344,17 @@ def test_the_step_is_only_piecewise_differentiable(order):
 
     If someone makes the scheme smooth, this test should be moved, not
     deleted."""
-    slope = _taylor_slope(_hydro_step(_mesh(), order=order, limiter=0),
-                          _smooth_state())
+    slope = _taylor_slope(_hydro_step(_mesh(), order=order, limiter=0), _smooth_state())
     assert slope < 1.5, (
         f"order={order}: the step now converges at Taylor order {slope:.2f}; "
-        "if the scheme was made smooth, assert > 1.8 instead")
+        "if the scheme was made smooth, assert > 1.8 instead"
+    )
 
 
 # ---------------------------------------------------------------------------
 # 4. the chain rule across two steps
 # ---------------------------------------------------------------------------
+
 
 def test_two_step_jacobian_is_the_composition():
     """J(S2 o S1) v == J2 (J1 v): the rollout's derivative is the product of

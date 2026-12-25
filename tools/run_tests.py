@@ -58,6 +58,7 @@ submit/examples/nightly_tests.sbatch produces them.
 Environment: LUNA_TEST_BUDGET_S, LUNA_TEST_TIMEOUT_S, LUNA_TEST_REPORT.
 Exit status: 0 only when no selected file failed or timed out.
 """
+
 import argparse
 import datetime
 import glob
@@ -71,21 +72,26 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COSTS = os.path.join(ROOT, "tests", "tiers.json")
-LOCAL_COSTS = os.path.join(ROOT, "tests", ".costs.local.json")   # gitignored; --update-costs writes here
+LOCAL_COSTS = os.path.join(
+    ROOT, "tests", ".costs.local.json"
+)  # gitignored; --update-costs writes here
 DEFAULT_REPORT = os.path.join(ROOT, "test_report.json")
 ALLOWLIST = os.path.join(ROOT, "tests", "skip_allowlist.json")
-PLUGIN_DIR = os.path.join(ROOT, "tools", "pytest_plugins")   # luna_outcomes.py
-UNKNOWN_COST = 1e9          # an untimed file is slow until measured
+PLUGIN_DIR = os.path.join(ROOT, "tools", "pytest_plugins")  # luna_outcomes.py
+UNKNOWN_COST = 1e9  # an untimed file is slow until measured
 OUTCOMES = ("passed", "failed", "skipped", "xfailed", "xpassed", "error")
-RAN = ("passed", "failed", "xfailed", "xpassed", "error")       # the test body was reached
+RAN = ("passed", "failed", "xfailed", "xpassed", "error")  # the test body was reached
 # Coverage evidence: a test is covered only where it PASSED. A strict xfail that xfailed counts (its
 # registered bug raised the AssertionError it is scoped to: the expected, asserted outcome). xpassed does
 # not: under xfail_strict (pyproject) a strict xpass is reported "failed", and only a non-strict xfail can
 # xpass, and a non-strict xfail asserts nothing either way. failed / error never count.
 COVERED = ("passed", "xfailed")
 MULTIDEVICE = re.compile(r"device_count\(|len\(jax\.(local_)?devices\(")
-SPLIT_MESH_FILES = {"tests/test_hydro_accuracy_sedov.py", "tests/test_hydro_accuracy_shocktube.py",
-                    "tests/test_hydro_hard_taylor_green.py"}     # their GPU tests run on a mesh of 2 without asking jax
+SPLIT_MESH_FILES = {
+    "tests/test_hydro_accuracy_sedov.py",
+    "tests/test_hydro_accuracy_shocktube.py",
+    "tests/test_hydro_hard_taylor_green.py",
+}  # their GPU tests run on a mesh of 2 without asking jax
 
 
 def _read_costs(path):
@@ -103,8 +109,9 @@ def load_costs():
 
 def test_files():
     """Every test file, repo-relative, sorted."""
-    return sorted(os.path.relpath(f, ROOT)
-                  for f in glob.glob(os.path.join(ROOT, "tests", "test_*.py")))
+    return sorted(
+        os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(ROOT, "tests", "test_*.py"))
+    )
 
 
 def select(tier, budget_s):
@@ -116,7 +123,11 @@ def select(tier, budget_s):
     if tier == "full":
         return files
     if tier == "multidevice":
-        return [f for f in files if f in SPLIT_MESH_FILES or MULTIDEVICE.search(open(os.path.join(ROOT, f)).read())]
+        return [
+            f
+            for f in files
+            if f in SPLIT_MESH_FILES or MULTIDEVICE.search(open(os.path.join(ROOT, f)).read())
+        ]
     cheap, total = [], 0.0
     for f in sorted(files, key=lambda f: costs.get(f, UNKNOWN_COST)):
         c = costs.get(f, UNKNOWN_COST)
@@ -126,21 +137,21 @@ def select(tier, budget_s):
         total += c
     if tier == "fast":
         return sorted(cheap)
-    return sorted(set(files) - set(cheap))          # slow
+    return sorted(set(files) - set(cheap))  # slow
 
 
 def classify(returncode, outcomes):
     """(status, counts) of one file from pytest's exit code and the plugin's outcomes."""
     counts = dict.fromkeys(OUTCOMES, 0)
     if outcomes is None:
-        return "fail", counts                       # crashed before the session ended
+        return "fail", counts  # crashed before the session ended
     for o in list(outcomes["tests"].values()) + list(outcomes["collect"].values()):
         counts[o] = counts.get(o, 0) + 1
     ran = counts["passed"] + counts["xfailed"] + counts["xpassed"]
     if counts["failed"] or counts["error"] or returncode not in (0, 5):
         return "fail", counts
     if ran == 0:
-        return ("skip" if counts["skipped"] else "fail"), counts   # rc 5 with nothing at all: fail
+        return ("skip" if counts["skipped"] else "fail"), counts  # rc 5 with nothing at all: fail
     return ("partial" if counts["skipped"] else "pass"), counts
 
 
@@ -149,10 +160,23 @@ def run_one(path, timeout_s, python=sys.executable, devices=0, cwd=ROOT):
     t0 = time.time()
     fd, outfile = tempfile.mkstemp(prefix="luna_outcomes_", suffix=".json")
     os.close(fd)
-    os.remove(outfile)             # the plugin creates it; its absence means the session died
-    cmd = [python, "-X", "faulthandler", "-m", "pytest", path, "-q", "--no-header",
-           "-p", "no:cacheprovider", "-p", "luna_outcomes",
-           "-o", f"faulthandler_timeout={max(timeout_s - 30, 30)}"]
+    os.remove(outfile)  # the plugin creates it; its absence means the session died
+    cmd = [
+        python,
+        "-X",
+        "faulthandler",
+        "-m",
+        "pytest",
+        path,
+        "-q",
+        "--no-header",
+        "-p",
+        "no:cacheprovider",
+        "-p",
+        "luna_outcomes",
+        "-o",
+        f"faulthandler_timeout={max(timeout_s - 30, 30)}",
+    ]
     env = dict(os.environ)
     env["LUNA_TEST_OUTCOMES"] = outfile
     env["PYTHONPATH"] = os.pathsep.join([p for p in [env.get("PYTHONPATH")] if p] + [PLUGIN_DIR])
@@ -161,8 +185,7 @@ def run_one(path, timeout_s, python=sys.executable, devices=0, cwd=ROOT):
         env["XLA_FLAGS"] = f"--xla_force_host_platform_device_count={devices}"
     outcomes, rc = None, None
     try:
-        p = subprocess.run(cmd, cwd=cwd, timeout=timeout_s, env=env,
-                           capture_output=True, text=True)
+        p = subprocess.run(cmd, cwd=cwd, timeout=timeout_s, env=env, capture_output=True, text=True)
         rc, tail = p.returncode, (p.stdout or "")[-2000:]
         try:
             with open(outfile) as f:
@@ -179,16 +202,28 @@ def run_one(path, timeout_s, python=sys.executable, devices=0, cwd=ROOT):
     tests = {}
     if outcomes is not None:
         tests = {**outcomes["collect"], **outcomes["tests"]}
-    return {"file": path, "status": status, "seconds": round(time.time() - t0, 2),
-            "returncode": rc, "counts": counts, "tests": tests, "tail": tail}
+    return {
+        "file": path,
+        "status": status,
+        "seconds": round(time.time() - t0, 2),
+        "returncode": rc,
+        "counts": counts,
+        "tests": tests,
+        "tail": tail,
+    }
 
 
 def run_lint(timeout_s):
     """`ruff check` as one more record. Missing ruff is a failure, not a skip."""
     t0 = time.time()
     try:
-        p = subprocess.run([sys.executable, "-m", "ruff", "check", "."], cwd=ROOT,
-                           timeout=timeout_s, capture_output=True, text=True)
+        p = subprocess.run(
+            [sys.executable, "-m", "ruff", "check", "."],
+            cwd=ROOT,
+            timeout=timeout_s,
+            capture_output=True,
+            text=True,
+        )
         status, tail = ("pass" if p.returncode == 0 else "fail"), (p.stdout or "")[-2000:]
     except FileNotFoundError:
         status, tail = "fail", "ruff is not installed (pip install ruff)"
@@ -196,12 +231,23 @@ def run_lint(timeout_s):
         status, tail = "timeout", ""
     if status == "fail" and "No module named" in tail:
         tail = "ruff is not installed (pip install ruff)"
-    return {"file": "ruff check", "status": status,
-            "seconds": round(time.time() - t0, 2), "tail": tail}
+    return {
+        "file": "ruff check",
+        "status": status,
+        "seconds": round(time.time() - t0, 2),
+        "tail": tail,
+    }
 
 
 STATUSES = ("pass", "partial", "skip", "fail", "known", "timeout")
-MARK = {"pass": "ok  ", "partial": "part", "skip": "SKIP", "fail": "FAIL", "known": "KNWN", "timeout": "STALL"}
+MARK = {
+    "pass": "ok  ",
+    "partial": "part",
+    "skip": "SKIP",
+    "fail": "FAIL",
+    "known": "KNWN",
+    "timeout": "STALL",
+}
 
 
 def write_report(path, tier, records, started, label="", excluded=None, commit=None):
@@ -210,14 +256,23 @@ def write_report(path, tier, records, started, label="", excluded=None, commit=N
     finished -- that is the alarm."""
     counts = {s: sum(1 for r in records if r["status"] == s) for s in STATUSES}
     tests = {o: sum(r.get("counts", {}).get(o, 0) for r in records) for o in OUTCOMES}
-    rec = {"tier": tier, "label": label, "started": started,
-           "finished": datetime.datetime.now().isoformat(timespec="seconds"),
-           "seconds": round(sum(r["seconds"] for r in records), 1),
-           "counts": counts, "tests": tests, "ok": counts["fail"] == 0 and counts["timeout"] == 0,
-           "host": os.uname().nodename, "python": sys.version.split()[0],
-           "jax_platforms": os.environ.get("JAX_PLATFORMS", ""),
-           "xla_flags": os.environ.get("XLA_FLAGS", ""), "commit": _commit() if commit is None else commit,
-           "excluded": excluded or {}, "files": records}
+    rec = {
+        "tier": tier,
+        "label": label,
+        "started": started,
+        "finished": datetime.datetime.now().isoformat(timespec="seconds"),
+        "seconds": round(sum(r["seconds"] for r in records), 1),
+        "counts": counts,
+        "tests": tests,
+        "ok": counts["fail"] == 0 and counts["timeout"] == 0,
+        "host": os.uname().nodename,
+        "python": sys.version.split()[0],
+        "jax_platforms": os.environ.get("JAX_PLATFORMS", ""),
+        "xla_flags": os.environ.get("XLA_FLAGS", ""),
+        "commit": _commit() if commit is None else commit,
+        "excluded": excluded or {},
+        "files": records,
+    }
     with open(path, "w") as f:
         json.dump(rec, f, indent=1)
     return rec
@@ -226,8 +281,13 @@ def write_report(path, tier, records, started, label="", excluded=None, commit=N
 def _commit():
     """The checkout's short commit, '' outside git."""
     try:
-        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
-                              text=True, timeout=10).stdout.strip()
+        return subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
 
@@ -246,8 +306,10 @@ def check_report(path, max_age_h):
     rec = json.load(open(path))
     age_h = (time.time() - os.path.getmtime(path)) / 3600.0
     state = "ok" if rec.get("ok") else "FAILING"
-    print(f"{state}: tier={rec['tier']} {rec['counts']} tests {rec.get('tests', '?')} "
-          f"in {rec['seconds']}s on {rec['host']}, {age_h:.1f} h old")
+    print(
+        f"{state}: tier={rec['tier']} {rec['counts']} tests {rec.get('tests', '?')} "
+        f"in {rec['seconds']}s on {rec['host']}, {age_h:.1f} h old"
+    )
     if age_h > max_age_h:
         print(f"STALE: older than {max_age_h} h")
         return 1
@@ -262,7 +324,9 @@ def load_allowlist(path):
         tests = json.load(f).get("tests", {})
     bad = [k for k, v in tests.items() if not isinstance(v, str) or len(v.strip()) < 10]
     if bad:
-        raise ValueError(f"{path}: every allow-listed test needs a written reason; missing for {bad}")
+        raise ValueError(
+            f"{path}: every allow-listed test needs a written reason; missing for {bad}"
+        )
     return tests
 
 
@@ -279,9 +343,16 @@ def tree_ids_from_reports(paths):
 def collect_tree_ids(python=sys.executable, cwd=ROOT, path="tests"):
     """The test ids of the current tree from `pytest --collect-only -q` (one process, CPU)."""
     env = {**os.environ, "JAX_PLATFORMS": "cpu"}
-    p = subprocess.run([python, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", path],
-                       cwd=cwd, capture_output=True, text=True, env=env)
-    return {line.strip() for line in p.stdout.splitlines() if "::" in line and not line.startswith(" ")}
+    p = subprocess.run(
+        [python, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", path],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return {
+        line.strip() for line in p.stdout.splitlines() if "::" in line and not line.startswith(" ")
+    }
 
 
 def check_coverage(paths, allowlist_path=ALLOWLIST, all_files=None, tree_ids=None):
@@ -293,12 +364,16 @@ def check_coverage(paths, allowlist_path=ALLOWLIST, all_files=None, tree_ids=Non
     them (a removed test or parametrisation, in an older report) is named and ignored."""
     allow = load_allowlist(allowlist_path)
     passed, failed, skipped, files = set(), {}, {}, set()
-    print(f"{'config':<28}{'files':>6}{'pass':>6}{'part':>6}{'skip':>6}{'fail':>6}{'stall':>6}"
-          f"{'tests ok':>10}{'failed':>8}{'skipped':>9}")
+    print(
+        f"{'config':<28}{'files':>6}{'pass':>6}{'part':>6}{'skip':>6}{'fail':>6}{'stall':>6}"
+        f"{'tests ok':>10}{'failed':>8}{'skipped':>9}"
+    )
     for p in paths:
         with open(p) as f:
             rec = json.load(f)
-        label = (rec.get("label") or os.path.basename(p)) + (f"@{rec['commit']}" if rec.get("commit") else "")
+        label = (rec.get("label") or os.path.basename(p)) + (
+            f"@{rec['commit']}" if rec.get("commit") else ""
+        )
         n_ok = n_fail = n_skip = 0
         for r in rec["files"]:
             if r["file"] == "ruff check" or r["status"] == "timeout":
@@ -311,31 +386,35 @@ def check_coverage(paths, allowlist_path=ALLOWLIST, all_files=None, tree_ids=Non
                 if o in COVERED:
                     passed.add(tid)
                     n_ok += 1
-                elif o in RAN and not (o == "error" and "::" not in tid):   # reached, but no evidence
+                elif o in RAN and not (
+                    o == "error" and "::" not in tid
+                ):  # reached, but no evidence
                     failed.setdefault(tid, []).append(f"{label}:{o}")
                     n_fail += 1
-                else:                                                       # skipped, or a collection error
+                else:  # skipped, or a collection error
                     skipped.setdefault(tid, []).append(label)
                     n_skip += 1
         c = rec["counts"]
-        print(f"{label:<28}{len(rec['files']):>6}{c.get('pass', 0):>6}{c.get('partial', 0):>6}"
-              f"{c.get('skip', 0):>6}{c.get('fail', 0):>6}{c.get('timeout', 0):>6}{n_ok:>10}{n_fail:>8}{n_skip:>9}")
+        print(
+            f"{label:<28}{len(rec['files']):>6}{c.get('pass', 0):>6}{c.get('partial', 0):>6}"
+            f"{c.get('skip', 0):>6}{c.get('fail', 0):>6}{c.get('timeout', 0):>6}{n_ok:>10}{n_fail:>8}{n_skip:>9}"
+        )
 
     def covered(tid):
         return tid in passed or any(r.startswith(tid + "::") for r in passed)
 
     current = set(test_files() if all_files is None else all_files)
     seen = set(skipped) | set(failed)
-    gone = sorted({t.split("::")[0] for t in seen} - current)   # in an older report, not in the tree
+    gone = sorted({t.split("::")[0] for t in seen} - current)  # in an older report, not in the tree
     for f in gone:
         print(f"  NOT IN THE TREE (ignored)  {f}")
-    known = {t.split("::")[0] for t in tree_ids or ()}            # files whose current ids are known
+    known = {t.split("::")[0] for t in tree_ids or ()}  # files whose current ids are known
 
     def in_tree(t):
         f = t.split("::")[0]
         if f not in current:
             return False
-        if "::" not in t or f not in known:                      # a whole file, or ids unknown: keep it
+        if "::" not in t or f not in known:  # a whole file, or ids unknown: keep it
             return True
         return t in tree_ids or any(i.startswith(t + "::") for i in tree_ids)
 
@@ -345,14 +424,18 @@ def check_coverage(paths, allowlist_path=ALLOWLIST, all_files=None, tree_ids=Non
     never = sorted(t for t in seen if not covered(t) and in_tree(t))
     missing = sorted(current - files)
     stale = sorted(t for t in allow if covered(t))
-    bad_never = [t for t in never if t not in allow or t in failed]   # the allow-list excuses skips only
+    bad_never = [
+        t for t in never if t not in allow or t in failed
+    ]  # the allow-list excuses skips only
     bad_missing = [f for f in missing if f not in allow]
     n_failed = n_skipped = 0
     for t in never:
         if t in allow and t not in failed:
             print(f"  allowed  {t}  ({allow[t]})")
             continue
-        how = "NEVER PASSED" if t in failed else "SKIPPED EVERYWHERE"   # reached somewhere, never passed
+        how = (
+            "NEVER PASSED" if t in failed else "SKIPPED EVERYWHERE"
+        )  # reached somewhere, never passed
         n_failed += t in failed
         n_skipped += t not in failed
         where = failed.get(t, []) + skipped.get(t, [])
@@ -362,9 +445,11 @@ def check_coverage(paths, allowlist_path=ALLOWLIST, all_files=None, tree_ids=Non
     for t in stale:
         print(f"  STALE ALLOW-LIST ENTRY (it passes)  {t}")
     ok = not (bad_never or bad_missing or stale)
-    print(f"\ncoverage {'ok' if ok else 'FAILING'}: {len(passed)} test ids passed somewhere; "
-          f"{n_failed} never passed where they ran, {n_skipped} skipped in every config, "
-          f"{len(bad_missing)} files in no report, {len(stale)} stale allow-list entries ({len(allow)} allowed)")
+    print(
+        f"\ncoverage {'ok' if ok else 'FAILING'}: {len(passed)} test ids passed somewhere; "
+        f"{n_failed} never passed where they ran, {n_skipped} skipped in every config, "
+        f"{len(bad_missing)} files in no report, {len(stale)} stale allow-list entries ({len(allow)} allowed)"
+    )
     return 0 if ok else 1
 
 
@@ -372,7 +457,9 @@ def shard(files, i, n):
     """Shard i of n (1-based): longest-first greedy on measured cost, deterministic. A pair
     X_a.py / X_b.py (b reads what a wrote) stays in one shard, a before b."""
     costs = load_costs()
-    untimed = max(costs.values(), default=1.0)      # the costliest timed file: UNKNOWN_COST would give it a shard alone
+    untimed = max(
+        costs.values(), default=1.0
+    )  # the costliest timed file: UNKNOWN_COST would give it a shard alone
     groups = {}
     for f in files:
         groups.setdefault(re.sub(r"_[ab]\.py$", "", f), []).append(f)
@@ -390,9 +477,12 @@ def apply_known(r, known):
         return r
     if r["status"] == "fail":
         return {**r, "status": "known", "known_cause": known[r["file"]]}
-    return {**r, "status": "fail",
-            "tail": f"[run_tests] listed in the known failures ({known[r['file']]}) but it did not "
-                    f"fail: remove it from the list\n" + r["tail"]}
+    return {
+        **r,
+        "status": "fail",
+        "tail": f"[run_tests] listed in the known failures ({known[r['file']]}) but it did not "
+        f"fail: remove it from the list\n" + r["tail"],
+    }
 
 
 def load_exclude(path):
@@ -424,10 +514,19 @@ def merge_reports(out, paths, label=""):
     if dup:
         print(f"REFUSED: files in more than one shard: {dup}")
         return 1
-    rec = write_report(out, "merged", sorted(records, key=lambda r: r["file"]), started,
-                       label or label0, excluded=excluded, commit=",".join(sorted(commits)))
-    print(f"merged {len(paths)} reports, {len(records)} files -> {out}: {rec['counts']} "
-          f"tests {_fmt_counts(rec['tests'])}")
+    rec = write_report(
+        out,
+        "merged",
+        sorted(records, key=lambda r: r["file"]),
+        started,
+        label or label0,
+        excluded=excluded,
+        commit=",".join(sorted(commits)),
+    )
+    print(
+        f"merged {len(paths)} reports, {len(records)} files -> {out}: {rec['counts']} "
+        f"tests {_fmt_counts(rec['tests'])}"
+    )
     return 0 if rec["ok"] else 1
 
 
@@ -436,38 +535,77 @@ def main(argv=None):
     ap.add_argument("--tier", default="fast", choices=("fast", "slow", "full", "multidevice"))
     ap.add_argument("--files", nargs="+", help="run these test files instead of a tier")
     ap.add_argument("--label", default="", help="the config's name in the report (e.g. gpu2)")
-    ap.add_argument("--budget-s", type=float,
-                    default=float(os.environ.get("LUNA_TEST_BUDGET_S", 120)),
-                    help="wall-clock budget that defines the fast tier")
-    ap.add_argument("--timeout-s", type=float,
-                    default=float(os.environ.get("LUNA_TEST_TIMEOUT_S", 900)),
-                    help="per-file timeout; a stall fails that file only")
+    ap.add_argument(
+        "--budget-s",
+        type=float,
+        default=float(os.environ.get("LUNA_TEST_BUDGET_S", 120)),
+        help="wall-clock budget that defines the fast tier",
+    )
+    ap.add_argument(
+        "--timeout-s",
+        type=float,
+        default=float(os.environ.get("LUNA_TEST_TIMEOUT_S", 900)),
+        help="per-file timeout; a stall fails that file only",
+    )
     ap.add_argument("--report", default=os.environ.get("LUNA_TEST_REPORT", DEFAULT_REPORT))
-    ap.add_argument("--update-costs", action="store_true",
-                    help="write the measured seconds to tests/.costs.local.json (gitignored)")
-    ap.add_argument("--check-report", action="store_true",
-                    help="report on the last report instead of running")
+    ap.add_argument(
+        "--update-costs",
+        action="store_true",
+        help="write the measured seconds to tests/.costs.local.json (gitignored)",
+    )
+    ap.add_argument(
+        "--check-report", action="store_true", help="report on the last report instead of running"
+    )
     ap.add_argument("--max-age-h", type=float, default=30.0)
-    ap.add_argument("--check-coverage", nargs="+", metavar="REPORT",
-                    help="fail if a test passed in none of these reports")
-    ap.add_argument("--tree-ids", nargs="+", metavar="REPORT",
-                    help="with --check-coverage: reports run on the current tree; their test ids are the "
-                    "tree's, and an id of an older report that is not among them is named and ignored")
-    ap.add_argument("--collect-tree", action="store_true",
-                    help="with --check-coverage: take the tree's test ids from pytest --collect-only")
-    ap.add_argument("--allowlist", default=ALLOWLIST,
-                    help="tests allowed to skip everywhere, each with a reason")
-    ap.add_argument("--devices", type=int, default=0,
-                    help="run on N virtual CPU devices (2 exercises a halo exchange)")
-    ap.add_argument("--shard", metavar="I/N",
-                    help="run shard I of N (1-based), balanced by measured cost")
-    ap.add_argument("--known-failures", metavar="JSON",
-                    help="files that fail for a known, cited cause: reported as known, and a "
-                    "listed file that does not fail is itself a failure (the list cannot rot)")
-    ap.add_argument("--exclude", metavar="JSON",
-                    help="leave out the files listed (each with a reason), e.g. tests/ci_exclude.json")
-    ap.add_argument("--merge-reports", nargs="+", metavar=("OUT", "REPORT"),
-                    help="merge the reports of one config's shards into OUT (tails dropped)")
+    ap.add_argument(
+        "--check-coverage",
+        nargs="+",
+        metavar="REPORT",
+        help="fail if a test passed in none of these reports",
+    )
+    ap.add_argument(
+        "--tree-ids",
+        nargs="+",
+        metavar="REPORT",
+        help="with --check-coverage: reports run on the current tree; their test ids are the "
+        "tree's, and an id of an older report that is not among them is named and ignored",
+    )
+    ap.add_argument(
+        "--collect-tree",
+        action="store_true",
+        help="with --check-coverage: take the tree's test ids from pytest --collect-only",
+    )
+    ap.add_argument(
+        "--allowlist",
+        default=ALLOWLIST,
+        help="tests allowed to skip everywhere, each with a reason",
+    )
+    ap.add_argument(
+        "--devices",
+        type=int,
+        default=0,
+        help="run on N virtual CPU devices (2 exercises a halo exchange)",
+    )
+    ap.add_argument(
+        "--shard", metavar="I/N", help="run shard I of N (1-based), balanced by measured cost"
+    )
+    ap.add_argument(
+        "--known-failures",
+        metavar="JSON",
+        help="files that fail for a known, cited cause: reported as known, and a "
+        "listed file that does not fail is itself a failure (the list cannot rot)",
+    )
+    ap.add_argument(
+        "--exclude",
+        metavar="JSON",
+        help="leave out the files listed (each with a reason), e.g. tests/ci_exclude.json",
+    )
+    ap.add_argument(
+        "--merge-reports",
+        nargs="+",
+        metavar=("OUT", "REPORT"),
+        help="merge the reports of one config's shards into OUT (tails dropped)",
+    )
     ap.add_argument("--lint", action="store_true", help="also run ruff check")
     ap.add_argument("--list", action="store_true", help="print the tier and stop")
     a = ap.parse_args(argv)
@@ -505,36 +643,54 @@ def main(argv=None):
         print(f"{sum(costs.get(f, UNKNOWN_COST) for f in files):9.1f}  total measured seconds")
         return 0
     started = datetime.datetime.now().isoformat(timespec="seconds")
-    print(f"{'files' if a.files else 'tier=' + a.tier}"
-          + (f" shard={a.shard}" if a.shard else "") + (f" excluded={len(excluded)}" if excluded else "")
-          + f" files={len(files)} budget={a.budget_s}s "
-          f"timeout={a.timeout_s}s/file"
-          + (f" devices={a.devices}" if a.devices else ""), flush=True)
+    print(
+        f"{'files' if a.files else 'tier=' + a.tier}"
+        + (f" shard={a.shard}" if a.shard else "")
+        + (f" excluded={len(excluded)}" if excluded else "")
+        + f" files={len(files)} budget={a.budget_s}s "
+        f"timeout={a.timeout_s}s/file" + (f" devices={a.devices}" if a.devices else ""),
+        flush=True,
+    )
     records = []
     for f in files:
         r = run_one(f, a.timeout_s, devices=a.devices)
         r = apply_known(r, known)
         records.append(r)
-        print(f"  {MARK[r['status']]} {r['seconds']:7.1f}s  {f}  {_fmt_counts(r['counts'])}",
-              flush=True)
+        print(
+            f"  {MARK[r['status']]} {r['seconds']:7.1f}s  {f}  {_fmt_counts(r['counts'])}",
+            flush=True,
+        )
     if a.lint:
         r = run_lint(a.timeout_s)
         records.append(r)
-        print(f"  {'ok  ' if r['status'] == 'pass' else 'FAIL'} {r['seconds']:7.1f}s  "
-              f"ruff check", flush=True)
-    rec = write_report(a.report, "files" if a.files else a.tier, records, started, a.label,
-                       excluded=excluded)
-    print(f"\nfiles: {rec['counts']}\ntests: {_fmt_counts(rec['tests'])}\n"
-          f"in {rec['seconds']}s -> {a.report}")
+        print(
+            f"  {'ok  ' if r['status'] == 'pass' else 'FAIL'} {r['seconds']:7.1f}s  ruff check",
+            flush=True,
+        )
+    rec = write_report(
+        a.report, "files" if a.files else a.tier, records, started, a.label, excluded=excluded
+    )
+    print(
+        f"\nfiles: {rec['counts']}\ntests: {_fmt_counts(rec['tests'])}\n"
+        f"in {rec['seconds']}s -> {a.report}"
+    )
 
     if a.update_costs:
         costs = _read_costs(LOCAL_COSTS)
-        costs.update({r["file"]: r["seconds"] for r in records
-                      if r["status"] in ("pass", "partial", "skip")})
+        costs.update(
+            {r["file"]: r["seconds"] for r in records if r["status"] in ("pass", "partial", "skip")}
+        )
         with open(LOCAL_COSTS, "w") as f:
-            json.dump({"note": "local measured seconds per test file (gitignored); "
-                               "copy into tests/tiers.json to commit them", "seconds": costs}, f,
-                      indent=1, sort_keys=True)
+            json.dump(
+                {
+                    "note": "local measured seconds per test file (gitignored); "
+                    "copy into tests/tiers.json to commit them",
+                    "seconds": costs,
+                },
+                f,
+                indent=1,
+                sort_keys=True,
+            )
         print(f"costs updated: {len(costs)} files -> {LOCAL_COSTS}")
     for r in records:
         if r["status"] == "known":

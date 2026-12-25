@@ -16,11 +16,14 @@ Everything runs in-process through amr.driver (no snapshot machinery).
     python -m scripts.examples.runs.amr_advect_benchmark            # all four runs
     python -m scripts.examples.runs.amr_advect_benchmark bench=amr  # reuse the uniform L1s
 """
+
 import numpy as np
 import jax
+
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
@@ -29,57 +32,63 @@ from luna.amr import driver
 
 GAMMA = 1.4
 SIGMA = 0.05
-X0 = 0.5     # slab CENTER: interfaces at 0.25/0.75 stay in quiet flow
-T_END = 1.0                                     # one periodic crossing at vx=1
+X0 = 0.5  # slab CENTER: interfaces at 0.25/0.75 stay in quiet flow
+T_END = 1.0  # one periodic crossing at vx=1
 
 
 def gaussian_ic(nx, nt):
     x = (jnp.arange(nx) + 0.5) / nx
-    rho1d = 1.0 + 0.5 * jnp.exp(-((x - X0) ** 2) / (2 * SIGMA ** 2))
+    rho1d = 1.0 + 0.5 * jnp.exp(-((x - X0) ** 2) / (2 * SIGMA**2))
     rho = rho1d[:, None, None] * jnp.ones((nx, nt, nt))
     p = jnp.ones_like(rho)
     U = jnp.zeros((5, nx, nt, nt))
     U = U.at[0].set(rho)
     U = U.at[1].set(rho * 1.0)
-    U = U.at[4].set(p / (GAMMA - 1.0) + 0.5 * rho * 1.0 ** 2)
+    U = U.at[4].set(p / (GAMMA - 1.0) + 0.5 * rho * 1.0**2)
     return U
 
 
 def run(nx, levels, tag):
-    nt = max(16, nx // 4)                       # transverse: 1 block at base 64
+    nt = max(16, nx // 4)  # transverse: 1 block at base 64
     U0 = gaussian_ic(nx, nt)
     extra = {}
     if levels > 0:
-        extra["static_region"] = tuple([(0.25, 0.75)]
-                                       + [(0.0, 1.0)] * 2)
-    cfg = AMRConfig(ndim=3, box=(1.0, nt / nx, nt / nx), base_grid=(nx, nt, nt),
-                    block_shape=(16,) * 3, max_levels=levels, boundary=0,
-                    gamma=GAMMA, **extra)
-    h = driver.build_hierarchy(U0, cfg, thresholds=[0.0] * max(levels, 1),
-                               criterion="static", periodic=True, pad_to=1)
+        extra["static_region"] = tuple([(0.25, 0.75)] + [(0.0, 1.0)] * 2)
+    cfg = AMRConfig(
+        ndim=3,
+        box=(1.0, nt / nx, nt / nx),
+        base_grid=(nx, nt, nt),
+        block_shape=(16,) * 3,
+        max_levels=levels,
+        boundary=0,
+        gamma=GAMMA,
+        **extra,
+    )
+    h = driver.build_hierarchy(
+        U0, cfg, thresholds=[0.0] * max(levels, 1), criterion="static", periodic=True, pad_to=1
+    )
     n_blocks = [int(l.n_active) for l in h]
     M0 = float(jnp.nansum(h[0].data[: n_blocks[0], 0])) * (1 / nx) ** 3
     t = 0.0
     while t < T_END:
         dt = float(driver.compute_dt(h, cfg, gamma=GAMMA, CFL=0.8))
         dt = min(dt, T_END - t)
-        h = driver.advance(h, dt, cfg, gamma=GAMMA, limiter=0,
-                           riemann_solver="hllc")
+        h = driver.advance(h, dt, cfg, gamma=GAMMA, limiter=0, riemann_solver="hllc")
         t += dt
     M1 = float(jnp.nansum(h[0].data[: n_blocks[0], 0])) * (1 / nx) ** 3
     # composite at the finest resolution, x-profile (transverse-uniform flow)
     img = driver.composite_to_dense(h, cfg)
-    nxf = nx * 2 ** levels
+    nxf = nx * 2**levels
     rho = np.asarray(img[0]).reshape(nxf, -1).mean(axis=1)
     xf = (np.arange(nxf) + 0.5) / nxf
-    exact = 1.0 + 0.5 * np.exp(-((xf - X0) ** 2) / (2 * SIGMA ** 2))
+    exact = 1.0 + 0.5 * np.exp(-((xf - X0) ** 2) / (2 * SIGMA**2))
     L1 = float(np.mean(np.abs(rho - exact)))
-    print(f"  {tag:12s}: blocks={n_blocks}  L1={L1:.5e}  dM/M={abs(M1-M0)/M0:.2e}",
-          flush=True)
+    print(f"  {tag:12s}: blocks={n_blocks}  L1={L1:.5e}  dM/M={abs(M1 - M0) / M0:.2e}", flush=True)
     return dict(tag=tag, x=xf, rho=rho, exact=exact, L1=L1)
 
 
 from luna.setup.cli import args
+
 BENCH = args(bench="all")["bench"]
 print("=== AMR advection benchmark (exact = translated IC, t=1.0) ===", flush=True)
 if BENCH == "amr":
@@ -111,7 +120,7 @@ nf = len(err)
 win = np.zeros(nf, bool)
 for e in (0.25, 0.75):
     i = int(e * nf)
-    win[max(0, i - 3):i + 3] = True
+    win[max(0, i - 3) : i + 3] = True
 iface_ratio = float(err[win].mean() / err.mean())
 print(f"  C/F interface error ratio: {iface_ratio:.2f} (gate < 2)", flush=True)
 ok = (amr["L1"] <= u64["L1"] * 1.05) and p2 > 1.5 and iface_ratio < 2.0
@@ -123,18 +132,22 @@ ax.plot(u64["x"], u64["rho"], "o-", ms=2, lw=0.7, color="#d62728", label="unifor
 ax.plot(amr["x"], amr["rho"], "-", lw=1.0, color="#1f77b4", label="AMR 64+2 (eff. 256)")
 for e in (0.25, 0.75):
     ax.axvline(e, color="gray", ls=":", lw=0.8)
-ax.set_xlabel("x"); ax.set_ylabel(r"$\rho$"); ax.legend(frameon=False, fontsize=9)
+ax.set_xlabel("x")
+ax.set_ylabel(r"$\rho$")
+ax.legend(frameon=False, fontsize=9)
 ax.set_title("Gaussian pulse after one periodic crossing")
-ax2.semilogy(u64["x"], np.abs(u64["rho"] - u64["exact"]), color="#d62728",
-             lw=0.9, label="uniform 64")
+ax2.semilogy(
+    u64["x"], np.abs(u64["rho"] - u64["exact"]), color="#d62728", lw=0.9, label="uniform 64"
+)
 if u256.get("rho") is not None:
-    ax2.semilogy(u256["x"], np.abs(u256["rho"] - u256["exact"]), color="#2ca02c",
-                 lw=0.9, label="uniform 256")
-ax2.semilogy(amr["x"], np.abs(amr["rho"] - amr["exact"]), color="#1f77b4",
-             lw=0.9, label="AMR 64+2")
+    ax2.semilogy(
+        u256["x"], np.abs(u256["rho"] - u256["exact"]), color="#2ca02c", lw=0.9, label="uniform 256"
+    )
+ax2.semilogy(amr["x"], np.abs(amr["rho"] - amr["exact"]), color="#1f77b4", lw=0.9, label="AMR 64+2")
 for e in (0.25, 0.75):
     ax2.axvline(e, color="gray", ls=":", lw=0.8)
-ax2.set_xlabel("x"); ax2.set_ylabel(r"$|\rho - \rho_{\rm exact}|$")
+ax2.set_xlabel("x")
+ax2.set_ylabel(r"$|\rho - \rho_{\rm exact}|$")
 ax2.legend(frameon=False, fontsize=9)
 fig.tight_layout()
 fig.savefig("code_paper_figs/amr_benchmark_advect.png", dpi=150)

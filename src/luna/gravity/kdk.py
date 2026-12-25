@@ -2,6 +2,7 @@
 
 psi is solved with a unit coefficient and scaled at kick time by `clock.kick_scale(a)`, carried as `s_kick`.
 """
+
 import jax
 
 from luna.setup.run_report import require_finite
@@ -10,8 +11,19 @@ from luna.setup.run_report import require_finite
 class Gravity:
     name = "gravity"
 
-    def __init__(self, backend, clock, species, gas, *, order_gas=2, order_particles=4,
-                 is_main=True, traced=False, energy="kick"):
+    def __init__(
+        self,
+        backend,
+        clock,
+        species,
+        gas,
+        *,
+        order_gas=2,
+        order_particles=4,
+        is_main=True,
+        traced=False,
+        energy="kick",
+    ):
         """traced: the stage runs inside a jit/scan, so stats stay device arrays and nothing syncs the host.
 
         energy: 'kick' (the work of the cell-centred kick) or 'flux' (the hydro step's face mass fluxes times the
@@ -21,7 +33,7 @@ class Gravity:
             raise ValueError(f"gravity_energy={energy!r}: 'kick' or 'flux'")
         # what 'flux' can run is luna.setup.gravity_energy's (resolve_gravity_energy); the stage takes its answer
         self.energy = energy
-        self.pre_solve = []           # flux: ops (state, h, dt) -> state that change the gas mass, run before the solve
+        self.pre_solve = []  # flux: ops (state, h, dt) -> state that change the gas mass, run before the solve
         self.traced = bool(traced)
         self.backend = backend
         self.clock = clock
@@ -30,8 +42,11 @@ class Gravity:
         self.order_gas = order_gas
         self.order_particles = order_particles
         self.is_main = is_main
-        self.events = [False, False]  # a species changed the grid mass at once: last step, the one before
-        self.history_valid = None     # whether the last solve's seed was extrapolated
+        self.events = [
+            False,
+            False,
+        ]  # a species changed the grid mass at once: last step, the one before
+        self.history_valid = None  # whether the last solve's seed was extrapolated
 
     def assemble(self, state, init):
         """Species buffers from the initial conditions' host arrays."""
@@ -68,8 +83,9 @@ class Gravity:
             U, work = self.backend.kick_gas_work(U, state.g_gas, state.s_kick, h)
             state = state.update(kick_work=work)
         elif self.gas:
-            U = self.backend.kick_gas(U, state.g_gas, state.s_kick, h,
-                                      extra=self._extra_fields(state))
+            U = self.backend.kick_gas(
+                U, state.g_gas, state.s_kick, h, extra=self._extra_fields(state)
+            )
         species = dict(state.species)
         for sp in self.species:
             species[sp.name] = sp.before(species[sp.name], h, dt, state.stats)
@@ -98,16 +114,20 @@ class Gravity:
             return self.backend.solve(src, state.psi), state
         q = dt / state.dt_prev if state.dt_prev > 0 else 0.0
         # psi_n - psi_n-1 spans an event that finished the step before last
-        valid = (state.psi_prev is not None and 1.0 / o.dt_ratio_max <= q <= o.dt_ratio_max
-                 and not self.events[1])
+        valid = (
+            state.psi_prev is not None
+            and 1.0 / o.dt_ratio_max <= q <= o.dt_ratio_max
+            and not self.events[1]
+        )
         self.history_valid = valid
-        psi = self.backend.solve(src, state.psi, prev=state.psi_prev if valid else None,
-                                 q=q if valid else 0.0)
+        psi = self.backend.solve(
+            src, state.psi, prev=state.psi_prev if valid else None, q=q if valid else 0.0
+        )
         self.events = [False, self.events[0]]
         return psi, state.update(psi_prev=state.psi, dt_prev=float(dt))
 
     def _source(self, state):
-        U = state.U if self.gas else None            # sliced inside the program
+        U = state.U if self.gas else None  # sliced inside the program
         rho_dm = None
         for sp in self.species:
             d = sp.deposit(state.species[sp.name])
@@ -135,16 +155,21 @@ class Gravity:
         # under a trace dt is not a Python number; a zero-length kick is a no-op anyway
         if self.energy == "flux" and psi0 is not None:
             if state.mass_flux is None or state.kick_work is None:
-                raise RuntimeError("gravity_energy='flux': the step carries no face mass fluxes or opening "
-                                   "kick work; the hydro must run Hydro.step_flux (luna.setup.evolve.step)")
-            U, moved = self.backend.close_flux(U, g_gas, s, 0.5 * dt, psi0, psi, s0, state.mass_flux,
-                                               state.kick_work, dt)
+                raise RuntimeError(
+                    "gravity_energy='flux': the step carries no face mass fluxes or opening "
+                    "kick work; the hydro must run Hydro.step_flux (luna.setup.evolve.step)"
+                )
+            U, moved = self.backend.close_flux(
+                U, g_gas, s, 0.5 * dt, psi0, psi, s0, state.mass_flux, state.kick_work, dt
+            )
             stats = {**stats, "flux_moved": moved}
             if U_pre is not None:
                 b = self.backend
                 drho = b.component(state.U, 0) - b.component(U_pre, 0)
                 stats["W_booked"] = b.booked_work(psi0, psi, s0, s, drho)
-                stats["E_booked"] = b.grid_sum(b.component(state.U, -1) - b.component(U_pre, -1)) * b.dx ** 3
+                stats["E_booked"] = (
+                    b.grid_sum(b.component(state.U, -1) - b.component(U_pre, -1)) * b.dx**3
+                )
         elif self.gas and (self.traced or dt > 0.0):
             U = self.backend.kick_gas(U, g_gas, s, 0.5 * dt, extra=self._extra_fields(state))
         if self.energy == "flux":
@@ -200,10 +225,16 @@ class Gravity:
                     f"gravity_energy='flux': the warm solve stopped at {state.stats.get('mg_cycles'):.0f} cycles "
                     f"with |r|/|f| = {res:.3e} > gravity_warm_tol = {self.backend.opts.warm_tol:.1e} at step "
                     f"{state.step}; the energy is conserved only to the solve's residual. Raise "
-                    "gravity_warm_max_cycles.")
+                    "gravity_warm_max_cycles."
+                )
         if self.gas:
-            require_finite(state.stats["rho_gas_max"], what="gas density", step=state.step,
-                           t=state.t, hint="the gravity solve saw a non-finite gas density")
+            require_finite(
+                state.stats["rho_gas_max"],
+                what="gas density",
+                step=state.step,
+                t=state.t,
+                hint="the gravity solve saw a non-finite gas density",
+            )
         for sp in self.species:
             sp.check(state.stats, state.step)
 

@@ -8,6 +8,7 @@ rather than loud: does it put the right NUMBER of photons in, does it put them
 in the right PLACE, do empty slots contribute nothing, and does the shape stay
 fixed when a star forms.
 """
+
 import os
 import sys
 
@@ -16,11 +17,14 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.radiation.ionization import (deposit_sources, inject,  # noqa: E402
-                                       source_weights)
+from luna.radiation.ionization import (
+    deposit_sources,
+    inject,  # noqa: E402
+    source_weights,
+)
 
 pytestmark = pytest.mark.fast
 
@@ -55,8 +59,7 @@ def test_inactive_slots_contribute_nothing():
 def test_the_photons_land_at_the_star():
     """A single source, and the deposited mass sits in the cells around it --
     not somewhere else by half a cell, which a wrong index offset would do."""
-    pos = jnp.asarray([[0.5 + 0.5 * DX[0], 0.5 + 0.5 * DX[1],
-                        0.5 + 0.5 * DX[2]]])          # a cell centre
+    pos = jnp.asarray([[0.5 + 0.5 * DX[0], 0.5 + 0.5 * DX[1], 0.5 + 0.5 * DX[2]]])  # a cell centre
     f = np.asarray(deposit_sources(SHAPE, DX, pos, jnp.array([1.0])))
     i, j, k = np.unravel_index(np.argmax(f), f.shape)
     centre = [(c + 0.5) * d for c, d in zip((i, j, k), DX)]
@@ -82,7 +85,7 @@ def test_it_drops_into_inject():
     pos = jnp.asarray([[0.3, 0.5, 0.5], [0.7, 0.5, 0.5]])
     f = deposit_sources(SHAPE, DX, pos, jnp.array([2.0, 5.0]))
     out = inject(R, f, 1.0, 0.1)
-    assert abs(float(jnp.sum(out[0, 0])) * DV - 0.7) < 1e-12   # (2+5)*0.1
+    assert abs(float(jnp.sum(out[0, 0])) * DV - 0.7) < 1e-12  # (2+5)*0.1
 
 
 def test_a_star_forming_does_not_change_the_shape():
@@ -97,6 +100,5 @@ def test_a_star_forming_does_not_change_the_shape():
     for n_on in (1, 4, 9, 16):
         a = jnp.asarray([1.0] * n_on + [0.0] * (16 - n_on))
         out = f(pos, rates, a)
-        assert abs(float(jnp.sum(out)) * DV
-                   - float(jnp.sum(rates[:n_on]))) < 1e-12
+        assert abs(float(jnp.sum(out)) * DV - float(jnp.sum(rates[:n_on]))) < 1e-12
     assert f._cache_size() == before + 1, "recompiled when a star turned on"

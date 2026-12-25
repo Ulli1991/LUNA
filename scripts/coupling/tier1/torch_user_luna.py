@@ -1,6 +1,7 @@
 """Tier-1 coupled run: LUNA hydro + sinks, PeTar N-body, SeBa, Torch's IMF; no feedback.
 
 Builds on Torch's `torch_user.py` and overrides only what differs; see docs/TORCH.md."""
+
 import os
 import runpy
 import sys
@@ -11,14 +12,13 @@ TORCH_ROOT = os.environ["TORCH_ROOT"]
 sys.path.insert(0, os.path.join(TORCH_ROOT, "src"))
 sys.path.insert(0, TORCH_ROOT)
 
-from amuse.units import units                                 # noqa: E402
+from amuse.units import units  # noqa: E402
 
-import torch_user as base                                     # noqa: E402
-from torch_mainloop import run_torch                          # noqa: E402
+import torch_user as base  # noqa: E402
+from torch_mainloop import run_torch  # noqa: E402
 
 # code units come from the LUNA Config so the AMUSE converter cannot disagree
-LUNA_CONFIG = os.environ.get(
-    "LUNA_CONFIG", os.path.join(HERE, "luna_cloud.py"))
+LUNA_CONFIG = os.environ.get("LUNA_CONFIG", os.path.join(HERE, "luna_cloud.py"))
 _cfg = runpy.run_path(LUNA_CONFIG)["Config"]
 _u = _cfg.units
 
@@ -41,7 +41,7 @@ def user_parameters():
     p["with_petar"] = True
     p["with_ph4"] = False
     p["with_multiples"] = False
-    p["with_se"] = True             # SeBa: torch_sf wants stellar properties
+    p["with_se"] = True  # SeBa: torch_sf wants stellar properties
 
     p["with_lyc"] = False
     p["with_pe_heat"] = False

@@ -1,6 +1,7 @@
 """Heating and cooling of network-5 and network-17 gas (cool_func.F, 28 terms) and the dust temperature.
 
 Lambda > 0 is cooling [erg s^-1 cm^-3], de/dt = -Lambda. Port of chemcool; the terms in docs/CHEMISTRY.md."""
+
 import jax
 import jax.numpy as jnp
 
@@ -8,9 +9,9 @@ from luna.chemistry import tables as tb
 
 KBOLTZ, EV, MH = tb.KBOLTZ, tb.EV, tb.MH
 TMIN, TMAX, NMD, DTLOG = tb.TMIN, tb.TMAX, tb.NMD, tb.DTLOG
-N_DUST_ITER = 100                # at most this many Newton iterations (Fortran: up to 20000)
-DUST_EMISSION = 4.68e-31         # dust cooling / (n dgr T_d^6) [erg s^-1 K^-6] (cool_util.F:891)
-ISRF_DUST_HEATING = 5.8e-24      # ISRF dust heating / (n dgr G0/1.7) [erg s^-1] (cool_util.F:859)
+N_DUST_ITER = 100  # at most this many Newton iterations (Fortran: up to 20000)
+DUST_EMISSION = 4.68e-31  # dust cooling / (n dgr T_d^6) [erg s^-1 K^-6] (cool_util.F:891)
+ISRF_DUST_HEATING = 5.8e-24  # ISRF dust heating / (n dgr G0/1.7) [erg s^-1] (cool_util.F:859)
 
 
 def _arrays(d):
@@ -26,6 +27,7 @@ def _get(name, build):
             with jax.ensure_compile_time_eval():  # a concrete array, even if first built under jit
                 _CACHE[name] = build()
         return _CACHE[name]
+
     return tb.device_table(name, cached)
 
 
@@ -46,8 +48,9 @@ def wss_table():
 
 
 def he_cie_tables():
-    return _get("he", lambda: (jnp.asarray(tb.cie_raw()["hei_tbl"]),
-                               jnp.asarray(tb.cie_raw()["heii_tbl"])))
+    return _get(
+        "he", lambda: (jnp.asarray(tb.cie_raw()["hei_tbl"]), jnp.asarray(tb.cie_raw()["heii_tbl"]))
+    )
 
 
 def chem17_rows():
@@ -87,10 +90,21 @@ def interp_rows(rows, temp, clamp_top=True):
 # --------------------------------------------------------------------------
 # dust temperature (cool_util.F calc_dust_temp)
 # --------------------------------------------------------------------------
-def dust_temperature(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in,
-                     h2_form_ex=0.84, h2_form_kin=0.12, rtol=1e-2, iters=None):
+def dust_temperature(
+    n_h,
+    temp,
+    x_hi,
+    chi,
+    g0_dust,
+    dgr,
+    tdust_in,
+    h2_form_ex=0.84,
+    h2_form_kin=0.12,
+    rtol=1e-2,
+    iters=None,
+):
     """(R_H2, R_dust, T_dust, converged) by Newton from tdust_in; iters: that many steps, no loop."""
-    ch7 = interp_rows({7: chem_rows()[7]}, temp)[7] * dgr   # HM79, per unit dgr in tables
+    ch7 = interp_rows({7: chem_rows()[7]}, temp)[7] * dgr  # HM79, per unit dgr in tables
     cl14 = interp_rows({14: cool_rows()[14]}, temp)[14]
     active = (dgr > 1e-8) & (temp < 1e5)
     isrf_heat = ISRF_DUST_HEATING * n_h * (g0_dust * chi / tb.f32(1.7)) * dgr
@@ -111,8 +125,11 @@ def dust_temperature(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in,
         rdust_rat = dfa / fa - 2e-2 * stick / jnp.sqrt(td + temp)
         dust_h2_heat = rdust * x_hi * n_h**2 * h2_form_dust * 4.48 * EV
         f_nr = isrf_heat - dust_cool + gas_dust + jnp.where(rdust == 0.0, 0.0, dust_h2_heat)
-        df_nr = (-(6.0 * dust_cool / td) - cl14 * n_h**2
-                 + jnp.where(rdust == 0.0, 0.0, dust_h2_heat * rdust_rat))
+        df_nr = (
+            -(6.0 * dust_cool / td)
+            - cl14 * n_h**2
+            + jnp.where(rdust == 0.0, 0.0, dust_h2_heat * rdust_rat)
+        )
         new = td - f_nr / df_nr
         new = jnp.where(new != new, TMIN, new)
         return jnp.clip(new, TMIN, 1.5e3)
@@ -128,12 +145,14 @@ def dust_temperature(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in,
     # a while loop that ends once every cell has stopped: the same iterates as
     # N_DUST_ITER masked ones, forward-mode differentiable (jacfwd), not reverse
     td0 = jnp.where(active, tdust_in, 10.0)
-    done0 = td0 * 0.0 > 1.0           # from td0, so it varies like td0 under shard_map
+    done0 = td0 * 0.0 > 1.0  # from td0, so it varies like td0 under shard_map
     if iters is None:
         _, (td, done) = jax.lax.while_loop(
             lambda c: (c[0] < N_DUST_ITER) & ~jnp.all(c[1][1]),
-            lambda c: (c[0] + 1, newton(c[1])), (0, (td0, done0)))
-    else:                             # straight-line: both AD modes, and inside a kernel
+            lambda c: (c[0] + 1, newton(c[1])),
+            (0, (td0, done0)),
+        )
+    else:  # straight-line: both AD modes, and inside a kernel
         td, done = td0, done0
         for _ in range(iters):
             td, done = newton((td, done))
@@ -150,8 +169,7 @@ def _finish(td, done, active, temp, x_hi, n_h, rates):
     _, _, rdust = rates(td)
     rh2 = rdust * x_hi * n_h**2
     tdust = jnp.where(active, td, jnp.minimum(temp, 1.5e3))
-    return (jnp.where(active, rh2, 0.0), jnp.where(active, rdust, 0.0), tdust,
-            done | ~active)
+    return (jnp.where(active, rh2, 0.0), jnp.where(active, rdust, 0.0), tdust, done | ~active)
 
 
 # --------------------------------------------------------------------------
@@ -208,23 +226,31 @@ def co_cool(temp, n_rot, n_vib):
 def h2_opacity(temp, n_h2_eff):
     """Optically thick H2 line cooling correction (Sobolev, YOHA06), cool_util.F:506."""
     r = tb.raw()
-    lt, lc, op = (jnp.asarray(r["h2_opac_temp"]), jnp.asarray(r["h2_opac_column"]),
-                  jnp.asarray(r["h2_opac"]))
+    lt, lc, op = (
+        jnp.asarray(r["h2_opac_temp"]),
+        jnp.asarray(r["h2_opac_column"]),
+        jnp.asarray(r["h2_opac"]),
+    )
     cmin, cmax = 10 ** float(r["h2_opac_column"][0]), 10 ** float(r["h2_opac_column"][-1])
     logn = jnp.log10(jnp.clip(n_h2_eff, cmin, cmax))
     jj = jnp.clip((1 + jnp.floor(10 * (logn - 17.0))).astype(jnp.int32), 1, lc.size - 1) - 1
     dn = (logn - lc[jj]) / (lc[jj + 1] - lc[jj])
     logt = jnp.log10(temp)
-    ii = jnp.clip((1 + jnp.floor((jnp.clip(logt, lt[0], lt[-1]) - 1.5) / tb.f32(0.03))).astype(
-        jnp.int32), 1, lt.size - 1) - 1
+    ii = (
+        jnp.clip(
+            (1 + jnp.floor((jnp.clip(logt, lt[0], lt[-1]) - 1.5) / tb.f32(0.03))).astype(jnp.int32),
+            1,
+            lt.size - 1,
+        )
+        - 1
+    )
     edge = (logt <= lt[0]) | (logt >= lt[-1])
     ii = jnp.where(logt <= lt[0], 0, jnp.where(logt >= lt[-1], lt.size - 1, ii))
-    span = jnp.where(edge, 1.0, lt[jnp.minimum(ii + 1, lt.size - 1)] - lt[ii])   # 0 on the edge
+    span = jnp.where(edge, 1.0, lt[jnp.minimum(ii + 1, lt.size - 1)] - lt[ii])  # 0 on the edge
     dT = jnp.where(edge, 0.0, (logt - lt[ii]) / span)
     i2 = jnp.minimum(ii + 1, lt.size - 1)
     o1 = jnp.where(dT > 0, op[ii, jj] + dT * (op[i2, jj] - op[ii, jj]), op[ii, jj])
-    o2 = jnp.where(dT > 0, op[ii, jj + 1] + dT * (op[i2, jj + 1] - op[ii, jj + 1]),
-                   op[ii, jj + 1])
+    o2 = jnp.where(dT > 0, op[ii, jj + 1] + dT * (op[i2, jj + 1] - op[ii, jj + 1]), op[ii, jj + 1])
     opac = 10.0 ** (o1 + dn * (o2 - o1))
     return jnp.where(n_h2_eff <= cmin, 1.0, jnp.where(n_h2_eff >= cmax, 0.0, opac))
 
@@ -276,7 +302,7 @@ def wss_cie_cooling(temp, metallicity):
     """WSS metal cooling per n_H^2 [erg cm^3 s^-1] for the solar pattern scaled by metallicity."""
     r = wss_cie_elements(temp) * jnp.asarray(metallicity)[..., None]
     s = r[..., 0]
-    for k in range(1, r.shape[-1]):         # C + N + ... + Fe, the Fortran's order
+    for k in range(1, r.shape[-1]):  # C + N + ... + Fe, the Fortran's order
         s = s + r[..., k]
     return s
 
@@ -292,19 +318,37 @@ def he_cie_fractions(temp, abhe=tb.ABHE):
     x2 = abhe * ((1.0 - w) * heii[j] + w * heii[j + 1])
     x3 = abhe - x1 - x2
     cold, hot = temp <= 1e4, temp >= 1e7
-    return (jnp.where(cold, abhe, jnp.where(hot, 0.0, x1)),
-            jnp.where(cold | hot, 0.0, x2),
-            jnp.where(cold, 0.0, jnp.where(hot, abhe, x3)))
+    return (
+        jnp.where(cold, abhe, jnp.where(hot, 0.0, x1)),
+        jnp.where(cold | hot, 0.0, x2),
+        jnp.where(cold, 0.0, jnp.where(hot, abhe, x3)),
+    )
 
 
 # --------------------------------------------------------------------------
 # cool_func.F
 # --------------------------------------------------------------------------
-def cool_func(temp, n_h, dl, divv, g_dust, ab, tdust, abundc, abundo, abundsi, dgr, zeta,
-              redshift=0.0, cie_cool=False, metallicity=1.0, lvg=True):
+def cool_func(
+    temp,
+    n_h,
+    dl,
+    divv,
+    g_dust,
+    ab,
+    tdust,
+    abundc,
+    abundo,
+    abundsi,
+    dgr,
+    zeta,
+    redshift=0.0,
+    cie_cool=False,
+    metallicity=1.0,
+    lvg=True,
+):
     """The 28 cool_func.F terms (..., 28) and T_dust; lvg=False: divv is 0, one CO lookup for all isotopologues."""
     rows = cool_rows()
-    if cie_cool:                             # He in CIE replaces any He abundances given
+    if cie_cool:  # He in CIE replaces any He abundances given
         rows = {**rows, **cie_rows()}
         ab = dict(ab, **dict(zip(("hei", "heii", "heiii"), he_cie_fractions(temp))))
     c = interp_rows(rows, temp, clamp_top=False)
@@ -317,13 +361,14 @@ def cool_func(temp, n_h, dl, divv, g_dust, ab, tdust, abundc, abundo, abundsi, d
     # (1) gas-grain energy transfer (HM89); dense limit: dust emission
     dense = n_h * dgr > 1e10
     tdust_hi = jnp.minimum(temp, 1.5e3)
-    r[1] = jnp.where(dense, DUST_EMISSION * tdust_hi**6 * n_h * dgr,
-                     c[14] * (temp - tdust) * n_h**2 * dgr)
+    r[1] = jnp.where(
+        dense, DUST_EMISSION * tdust_hi**6 * n_h * dgr, c[14] * (temp - tdust) * n_h**2 * dgr
+    )
     tdust = jnp.where(dense, tdust_hi, tdust)
 
     # (2) H2 rovibrational (LPF99 / GP98 form): n-dependent interpolation
     # between the low-density rate h2var0 and the LTE rate cl1
-    if "hei" in ab:                          # He as a collider (cl64)
+    if "hei" in ab:  # He as a collider (cl64)
         ynhe = ab["hei"] * n_h
         h2var0 = ynh * c[4] + ynh2 * c[5] + ynhe * c[64] + ynhp * c[65] + yne * c[66]
     else:
@@ -367,8 +412,9 @@ def cool_func(temp, n_h, dl, divv, g_dust, ab, tdust, abundc, abundo, abundsi, d
     var0, var1 = c10 + tb.SIII_A10 + b10, c[51] * c10 + 2.0 * b10
     n0, n1 = var0 / (var0 + var1), var1 / (var0 + var1)
     si_on = (c10 != 0.0) & (ab["si"] > 1e-5 * abundsi)
-    r[17] = jnp.where(si_on, ((tb.SIII_A10 + b10) * n1 - 2.0 * b10 * n0)
-                      * tb.SIII_E10 * ab["si"] * n_h, 0.0)
+    r[17] = jnp.where(
+        si_on, ((tb.SIII_A10 + b10) * n1 - 2.0 * b10 * n0) * tb.SIII_E10 * ab["si"] * n_h, 0.0
+    )
 
     # (18) Compton cooling off the CMB
     r[18] = 1.017e-37 * t_cmb**4 * (temp - t_cmb) * yne
@@ -391,9 +437,11 @@ def cool_func(temp, n_h, dl, divv, g_dust, ab, tdust, abundc, abundo, abundsi, d
 def _cie_terms(c, temp, n_h, ab, yne, ynhe, metallicity):
     """WSS_CIE_COOL terms: (3) WSS metals, (26) HeI, (27) HeII excitation, (28) free-free."""
     xhe2, xhe3 = ab["heii"], ab["heiii"]
-    out = {3: wss_cie_cooling(temp, metallicity) * n_h**2,
-           26: c[59] * ynhe * yne + c[60] * xhe2 * n_h * yne**2,
-           27: c[61] * xhe2 * n_h * yne}
+    out = {
+        3: wss_cie_cooling(temp, metallicity) * n_h**2,
+        26: c[59] * ynhe * yne + c[60] * xhe2 * n_h * yne**2,
+        27: c[61] * xhe2 * n_h * yne,
+    }
     ff = c[62] * (ab["hp"] + xhe2) * n_h * yne + c[63] * xhe3 * n_h * yne
     out[28] = jnp.where(temp < 100.0, 0.0, ff)
     return out
@@ -411,7 +459,7 @@ def _hd_cooling(temp, n_h, ynh, x_hd):
 
 def _co_terms(c, temp, n_h, ab, divv, abundo, ynh, ynh2, ynhe=None, lvg_on=True):
     co_on = ab["co"] > 1e-5 * abundo
-    colmax_rot, colmax_vib = 19.0, 19.0          # co_colntab(46), co_vib_colntab(61)
+    colmax_rot, colmax_vib = 19.0, 19.0  # co_colntab(46), co_vib_colntab(61)
     dv = 1e-5 * jnp.abs(jnp.where(divv == 0.0, 1.0, divv))
     n_co = jnp.log10(jnp.where(co_on, ab["co"], 1.0) * n_h / dv)
     n13, n18 = n_co - 2.0, n_co - 2.69897
@@ -427,25 +475,24 @@ def _co_terms(c, temp, n_h, ab, divv, abundo, ynh, ynh2, ynhe=None, lvg_on=True)
     rot = [jnp.where(lvg, v, colmax_rot) for v in clip3(n_co, n13, colmax_rot)]
     vib = [jnp.where(lvg, v, colmax_vib) for v in clip3(n_co, n13, colmax_vib)]
     t_co = jnp.maximum(temp, 5.0)
-    thin = rot[0] <= 14.5                         # co_colntab(1)
+    thin = rot[0] <= 14.5  # co_colntab(1)
     p_main = co_cool(t_co, rot[0], vib[0])
     if lvg_on:
         p13 = [jnp.where(thin, a, b) for a, b in zip(p_main, co_cool(t_co, rot[1], vib[1]))]
         p18 = [jnp.where(thin, a, b) for a, b in zip(p_main, co_cool(t_co, rot[2], vib[2]))]
-    else:                                         # every column is colmax: the same lookup
+    else:  # every column is colmax: the same lookup
         p13 = p18 = p_main
 
     out = {}
     neff = ynh2 + jnp.sqrt(2.0) * ynh
-    if ynhe is not None:                     # He as a collider
+    if ynhe is not None:  # He as a collider
         neff = neff + 0.5 * ynhe
     rot_on = co_on & (neff != 0.0)
     low_t = jnp.where(temp <= 5.0, jnp.exp(-1e1 / temp) / jnp.exp(-1e1 / 5.0), 1.0)
     for k, frac, p in ((7, 1.0, p_main), (21, 1e-2, p13), (22, 2e-3, p18)):
         l0, lte, alp, n05, _ = p
         l0s, ltes = jnp.where(rot_on, l0, 1.0), jnp.where(rot_on, lte, 1.0)
-        inv = (1.0 / l0s + neff / ltes
-               + (1.0 / l0s) * (1.0 - n05 * l0s / ltes) * (neff / n05) ** alp)
+        inv = 1.0 / l0s + neff / ltes + (1.0 / l0s) * (1.0 - n05 * l0s / ltes) * (neff / n05) ** alp
         val = frac * ab["co"] * neff * n_h / inv
         out[k] = jnp.where(rot_on, val * low_t, 0.0)
     neff = ynh2 + ynh
@@ -489,8 +536,9 @@ def _cii(c, temp, t_cmb, n_h, ynh, ynh2, yne, x_cp, abundc, dl, divv):
     b01 = 2.0 * b10
     vth = jnp.sqrt(KBOLTZ * temp / (6.0 * MH))
     col_jeans = (n_h * x_cp) / (vth / dl)
-    col_lvg = jnp.where(divv == 0.0, jnp.inf,
-                        (n_h * x_cp) / jnp.abs(jnp.where(divv == 0.0, 1.0, divv)))
+    col_lvg = jnp.where(
+        divv == 0.0, jnp.inf, (n_h * x_cp) / jnp.abs(jnp.where(divv == 0.0, 1.0, divv))
+    )
     tau = 7.2e-13 * jnp.minimum(col_jeans, col_lvg)
     a10_eff = a10 * (1.0 / (1.0 + 3.0 * tau))
     var0, var1 = c10 + a10_eff + b10, c01 + b01

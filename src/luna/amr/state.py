@@ -16,10 +16,10 @@ import jax.numpy as jnp
 class LevelData(NamedTuple):
     """One refinement level's blocks. Last slot is the NaN sentinel."""
 
-    data: jnp.ndarray       # (n_slots, n_vars, *block_shape)
-    coords: jnp.ndarray     # (n_slots, ndim) int32 block-coords; inactive = -1
+    data: jnp.ndarray  # (n_slots, n_vars, *block_shape)
+    coords: jnp.ndarray  # (n_slots, ndim) int32 block-coords; inactive = -1
     neighbors: jnp.ndarray  # (n_slots, 2*ndim) int32 face-neighbour slot ids
-    n_active: jnp.ndarray   # scalar int32: number of leading active slots
+    n_active: jnp.ndarray  # scalar int32: number of leading active slots
 
 
 # ---------------------------------------------------------------------------
@@ -40,9 +40,9 @@ def partition_to_blocks(field, cfg):
         rshape += [nb[d], bs[d]]
     f = field.reshape(rshape)
 
-    nb_axes = [1 + 2 * d for d in range(ndim)]   # block-count axes
-    bs_axes = [2 + 2 * d for d in range(ndim)]   # in-block cell axes
-    f = f.transpose(nb_axes + [0] + bs_axes)      # (nb0,nb1,..,var,bs0,bs1,..)
+    nb_axes = [1 + 2 * d for d in range(ndim)]  # block-count axes
+    bs_axes = [2 + 2 * d for d in range(ndim)]  # in-block cell axes
+    f = f.transpose(nb_axes + [0] + bs_axes)  # (nb0,nb1,..,var,bs0,bs1,..)
 
     n_blocks = 1
     for x in nb:
@@ -90,8 +90,8 @@ def build_base_level(field, cfg):
     are left unset (-1); the caller fills them with
     ``blocks.find_face_neighbors(..., periodic=...)`` once the BC is known.
     """
-    blk = partition_to_blocks(field, cfg)           # (n_blocks, n_vars, *bs)
-    coords = base_block_coords(cfg)                 # (n_blocks, ndim)
+    blk = partition_to_blocks(field, cfg)  # (n_blocks, n_vars, *bs)
+    coords = base_block_coords(cfg)  # (n_blocks, ndim)
     n_blocks = blk.shape[0]
     n_vars = blk.shape[1]
 

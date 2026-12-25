@@ -1,6 +1,7 @@
 """Save the per-cell network-5 inputs of a saved 512^3 state as .npy (run from a chem-profile checkout).
-    PYTHONPATH=<chem-profile>/src:<chem-profile> python tools/chem_sympy/dump_cells.py --out DIR
+PYTHONPATH=<chem-profile>/src:<chem-profile> python tools/chem_sympy/dump_cells.py --out DIR
 """
+
 import argparse
 import json
 import os
@@ -26,8 +27,16 @@ def main():
     np.save(os.path.join(a.out, "n_h.npy"), np.asarray(d["n_h"]))
     np.save(os.path.join(a.out, "cols.npy"), np.stack([np.asarray(v) for v in d["cols"]]))
     np.save(os.path.join(a.out, "tdust.npy"), np.asarray(d["td"]))
-    meta = dict(run=a.run, state=a.state, cells=int(d["y0"].shape[0]), dt_s=float(dt), g0=c.g0,
-                zeta=c.zeta, abundc=ch.ABUNDC, abundo=ch.ABUNDO)
+    meta = dict(
+        run=a.run,
+        state=a.state,
+        cells=int(d["y0"].shape[0]),
+        dt_s=float(dt),
+        g0=c.g0,
+        zeta=c.zeta,
+        abundc=ch.ABUNDC,
+        abundo=ch.ABUNDO,
+    )
     json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"), indent=1)
     print(meta, flush=True)
 

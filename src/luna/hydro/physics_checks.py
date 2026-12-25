@@ -1,5 +1,7 @@
 """Checks for unphysical hydro states (NaN/Inf, non-positive density or pressure)."""
+
 import jax.numpy as jnp
+
 
 def compute_physics_diagnostics(U, gamma):
     """Return (min_rho, min_p, has_nan, has_inf) of a conservative state."""
@@ -21,6 +23,7 @@ def compute_physics_diagnostics(U, gamma):
     min_p = jnp.min(p)
 
     return min_rho, min_p, has_nan, has_inf
+
 
 def validate_from_diagnostics(min_rho, min_p, has_nan, has_inf, step=None, time=None):
     """Raise RuntimeError on NaN/Inf or non-positive density/pressure."""
@@ -55,6 +58,7 @@ def validate_from_diagnostics(min_rho, min_p, has_nan, has_inf, step=None, time=
         if time is not None:
             msg += f", t={time:.6e}"
         raise RuntimeError(msg)
+
 
 def validate_state(U, gamma, step=None, time=None):
     """Raise RuntimeError if the conservative state is unphysical."""

@@ -23,24 +23,26 @@ class GravityPrecision:
 
     def __init__(self, mode, fixed_deposit=False):
         import jax.numpy as jnp
+
         if mode not in ("double", "mixed", "single"):
-            raise ValueError(f"gravity_precision={mode!r}: "
-                             "'double', 'mixed' or 'single'")
+            raise ValueError(f"gravity_precision={mode!r}: 'double', 'mixed' or 'single'")
         self.mode = mode
         self.particles = jnp.float32 if mode == "single" else jnp.float64
         self.phi = jnp.float32 if mode == "single" else jnp.float64
         # None = "same as the incoming particles" (the deposit's own default).
         self.deposit = None if mode == "double" else jnp.float32
-        self.cycle_mixed = mode != "double"   # FP32 cycle under an FP64 carry
+        self.cycle_mixed = mode != "double"  # FP32 cycle under an FP64 carry
         self.fixed_deposit = bool(fixed_deposit)
         self.fixed_int = jnp.int64 if mode == "double" else jnp.int32
         self.fixed_bits = 40 if mode == "double" else 17
 
     def __repr__(self):
-        return (f"GravityPrecision({self.mode}: particles={self.particles.__name__}"
-                f" phi={self.phi.__name__} deposit="
-                f"{'fixed-' + self.fixed_int.__name__ + f'@2^{self.fixed_bits}' if self.fixed_deposit else (self.deposit.__name__ if self.deposit else 'native')}"
-                f" cycle={'fp32' if self.cycle_mixed else 'fp64'})")
+        return (
+            f"GravityPrecision({self.mode}: particles={self.particles.__name__}"
+            f" phi={self.phi.__name__} deposit="
+            f"{'fixed-' + self.fixed_int.__name__ + f'@2^{self.fixed_bits}' if self.fixed_deposit else (self.deposit.__name__ if self.deposit else 'native')}"
+            f" cycle={'fp32' if self.cycle_mixed else 'fp64'})"
+        )
 
 
 def gravity_precision_for(cfg, comoving):
@@ -58,4 +60,5 @@ def gravity_precision_from_config(cfg):
 def softening_from_config(cfg, dx):
     """DM force softening: cfg.dm_softening, defaulting to the PM cell dx."""
     import builtins
+
     return builtins.float(cfg.dm_softening) or dx

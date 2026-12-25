@@ -17,8 +17,7 @@ from luna.amr.geometry import morton_encode, prolong
 
 def _level_block_width(cfg, level):
     """Physical block width per dim at ``level``."""
-    return tuple(cfg.box[d] / (cfg.base_blocks[d] * 2 ** level)
-                 for d in range(cfg.ndim))
+    return tuple(cfg.box[d] / (cfg.base_blocks[d] * 2**level) for d in range(cfg.ndim))
 
 
 def locate_particles(pos, levels, cfg):
@@ -39,16 +38,20 @@ def locate_particles(pos, levels, cfg):
     # coarse -> fine: later (finer) matches overwrite, leaving the FINEST owner.
     for L, lvl in enumerate(levels):
         w = _level_block_width(cfg, L)
-        c = jnp.stack([jnp.clip((p[:, d] / w[d]).astype(jnp.int32), 0,
-                                cfg.base_blocks[d] * 2 ** L - 1)
-                       for d in range(ndim)], axis=1)             # (n_p, ndim)
+        c = jnp.stack(
+            [
+                jnp.clip((p[:, d] / w[d]).astype(jnp.int32), 0, cfg.base_blocks[d] * 2**L - 1)
+                for d in range(ndim)
+            ],
+            axis=1,
+        )  # (n_p, ndim)
         pcode = morton_encode(c)
 
         n_slots = lvl.coords.shape[0]
         active = jnp.arange(n_slots) < lvl.n_active
         bcode = morton_encode(jnp.maximum(lvl.coords, 0))
         invalid = jnp.array(jnp.iinfo(bcode.dtype).max, dtype=bcode.dtype)
-        bcode = jnp.where(active, bcode, invalid)                 # inactive sort last
+        bcode = jnp.where(active, bcode, invalid)  # inactive sort last
         order = jnp.argsort(bcode)
         scode = bcode[order]
 
@@ -75,15 +78,15 @@ def accel_blocks(phi_ghosted, level, cfg):
     comps = []
     for d in range(ndim):
         # window: [1, bs+2g-1) on every axis (extent bs+2), diff along d
-        hi = [slice(None), slice(0, 1)] + [slice(2, bs[k] + 2 * g) if k == d
-                                           else slice(1, bs[k] + 2 * g - 1)
-                                           for k in range(ndim)]
-        lo = [slice(None), slice(0, 1)] + [slice(0, bs[k] + 2 * g - 2) if k == d
-                                           else slice(1, bs[k] + 2 * g - 1)
-                                           for k in range(ndim)]
-        comps.append(-(phi_ghosted[tuple(hi)] - phi_ghosted[tuple(lo)])
-                     * (0.5 / dx[d]))
-    return jnp.concatenate(comps, axis=1)                 # (n_slots, ndim, *(bs+2))
+        hi = [slice(None), slice(0, 1)] + [
+            slice(2, bs[k] + 2 * g) if k == d else slice(1, bs[k] + 2 * g - 1) for k in range(ndim)
+        ]
+        lo = [slice(None), slice(0, 1)] + [
+            slice(0, bs[k] + 2 * g - 2) if k == d else slice(1, bs[k] + 2 * g - 1)
+            for k in range(ndim)
+        ]
+        comps.append(-(phi_ghosted[tuple(hi)] - phi_ghosted[tuple(lo)]) * (0.5 / dx[d]))
+    return jnp.concatenate(comps, axis=1)  # (n_slots, ndim, *(bs+2))
 
 
 def gather_cic(fields, levels, pos, lev, slot, cfg):
@@ -106,7 +109,7 @@ def gather_cic(fields, levels, pos, lev, slot, cfg):
         dx = cfg.level_dx(L)
         sel = lev == L
         s = jnp.where(sel, slot, 0)
-        cb = jnp.maximum(lvl.coords[s], 0)                # (n_p, ndim)
+        cb = jnp.maximum(lvl.coords[s], 0)  # (n_p, ndim)
         i0, t = _cic_fractions(p, dx, cb, bs, ndim)
         acc = jnp.zeros((n_p, n_comp), dtype=fields[0].dtype)
         for off in itertools.product((0, 1), repeat=ndim):
@@ -180,7 +183,7 @@ def _fold_same_level(buf, neighbors, cfg):
         for s_dir, col in ((+1, 2 * d), (-1, 2 * d + 1)):
             band_sl = [slice(None), slice(None)] + [slice(None)] * ndim
             band_sl[sax] = slice(-1, None) if s_dir > 0 else slice(0, 1)
-            band = buf[tuple(band_sl)]                    # full extent transverse
+            band = buf[tuple(band_sl)]  # full extent transverse
             nb = neighbors[:, col]
             has = nb != sentinel
             nb_safe = jnp.where(has, nb, sentinel)
@@ -192,8 +195,7 @@ def _fold_same_level(buf, neighbors, cfg):
             place = place.at[tuple(dst)].set(jnp.where(mask, band, 0.0))
             buf = buf + jax.ops.segment_sum(place, nb_safe, num_segments=n_slots)
             # claim: zero the folded band on blocks that had a neighbour
-            buf = buf.at[tuple(band_sl)].set(
-                jnp.where(mask, jnp.zeros_like(band), band))
+            buf = buf.at[tuple(band_sl)].set(jnp.where(mask, jnp.zeros_like(band), band))
 
     interior = (slice(None), slice(None)) + (slice(1, -1),) * ndim
     return buf[interior], buf
@@ -220,8 +222,8 @@ def _fold_to_parent(rho_coarse, buf, fine_lvl, coarse_lvl, level, cfg):
         for s_dir, col in ((+1, 2 * d), (-1, 2 * d + 1)):
             band_sl = [slice(None), slice(None)] + [slice(None)] * ndim
             band_sl[2 + d] = slice(-1, None) if s_dir > 0 else slice(0, 1)
-            band = buf[tuple(band_sl)]                   # FULL transverse extent
-            band_raw = band                              # for the claim-zero below
+            band = buf[tuple(band_sl)]  # FULL transverse extent
+            band_raw = band  # for the claim-zero below
             # clamp transverse-ghost (corner) mass into the nearest in-face
             # cell: exactly conservative; placement off by <= 1 fine cell, and
             # only at C/F corners (same-level corners already cascaded away).
@@ -241,14 +243,14 @@ def _fold_to_parent(rho_coarse, buf, fine_lvl, coarse_lvl, level, cfg):
                 band = band.at[tuple(hi1)].add(band[tuple(hi)])
                 keep = [slice(None)] * band.ndim
                 keep[ax] = slice(1, -1)
-                band = band[tuple(keep)]                 # -> interior extent
+                band = band[tuple(keep)]  # -> interior extent
             if s_dir > 0:
-                tgt = jnp.where(q[:, d] == 0, parent_safe,
-                                coarse_lvl.neighbors[parent_safe, 2 * d])
+                tgt = jnp.where(q[:, d] == 0, parent_safe, coarse_lvl.neighbors[parent_safe, 2 * d])
                 cell_d = jnp.where(q[:, d] == 0, hs[d], 0)
             else:
-                tgt = jnp.where(q[:, d] == 1, parent_safe,
-                                coarse_lvl.neighbors[parent_safe, 2 * d + 1])
+                tgt = jnp.where(
+                    q[:, d] == 1, parent_safe, coarse_lvl.neighbors[parent_safe, 2 * d + 1]
+                )
                 cell_d = jnp.where(q[:, d] == 1, hs[d] - 1, bs[d] - 1)
             valid = cf[:, col] & (fine_lvl.parent_slots >= 0) & (tgt >= 0) & (tgt != csent)
             tsafe = jnp.where(valid, tgt, csent)
@@ -261,14 +263,15 @@ def _fold_to_parent(rho_coarse, buf, fine_lvl, coarse_lvl, level, cfg):
                     ax += 1
                     continue
                 shp = b.shape
-                b = b.reshape(shp[:ax] + (shp[ax] // 2, 2) + shp[ax + 1:]).sum(axis=ax + 1)
+                b = b.reshape(shp[:ax] + (shp[ax] // 2, 2) + shp[ax + 1 :]).sum(axis=ax + 1)
                 ax += 1
-            b = b / (2.0 ** ndim)
+            b = b / (2.0**ndim)
 
             def one(tt, qq, cd, bb):
                 zero = jnp.zeros((1,) + tuple(bs))
-                start = [_i32(0)] + [_i32(cd) if dd == d else _i32(qq[dd] * hs[dd])
-                                     for dd in range(ndim)]
+                start = [_i32(0)] + [
+                    _i32(cd) if dd == d else _i32(qq[dd] * hs[dd]) for dd in range(ndim)
+                ]
                 shape = [1] + [1 if dd == d else hs[dd] for dd in range(ndim)]
                 return jax.lax.dynamic_update_slice(zero, bb.reshape(shape), start)
 
@@ -284,8 +287,7 @@ def _fold_to_parent(rho_coarse, buf, fine_lvl, coarse_lvl, level, cfg):
             # passes; on properly-nested hierarchies (dilation buffer) every
             # C/F band has a valid target, so conservation is exact.
             vmask = valid.reshape((-1,) + (1,) * (1 + ndim))
-            buf = buf.at[tuple(band_sl)].set(
-                jnp.where(vmask, jnp.zeros_like(band_raw), band_raw))
+            buf = buf.at[tuple(band_sl)].set(jnp.where(vmask, jnp.zeros_like(band_raw), band_raw))
     return rho_coarse
 
 
@@ -301,16 +303,14 @@ def deposit_cic(pos, mass, levels, lev, slot, cfg):
     box = jnp.asarray([cfg.box[d] for d in range(ndim)])
     p = jnp.mod(pos, box)
 
-    bufs = [_deposit_ghosted(p, mass, lvl, L, lev, slot, cfg)
-            for L, lvl in enumerate(levels)]
+    bufs = [_deposit_ghosted(p, mass, lvl, L, lev, slot, cfg) for L, lvl in enumerate(levels)]
     rhos, rem = [], []
     for lvl, buf in zip(levels, bufs):
         rho, buf2 = _fold_same_level(buf, lvl.neighbors, cfg)
         rhos.append(rho)
         rem.append(buf2)
     for L in range(1, len(levels)):
-        rhos[L - 1] = _fold_to_parent(rhos[L - 1], rem[L], levels[L],
-                                      levels[L - 1], L, cfg)
+        rhos[L - 1] = _fold_to_parent(rhos[L - 1], rem[L], levels[L], levels[L - 1], L, cfg)
 
     # Coarse-owned particles near a C/F face spill CIC mass into COVERED coarse
     # cells; the fine-authoritative restriction below would overwrite (destroy)
@@ -326,7 +326,8 @@ def deposit_cic(pos, mass, levels, lev, slot, cfg):
 
         def octant(pslot, qq):
             start = [jnp.asarray(0, jnp.int32)] + [
-                jnp.asarray(qq[d] * hs[d], jnp.int32) for d in range(ndim)]
+                jnp.asarray(qq[d] * hs[d], jnp.int32) for d in range(ndim)
+            ]
             return jax.lax.dynamic_slice(parent_rho[pslot], start, [1] + list(hs))
 
         add = jax.vmap(lambda s_, q_: prolong(octant(s_, q_), ndim))(ps, q)

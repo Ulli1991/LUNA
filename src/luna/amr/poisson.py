@@ -64,8 +64,7 @@ def _ghost_phi(phi_blk, lvl, coarse_ghosted, cfg):
     """Scalar ghost fill: same-level faces/corners, then coarse-Dirichlet
     (parent phi prolonged LINEARLY -- piecewise-constant would put an
     O(dx_coarse) error straight into the Dirichlet values), then physical BC."""
-    return fill_level_ghosts(phi_blk, lvl, cfg, parent=coarse_ghosted,
-                             interp="linear")
+    return fill_level_ghosts(phi_blk, lvl, cfg, parent=coarse_ghosted, interp="linear")
 
 
 def _ghost_zero(e_blk, neighbors, cfg_k):
@@ -81,8 +80,11 @@ def _lap(gw, inv_dx2, ndim, g, bs):
     s = jnp.zeros_like(gw[_interior(ndim, g)])
     c = gw[_interior(ndim, g)]
     for d in range(ndim):
-        s = s + (_shift(gw, d, +1, ndim, g, bs)
-                 + _shift(gw, d, -1, ndim, g, bs) - 2.0 * c) * inv_dx2[d]
+        s = (
+            s
+            + (_shift(gw, d, +1, ndim, g, bs) + _shift(gw, d, -1, ndim, g, bs) - 2.0 * c)
+            * inv_dx2[d]
+        )
     return s
 
 
@@ -96,8 +98,7 @@ def _rbgs(phi, rhs, ghost_fn, parity, inv_dx2, ndim, g, bs, n_sweeps):
         gw = ghost_fn(phi)
         s = jnp.zeros_like(phi)
         for d in range(ndim):
-            s = s + (_shift(gw, d, +1, ndim, g, bs)
-                     + _shift(gw, d, -1, ndim, g, bs)) * inv_dx2[d]
+            s = s + (_shift(gw, d, +1, ndim, g, bs) + _shift(gw, d, -1, ndim, g, bs)) * inv_dx2[d]
         new = (s - rhs) / diag
         return jnp.where(parity == color, new, phi)
 
@@ -114,7 +115,7 @@ def _error_vcycle(r, lvl, cfg, level, depth, max_depth, n_pre, n_post, n_coarse)
     cfg_k = _depth_cfg(cfg, depth)
     ndim, g, bs = cfg_k.ndim, cfg_k.n_ghost, cfg_k.block_shape
     dx = cfg.level_dx(level)
-    scale = float(2 ** depth)
+    scale = float(2**depth)
     inv_dx2 = [1.0 / (dx[d] * scale) ** 2 for d in range(ndim)]
     parity = _parity(lvl.coords, cfg_k)
     ghost_fn = lambda e: _ghost_zero(e, lvl.neighbors, cfg_k)
@@ -126,8 +127,7 @@ def _error_vcycle(r, lvl, cfg, level, depth, max_depth, n_pre, n_post, n_coarse)
     e = _rbgs(e, r, ghost_fn, parity, inv_dx2, ndim, g, bs, n_pre)
     r2 = r - _lap(ghost_fn(e), inv_dx2, ndim, g, bs)
     r_c = jax.vmap(lambda b: restrict(b, ndim))(r2)
-    e_c = _error_vcycle(r_c, lvl, cfg, level, depth + 1, max_depth,
-                        n_pre, n_post, n_coarse)
+    e_c = _error_vcycle(r_c, lvl, cfg, level, depth + 1, max_depth, n_pre, n_post, n_coarse)
     e = e + jax.vmap(lambda b: prolong(b, ndim))(e_c)
     return _rbgs(e, r, ghost_fn, parity, inv_dx2, ndim, g, bs, n_post)
 
@@ -141,16 +141,14 @@ def _vcycle_phi(phi, rhs, lvl, coarse_ghosted, cfg, level, n_pre, n_post, n_coar
     ghost_fn = lambda p: _ghost_phi(p, lvl, coarse_ghosted, cfg)
     # coarsen while the shape stays even and >= 2 cells per dim
     max_depth = 0
-    while all((b >> (max_depth + 1)) >= 2 and (b >> max_depth) % 2 == 0
-              for b in bs):
+    while all((b >> (max_depth + 1)) >= 2 and (b >> max_depth) % 2 == 0 for b in bs):
         max_depth += 1
 
     phi = _rbgs(phi, rhs, ghost_fn, parity, inv_dx2, ndim, g, bs, n_pre)
     if max_depth > 0:
         r = rhs - _lap(ghost_fn(phi), inv_dx2, ndim, g, bs)
         r_c = jax.vmap(lambda b: restrict(b, ndim))(r)
-        e_c = _error_vcycle(r_c, lvl, cfg, level, 1, max_depth,
-                            n_pre, n_post, n_coarse)
+        e_c = _error_vcycle(r_c, lvl, cfg, level, 1, max_depth, n_pre, n_post, n_coarse)
         phi = phi + jax.vmap(lambda b: prolong(b, ndim))(e_c)
     return _rbgs(phi, rhs, ghost_fn, parity, inv_dx2, ndim, g, bs, n_post)
 
@@ -164,14 +162,25 @@ def _init_phi_from_parent(lvl, coarse_ghosted, cfg):
     bs = cfg.block_shape
     shape = (lvl.data.shape[0], 1) + tuple(s + 2 * g for s in bs)
     nan_blk = jnp.full(shape, jnp.nan, dtype=lvl.data.dtype)
-    filled = fill_ghost_from_coarse_sparse(nan_blk, lvl.coords, lvl.parent_slots,
-                                           coarse_ghosted, cfg, interp="linear")
+    filled = fill_ghost_from_coarse_sparse(
+        nan_blk, lvl.coords, lvl.parent_slots, coarse_ghosted, cfg, interp="linear"
+    )
     return filled[_interior(ndim, g)]
 
 
-def solve_phi_hierarchy(levels, cfg, *, fourpiG, boundary, n_vcycles=3,
-                        n_pre=4, n_post=4, n_coarse=12, fmg_kwargs=None,
-                        rho_blocks=None):
+def solve_phi_hierarchy(
+    levels,
+    cfg,
+    *,
+    fourpiG,
+    boundary,
+    n_vcycles=3,
+    n_pre=4,
+    n_post=4,
+    n_coarse=12,
+    fmg_kwargs=None,
+    rho_blocks=None,
+):
     """Solve Poisson on the whole hierarchy (:func:`solve_phi_level` per level:
     L0 dense FMG, L>0 Dirichlet V-cycles from the parent's phi). Periodic
     domains use the Jeans-swindle source rho - <rho>, <rho> taken once from
@@ -189,18 +198,39 @@ def solve_phi_hierarchy(levels, cfg, *, fourpiG, boundary, n_vcycles=3,
     # self-gravity caller does it) -- an un-subtracted periodic source is
     # insolvable and produces unbounded phi.
     mean_rho = jnp.mean(rho0) if boundary == 0 else 0.0
-    phis = [solve_phi_level(levels[0], None, cfg, fourpiG=fourpiG,
-                            boundary=boundary, mean_rho=mean_rho, level=0,
-                            src=src0, fmg_kwargs=fmg_kwargs)]
+    phis = [
+        solve_phi_level(
+            levels[0],
+            None,
+            cfg,
+            fourpiG=fourpiG,
+            boundary=boundary,
+            mean_rho=mean_rho,
+            level=0,
+            src=src0,
+            fmg_kwargs=fmg_kwargs,
+        )
+    ]
     coarse_ghosted = _ghost_phi(phis[0], levels[0], None, cfg)
     for L in range(1, len(levels)):
         lvl = levels[L]
         srcL = rho_blocks[L] if rho_blocks is not None else None
-        phis.append(solve_phi_level(lvl, coarse_ghosted, cfg, fourpiG=fourpiG,
-                                    boundary=boundary, mean_rho=mean_rho,
-                                    level=L, src=srcL, n_vcycles=n_vcycles,
-                                    n_pre=n_pre, n_post=n_post,
-                                    n_coarse=n_coarse))
+        phis.append(
+            solve_phi_level(
+                lvl,
+                coarse_ghosted,
+                cfg,
+                fourpiG=fourpiG,
+                boundary=boundary,
+                mean_rho=mean_rho,
+                level=L,
+                src=srcL,
+                n_vcycles=n_vcycles,
+                n_pre=n_pre,
+                n_post=n_post,
+                n_coarse=n_coarse,
+            )
+        )
         if L + 1 < len(levels):
             coarse_ghosted = _ghost_phi(phis[L], lvl, coarse_ghosted, cfg)
     return phis
@@ -226,9 +256,22 @@ def apply_gravity_kick(levels, phis, dt, cfg):
     return tuple(lvl._replace(data=nd) for lvl, nd in zip(levels, new_data))
 
 
-def solve_phi_level(lvl, coarse_ghosted, cfg, *, fourpiG, boundary, mean_rho,
-                    level, src=None, n_vcycles=3, n_pre=4, n_post=4,
-                    n_coarse=12, fmg_kwargs=None):
+def solve_phi_level(
+    lvl,
+    coarse_ghosted,
+    cfg,
+    *,
+    fourpiG,
+    boundary,
+    mean_rho,
+    level,
+    src=None,
+    n_vcycles=3,
+    n_pre=4,
+    n_post=4,
+    n_coarse=12,
+    fmg_kwargs=None,
+):
     """Solve Poisson for ONE level -- the subcycling primitive, and the per-level
     body of :func:`solve_phi_hierarchy`. Level 0: dense FMG on the assembled base
     grid; L>0: within-block V-cycles with Dirichlet ghosts from the parent's
@@ -245,20 +288,19 @@ def solve_phi_level(lvl, coarse_ghosted, cfg, *, fourpiG, boundary, mean_rho,
             n_base *= cfg.base_blocks[d]
         rho0 = assemble_base_level(srcL[:n_base], cfg)[0]
         dx0 = cfg.level_dx(0)[0]
-        phi0 = solve_poisson_fmg(rho0 - mean_rho, dx0, fourpiG, boundary,
-                                 **(fmg_kwargs or {}))
+        phi0 = solve_poisson_fmg(rho0 - mean_rho, dx0, fourpiG, boundary, **(fmg_kwargs or {}))
         phi0_blocks = partition_to_blocks(phi0[None], cfg)
         n_slots = lvl.data.shape[0]
         if n_slots > n_base:
-            pad = jnp.full((n_slots - n_base,) + phi0_blocks.shape[1:], jnp.nan,
-                           dtype=phi0_blocks.dtype)
+            pad = jnp.full(
+                (n_slots - n_base,) + phi0_blocks.shape[1:], jnp.nan, dtype=phi0_blocks.dtype
+            )
             phi0_blocks = jnp.concatenate([phi0_blocks, pad], axis=0)
         return phi0_blocks
     phi = _init_phi_from_parent(lvl, coarse_ghosted, cfg)
     rhs = fourpiG * (srcL - mean_rho)
     for _ in range(n_vcycles):
-        phi = _vcycle_phi(phi, rhs, lvl, coarse_ghosted, cfg, level,
-                          n_pre, n_post, n_coarse)
+        phi = _vcycle_phi(phi, rhs, lvl, coarse_ghosted, cfg, level, n_pre, n_post, n_coarse)
     return phi
 
 
@@ -274,13 +316,12 @@ def kick_level(lvl, phi, coarse_ghosted, dt, level, cfg):
     dx = cfg.level_dx(level)
     U = lvl.data
     rho = U[:, 0:1]
-    mom = U[:, 1:1 + ndim]
-    E = U[:, ndim + 1:ndim + 2]
+    mom = U[:, 1 : 1 + ndim]
+    E = U[:, ndim + 1 : ndim + 2]
     gvec = []
     for d in range(ndim):
         inv_2dx = 0.5 / dx[d]
-        gvec.append(-(_shift(gw, d, +1, ndim, g, bs)
-                      - _shift(gw, d, -1, ndim, g, bs)) * inv_2dx)
+        gvec.append(-(_shift(gw, d, +1, ndim, g, bs) - _shift(gw, d, -1, ndim, g, bs)) * inv_2dx)
     gvec = jnp.concatenate(gvec, axis=1)
     new_mom = mom + dt * rho * gvec
     mom_mid = 0.5 * (mom + new_mom)
@@ -300,12 +341,15 @@ def make_amr_self_gravity(cfg, acfg, *, is_main_process=True):
     boundary = int(cfg.BOUNDARY)
     n_vcycles = int(cfg.amr_grav_vcycles or 3)
     if is_main_process:
-        print(f"  self-gravity (AMR): level-by-level Dirichlet MG, L0 FMG + "
-              f"{n_vcycles} within-block V-cycles/level, boundary={boundary}")
+        print(
+            f"  self-gravity (AMR): level-by-level Dirichlet MG, L0 FMG + "
+            f"{n_vcycles} within-block V-cycles/level, boundary={boundary}"
+        )
 
     def apply(levels, dt):
-        phis = solve_phi_hierarchy(levels, acfg, fourpiG=fourpiG,
-                                   boundary=boundary, n_vcycles=n_vcycles)
+        phis = solve_phi_hierarchy(
+            levels, acfg, fourpiG=fourpiG, boundary=boundary, n_vcycles=n_vcycles
+        )
         return apply_gravity_kick(levels, phis, dt, acfg)
 
     return apply

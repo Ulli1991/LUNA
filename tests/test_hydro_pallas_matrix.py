@@ -6,13 +6,23 @@ under Triton the fused and split kernels equal XLA bitwise (A100, 2026-10-12). T
 rounds a few cells differently (XLA CPU contracts FMAs per expression), hence round-off bounds
 there. Non-cubic blocks. recon32 is 3-D only, in XLA and Pallas alike. Apart from
 tests/test_hydro_pallas.py because 42 combinations x 3 compiles take minutes, not seconds."""
+
 import numpy as np
 import pytest
 
 import jax.numpy as jnp
 
-from tests.test_hydro_pallas import (GPU, LIMITERS, _SHAPES, _agreement, _imbalance,
-                                     _pallas_nd, _prims_nd, _same_arithmetic, _xla_nd)
+from tests.test_hydro_pallas import (
+    GPU,
+    LIMITERS,
+    _SHAPES,
+    _agreement,
+    _imbalance,
+    _pallas_nd,
+    _prims_nd,
+    _same_arithmetic,
+    _xla_nd,
+)
 
 
 def _combos():
@@ -24,8 +34,16 @@ def _combos():
             for lim in LIMITERS:
                 for solver in ("hllc", "hll"):
                     marks = [] if mode == "fp64" else [pytest.mark.precision(mode)]
-                    out.append(pytest.param(nd, lim, solver, mode, marks=marks,
-                                            id=f"{nd}d-{LIMITERS[lim]}-{solver}-{mode}"))
+                    out.append(
+                        pytest.param(
+                            nd,
+                            lim,
+                            solver,
+                            mode,
+                            marks=marks,
+                            id=f"{nd}d-{LIMITERS[lim]}-{solver}-{mode}",
+                        )
+                    )
     return out
 
 
@@ -51,7 +69,7 @@ def test_every_dim_limiter_solver_precision_is_xla(nd, limiter, solver, mode):
         np.testing.assert_array_equal(s, a)
     assert _agreement(a, f) < _AGREE[mode]
     _same_arithmetic(f, s, mode)
-    if mode == "fp64":                    # periodic: the faces telescope
+    if mode == "fp64":  # periodic: the faces telescope
         assert _imbalance(f) < 1e-13
-    if limiter:                           # it is this limiter, not minmod
+    if limiter:  # it is this limiter, not minmod
         assert _agreement(_xla_nd(Wp, dt, 0, solver, mode == "mixed"), f) > 1e-6

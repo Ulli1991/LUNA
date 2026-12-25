@@ -25,9 +25,12 @@ def laplacian_7pt(phi, dx, halo_fn):
     """7-point Laplacian: ∇²Φ_ijk ≈ (Σ_neighbours - 6Φ_ijk) / dx²."""
     phi_pad = halo_fn(phi)
     nbr_sum = (
-        phi_pad[2:, 1:-1, 1:-1] + phi_pad[:-2, 1:-1, 1:-1]
-        + phi_pad[1:-1, 2:, 1:-1] + phi_pad[1:-1, :-2, 1:-1]
-        + phi_pad[1:-1, 1:-1, 2:] + phi_pad[1:-1, 1:-1, :-2]
+        phi_pad[2:, 1:-1, 1:-1]
+        + phi_pad[:-2, 1:-1, 1:-1]
+        + phi_pad[1:-1, 2:, 1:-1]
+        + phi_pad[1:-1, :-2, 1:-1]
+        + phi_pad[1:-1, 1:-1, 2:]
+        + phi_pad[1:-1, 1:-1, :-2]
     )
     return (nbr_sum - 6.0 * phi) / (dx * dx)
 
@@ -50,9 +53,12 @@ def _gs_full_update(phi, rhs, dx, halo_fn):
     """Gauss-Seidel target for every cell; the red/black mask picks which cells take it."""
     phi_pad = halo_fn(phi)
     nbr_sum = (
-        phi_pad[2:, 1:-1, 1:-1] + phi_pad[:-2, 1:-1, 1:-1]
-        + phi_pad[1:-1, 2:, 1:-1] + phi_pad[1:-1, :-2, 1:-1]
-        + phi_pad[1:-1, 1:-1, 2:] + phi_pad[1:-1, 1:-1, :-2]
+        phi_pad[2:, 1:-1, 1:-1]
+        + phi_pad[:-2, 1:-1, 1:-1]
+        + phi_pad[1:-1, 2:, 1:-1]
+        + phi_pad[1:-1, :-2, 1:-1]
+        + phi_pad[1:-1, 1:-1, 2:]
+        + phi_pad[1:-1, 1:-1, :-2]
     )
     return (nbr_sum - dx * dx * rhs) / 6.0
 
@@ -90,16 +96,21 @@ def rbgs_smoother_ca(phi, rhs, dx, halo_w_fn, n_iter):
     R = halo_w_fn(rhs, w)
     dx2 = dx * dx
     for k in range(w):
-        nbr = (E[2:, 1:-1, 1:-1] + E[:-2, 1:-1, 1:-1]
-               + E[1:-1, 2:, 1:-1] + E[1:-1, :-2, 1:-1]
-               + E[1:-1, 1:-1, 2:] + E[1:-1, 1:-1, :-2])
-        o = k + 1                                # frame origin offset so far
+        nbr = (
+            E[2:, 1:-1, 1:-1]
+            + E[:-2, 1:-1, 1:-1]
+            + E[1:-1, 2:, 1:-1]
+            + E[1:-1, :-2, 1:-1]
+            + E[1:-1, 1:-1, 2:]
+            + E[1:-1, 1:-1, :-2]
+        )
+        o = k + 1  # frame origin offset so far
         Rc = R[o:-o, o:-o, o:-o]
         target = (nbr - dx2 * Rc) / 6.0
         red = _make_red_mask(target.shape)
-        if (3 * o) % 2 == 1:                     # frame origin parity flip
+        if (3 * o) % 2 == 1:  # frame origin parity flip
             red = ~red
-        want_red = (k % 2 == 0)                  # red app, then black, ...
+        want_red = k % 2 == 0  # red app, then black, ...
         E = jnp.where(red if want_red else ~red, target, E[1:-1, 1:-1, 1:-1])
     return E
 
@@ -121,9 +132,14 @@ def cheb_smoother_ca(phi, rhs, dx, halo_w_fn, n_iter, alpha=4.0):
     rho = 1.0 / sigma
     d = None
     for j in range(k):
-        nbr = (E[2:, 1:-1, 1:-1] + E[:-2, 1:-1, 1:-1]
-               + E[1:-1, 2:, 1:-1] + E[1:-1, :-2, 1:-1]
-               + E[1:-1, 1:-1, 2:] + E[1:-1, 1:-1, :-2])
+        nbr = (
+            E[2:, 1:-1, 1:-1]
+            + E[:-2, 1:-1, 1:-1]
+            + E[1:-1, 2:, 1:-1]
+            + E[1:-1, :-2, 1:-1]
+            + E[1:-1, 1:-1, 2:]
+            + E[1:-1, 1:-1, :-2]
+        )
         core = E[1:-1, 1:-1, 1:-1]
         o = j + 1
         lap = (nbr - 6.0 * core) / (dx * dx)
@@ -132,8 +148,7 @@ def cheb_smoother_ca(phi, rhs, dx, halo_w_fn, n_iter, alpha=4.0):
             d = r / theta
         else:
             rho_new = 1.0 / (2.0 * sigma - rho)
-            d = rho_new * rho * d[1:-1, 1:-1, 1:-1] \
-                + (2.0 * rho_new / delta) * r
+            d = rho_new * rho * d[1:-1, 1:-1, 1:-1] + (2.0 * rho_new / delta) * r
             rho = rho_new
         E = core + d
     return E
@@ -218,7 +233,7 @@ def split_levels(gshape, mesh, n_levels=None, agg_n=32, min_local=2):
     pdims = [int(mesh.shape[name]) for name, _ in AXIS_SHARDS]
     if max(pdims) == 1:
         return total, total
-    agg_eff = max(int(agg_n or 0), 2 * max(pdims))      # >= 2 cells per shard side on the root grid
+    agg_eff = max(int(agg_n or 0), 2 * max(pdims))  # >= 2 cells per shard side on the root grid
     n_rule = max(1, (max(int(gshape[0]) // agg_eff, 1)).bit_length())
     nloc = [int(g) // p for g, p in zip(gshape, pdims)]
     return max(1, min(n_rule, total, shard_levels(nloc, min_local))), total
@@ -230,12 +245,25 @@ def gathered_coarse(mesh, halo_fn, depth, n_pre, n_post, n_coarsest, n_vcycles_p
         return None, None
 
     def coarse_fn(phi_l, rhs_l, dxc):
-        e = vcycle(*gather_grid((phi_l, rhs_l), mesh), dxc, halo_fn, depth, n_pre, n_post, n_coarsest)
+        e = vcycle(
+            *gather_grid((phi_l, rhs_l), mesh), dxc, halo_fn, depth, n_pre, n_post, n_coarsest
+        )
         return own_block(e, mesh)
 
     def coarse_top_fn(phi_l, rhs_l, dxc):
-        return own_block(fmg_solve(gather_grid(rhs_l, mesh), dxc, halo_fn, depth + 1, n_pre, n_post,
-                                   n_coarsest, n_vcycles_per_level), mesh)
+        return own_block(
+            fmg_solve(
+                gather_grid(rhs_l, mesh),
+                dxc,
+                halo_fn,
+                depth + 1,
+                n_pre,
+                n_post,
+                n_coarsest,
+                n_vcycles_per_level,
+            ),
+            mesh,
+        )
 
     return coarse_fn, coarse_top_fn
 
@@ -252,8 +280,19 @@ def _finish(phi, rhs, dx, halo_fn, return_residual):
     return phi
 
 
-def vcycle(phi, rhs, dx, halo_fn, level, n_pre, n_post, n_coarsest, halo_inner=None,
-           coarse_fn=None, smoother=None):
+def vcycle(
+    phi,
+    rhs,
+    dx,
+    halo_fn,
+    level,
+    n_pre,
+    n_post,
+    n_coarsest,
+    halo_inner=None,
+    coarse_fn=None,
+    smoother=None,
+):
     """Recursive V-cycle; `level` counts down to 0 (coarsest).
 
     halo_inner: halo of the error subproblems and prolongation (isolated BC); None uses `halo_fn`.
@@ -264,30 +303,55 @@ def vcycle(phi, rhs, dx, halo_fn, level, n_pre, n_post, n_coarsest, halo_inner=N
             return coarse_fn(phi, rhs, dx)
         return rbgs_smoother(phi, rhs, dx, halo_fn, coarsest_sweeps(n_coarsest, phi.shape, halo_fn))
 
-    smooth = (smoother if smoother is not None
-              else lambda p, r, d, n: rbgs_smoother(p, r, d, halo_fn, n))
+    smooth = (
+        smoother if smoother is not None else lambda p, r, d, n: rbgs_smoother(p, r, d, halo_fn, n)
+    )
     inner = halo_fn if halo_inner is None else halo_inner
     phi = smooth(phi, rhs, dx, n_pre)
     r = residual(phi, rhs, dx, halo_fn)
     r_c = restrict(r)
     e_c = vcycle(
-        jnp.zeros_like(r_c), r_c, 2.0 * dx, inner, level - 1, n_pre, n_post, n_coarsest,
-        halo_inner=halo_inner, coarse_fn=coarse_fn, smoother=smoother,
+        jnp.zeros_like(r_c),
+        r_c,
+        2.0 * dx,
+        inner,
+        level - 1,
+        n_pre,
+        n_post,
+        n_coarsest,
+        halo_inner=halo_inner,
+        coarse_fn=coarse_fn,
+        smoother=smoother,
     )
     phi = phi + prolong(e_c, halo_fn=inner)
     phi = smooth(phi, rhs, dx, n_post)
     return phi
 
 
-def repeat_vcycles(phi, rhs, dx, halo_fn, top, n, n_pre, n_post,
-                   n_coarsest, coarse_fn=None, smoother=None):
+def repeat_vcycles(
+    phi, rhs, dx, halo_fn, top, n, n_pre, n_post, n_coarsest, coarse_fn=None, smoother=None
+):
     """``n`` top-level V-cycles in a ``fori_loop``, so the body compiles once."""
     if n <= 1:
-        return vcycle(phi, rhs, dx, halo_fn, top, n_pre, n_post, n_coarsest,
-                      coarse_fn=coarse_fn, smoother=smoother) if n == 1 else phi
-    body = lambda _, ph: vcycle(ph, rhs, dx, halo_fn, top, n_pre, n_post,
-                                n_coarsest, coarse_fn=coarse_fn,
-                                smoother=smoother)
+        return (
+            vcycle(
+                phi,
+                rhs,
+                dx,
+                halo_fn,
+                top,
+                n_pre,
+                n_post,
+                n_coarsest,
+                coarse_fn=coarse_fn,
+                smoother=smoother,
+            )
+            if n == 1
+            else phi
+        )
+    body = lambda _, ph: vcycle(
+        ph, rhs, dx, halo_fn, top, n_pre, n_post, n_coarsest, coarse_fn=coarse_fn, smoother=smoother
+    )
     return jax.lax.fori_loop(0, n, body, phi)
 
 
@@ -301,9 +365,25 @@ def extrapolated_seed(seed, prev, q):
     return seed if prev is None else seed + q * (seed - prev)
 
 
-def cycles_to_tol(phi, rhs, dx, halo_fn, top, n_pre, n_post, n_coarsest, tol, max_cycles,
-                  mixed=False, halo_inner=None, coarse_fn=None, smoother=None, norm=rms):
+def cycles_to_tol(
+    phi,
+    rhs,
+    dx,
+    halo_fn,
+    top,
+    n_pre,
+    n_post,
+    n_coarsest,
+    tol,
+    max_cycles,
+    mixed=False,
+    halo_inner=None,
+    coarse_fn=None,
+    smoother=None,
+    norm=rms,
+):
     """(phi, cycles, |r| / |rhs|) after V-cycles until |r| <= tol |rhs| (1 to max_cycles; mixed: FP32 cycles)."""
+
     def resid(ph):
         return rhs - laplacian_7pt(ph, dx, halo_fn)
 
@@ -314,14 +394,39 @@ def cycles_to_tol(phi, rhs, dx, halo_fn, top, n_pre, n_post, n_coarsest, tol, ma
         def cycle(x):
             ph, r = x
             r32 = r.astype(jnp.float32)
-            ph = ph + vcycle(jnp.zeros_like(r32), r32, dx, top_e, top, n_pre, n_post, n_coarsest,
-                             halo_inner=halo_inner, coarse_fn=coarse_fn, smoother=smoother)
+            ph = ph + vcycle(
+                jnp.zeros_like(r32),
+                r32,
+                dx,
+                top_e,
+                top,
+                n_pre,
+                n_post,
+                n_coarsest,
+                halo_inner=halo_inner,
+                coarse_fn=coarse_fn,
+                smoother=smoother,
+            )
             return ph, resid(ph)
+
         x0, measure = (phi, resid(phi)), lambda x: norm(x[1])
     else:
+
         def cycle(ph):
-            return vcycle(ph, rhs, dx, halo_fn, top, n_pre, n_post, n_coarsest,
-                          halo_inner=halo_inner, coarse_fn=coarse_fn, smoother=smoother)
+            return vcycle(
+                ph,
+                rhs,
+                dx,
+                halo_fn,
+                top,
+                n_pre,
+                n_post,
+                n_coarsest,
+                halo_inner=halo_inner,
+                coarse_fn=coarse_fn,
+                smoother=smoother,
+            )
+
         x0, measure = phi, lambda ph: norm(resid(ph))
     f_norm = norm(rhs)
 
@@ -334,7 +439,7 @@ def cycles_to_tol(phi, rhs, dx, halo_fn, top, n_pre, n_post, n_coarsest, tol, ma
         x = cycle(x)
         return k + 1, x, measure(x)
 
-    x1 = cycle(x0)                       # the first cycle always runs, outside the loop
+    x1 = cycle(x0)  # the first cycle always runs, outside the loop
     k, x, rn = jax.lax.while_loop(cond, body, (jnp.int32(1), x1, measure(x1)))
     return (x[0] if mixed else x), k, rn / f_norm
 
@@ -361,27 +466,37 @@ def solve_poisson(
     if n_levels < 1:
         raise ValueError(f"n_levels must be >= 1; got {n_levels}")
     if tol is not None:
-        raise ValueError("solve_poisson: tol-based early exit is not implemented; "
-                         "the solver runs a fixed n_cycles (pass tol=None)")
+        raise ValueError(
+            "solve_poisson: tol-based early exit is not implemented; "
+            "the solver runs a fixed n_cycles (pass tol=None)"
+        )
     rhs = fourpiG * rho
     phi = phi_init if phi_init is not None else jnp.zeros_like(rho)
     if boundary == 3:
         # isolated: multipole-Dirichlet halo at the top, zero Dirichlet for the error subproblems
-        from luna.gravity.poisson_bc import (make_linear_extrap_dirichlet_halo_3d,
-                                             make_odd_dirichlet_halo_3d,
-                                             multipole_dirichlet_face_values)
+        from luna.gravity.poisson_bc import (
+            make_linear_extrap_dirichlet_halo_3d,
+            make_odd_dirichlet_halo_3d,
+            multipole_dirichlet_face_values,
+        )
+
         top = make_linear_extrap_dirichlet_halo_3d(
-            multipole_dirichlet_face_values(rho, dx, fourpiG))
+            multipole_dirichlet_face_values(rho, dx, fourpiG)
+        )
         inner = make_odd_dirichlet_halo_3d()
-        phi = jax.lax.fori_loop(0, n_cycles, lambda _, ph: vcycle(
-            ph, rhs, dx, top, n_levels - 1, n_pre, n_post, n_coarsest,
-            halo_inner=inner), phi)
+        phi = jax.lax.fori_loop(
+            0,
+            n_cycles,
+            lambda _, ph: vcycle(
+                ph, rhs, dx, top, n_levels - 1, n_pre, n_post, n_coarsest, halo_inner=inner
+            ),
+            phi,
+        )
         return _finish(phi, rhs, dx, top, return_residual)
 
     halo_fn = make_halo_3d(boundary)
 
-    phi = repeat_vcycles(phi, rhs, dx, halo_fn, n_levels - 1, n_cycles,
-                         n_pre, n_post, n_coarsest)
+    phi = repeat_vcycles(phi, rhs, dx, halo_fn, n_levels - 1, n_cycles, n_pre, n_post, n_coarsest)
 
     return _finish(phi, rhs, dx, halo_fn, return_residual)
 
@@ -389,8 +504,19 @@ def solve_poisson(
 AXIS_SHARDS = [("x", 0), ("y", 1), ("z", 2)]
 
 
-def _shardmap_ladder(gshape, boundary, mesh, n_levels, n_pre, n_post,
-                     n_coarsest, agg_n, ca="auto", smoother="rbgs", n_vcycles_per_level=1):
+def _shardmap_ladder(
+    gshape,
+    boundary,
+    mesh,
+    n_levels,
+    n_pre,
+    n_post,
+    n_coarsest,
+    agg_n,
+    ca="auto",
+    smoother="rbgs",
+    n_vcycles_per_level=1,
+):
     """The sharded ladder: (shard levels, coarse_fn, coarse_top_fn, halo_fn, smoother_fn, ca, smoother)."""
 
     from luna.gravity.poisson_bc import make_halo_3d
@@ -399,8 +525,15 @@ def _shardmap_ladder(gshape, boundary, mesh, n_levels, n_pre, n_post,
     max_shards = max(int(mesh.shape[a]) for a, _ in AXIS_SHARDS)
     n_sh, total = split_levels(gshape, mesh, n_levels, agg_n)
     # the gathered root grid keeps the one-pad halo: in place it was 12% slower there (CODE_NOTES, gravity)
-    coarse_fn, coarse_top_fn = gathered_coarse(mesh, make_halo_3d(boundary, inplace=False), total - n_sh,
-                                               n_pre, n_post, n_coarsest, n_vcycles_per_level)
+    coarse_fn, coarse_top_fn = gathered_coarse(
+        mesh,
+        make_halo_3d(boundary, inplace=False),
+        total - n_sh,
+        n_pre,
+        n_post,
+        n_coarsest,
+        n_vcycles_per_level,
+    )
 
     halo_fn = make_scalar_halo_3d_shardmap(mesh)(boundary)
 
@@ -450,16 +583,42 @@ def solve_poisson_fmg_shardmap(
 
     if boundary == 3:
         from luna.gravity.isolated import solve_isolated_shardmap
+
         nl = None if n_levels is None else int(n_levels)
         return solve_isolated_shardmap(
-            rho, dx, fourpiG, mesh, n_levels=nl, n_vcycles_per_level=n_vcycles_per_level,
-            n_extra_vcycles=n_extra_vcycles, n_pre=n_pre, n_post=n_post,
-            n_coarsest=n_coarsest, phi_init=phi_init, warm_cycles=warm_cycles, agg_n=agg_n,
-            mixed=mixed, phi_prev=phi_prev, q=q, tol=tol, max_cycles=max_cycles)
+            rho,
+            dx,
+            fourpiG,
+            mesh,
+            n_levels=nl,
+            n_vcycles_per_level=n_vcycles_per_level,
+            n_extra_vcycles=n_extra_vcycles,
+            n_pre=n_pre,
+            n_post=n_post,
+            n_coarsest=n_coarsest,
+            phi_init=phi_init,
+            warm_cycles=warm_cycles,
+            agg_n=agg_n,
+            mixed=mixed,
+            phi_prev=phi_prev,
+            q=q,
+            tol=tol,
+            max_cycles=max_cycles,
+        )
 
     n_sh, coarse_fn, coarse_top_fn, halo_fn, smoother, _ca, _smoo = _shardmap_ladder(
-        rho.shape, boundary, mesh, n_levels, n_pre, n_post, n_coarsest, agg_n,
-        ca=ca, smoother=smoother, n_vcycles_per_level=n_vcycles_per_level)
+        rho.shape,
+        boundary,
+        mesh,
+        n_levels,
+        n_pre,
+        n_post,
+        n_coarsest,
+        agg_n,
+        ca=ca,
+        smoother=smoother,
+        n_vcycles_per_level=n_vcycles_per_level,
+    )
 
     if subtract_mean and boundary == 0:
         rho_src = rho - jnp.mean(rho)
@@ -471,13 +630,31 @@ def solve_poisson_fmg_shardmap(
     if isinstance(dx, jax.core.Tracer) or isinstance(fourpiG, jax.core.Tracer):
         _key = None
     else:
-        _key = (tuple(sorted((k, int(v)) for k, v in mesh.shape.items())),
-                tuple(str(d) for d in mesh.devices.flat), tuple(rho.shape),
-                float(dx),
-                float(fourpiG), boundary, n_levels, n_sh, n_vcycles_per_level,
-                n_extra_vcycles, n_pre, n_post, n_coarsest, agg_n,
-                phi_init is not None, warm_cycles, _ca, _smoo, _mixed,
-                str(rho_src.dtype), phi_prev is not None, float(tol), int(max_cycles))
+        _key = (
+            tuple(sorted((k, int(v)) for k, v in mesh.shape.items())),
+            tuple(str(d) for d in mesh.devices.flat),
+            tuple(rho.shape),
+            float(dx),
+            float(fourpiG),
+            boundary,
+            n_levels,
+            n_sh,
+            n_vcycles_per_level,
+            n_extra_vcycles,
+            n_pre,
+            n_post,
+            n_coarsest,
+            agg_n,
+            phi_init is not None,
+            warm_cycles,
+            _ca,
+            _smoo,
+            _mixed,
+            str(rho_src.dtype),
+            phi_prev is not None,
+            float(tol),
+            int(max_cycles),
+        )
         _hit = _SHARDMAP_PROGRAM_CACHE.get(_key)
         if _hit is not None:
             if phi_init is None:
@@ -495,35 +672,67 @@ def solve_poisson_fmg_shardmap(
             return jnp.sqrt(jax.lax.psum(jnp.sum(x * x), ("x", "y", "z")) / n_tot)
 
         @partial(jax.jit, static_argnames=())
-        @partial(shard_map, mesh=mesh,
-                 in_specs=(grid, grid, grid, P()) if phi_prev is not None else (grid, grid),
-                 out_specs=(grid, P(), P()) if tol > 0 else grid)
+        @partial(
+            shard_map,
+            mesh=mesh,
+            in_specs=(grid, grid, grid, P()) if phi_prev is not None else (grid, grid),
+            out_specs=(grid, P(), P()) if tol > 0 else grid,
+        )
         def _local_vcycles(rho_local, phi_local, *extrap):
             rhs_local = fourpiG * rho_local
             if extrap:
                 phi_local = extrapolated_seed(phi_local, *extrap)
             if tol > 0:
-                return cycles_to_tol(phi_local, rhs_local, dx, halo_fn, n_sh - 1, n_pre, n_post,
-                                     n_coarsest, tol, max_cycles, mixed=_mixed, coarse_fn=coarse_fn,
-                                     smoother=smoother, norm=norm)
-            n_cyc = (max(1, n_extra_vcycles) if warm_cycles is None
-                     else warm_cycles)
+                return cycles_to_tol(
+                    phi_local,
+                    rhs_local,
+                    dx,
+                    halo_fn,
+                    n_sh - 1,
+                    n_pre,
+                    n_post,
+                    n_coarsest,
+                    tol,
+                    max_cycles,
+                    mixed=_mixed,
+                    coarse_fn=coarse_fn,
+                    smoother=smoother,
+                    norm=norm,
+                )
+            n_cyc = max(1, n_extra_vcycles) if warm_cycles is None else warm_cycles
             if _mixed:
+
                 def _dc(_, ph):
-                    r = (rhs_local
-                         - laplacian_7pt(ph, dx, halo_fn)).astype(jnp.float32)
+                    r = (rhs_local - laplacian_7pt(ph, dx, halo_fn)).astype(jnp.float32)
                     e = vcycle(
-                        jnp.zeros_like(r), r, dx, halo_fn, n_sh - 1,
-                        n_pre, n_post, n_coarsest, coarse_fn=coarse_fn,
+                        jnp.zeros_like(r),
+                        r,
+                        dx,
+                        halo_fn,
+                        n_sh - 1,
+                        n_pre,
+                        n_post,
+                        n_coarsest,
+                        coarse_fn=coarse_fn,
                         smoother=smoother,
                     )
                     return ph + e
+
                 phi_local = jax.lax.fori_loop(0, n_cyc, _dc, phi_local)
             else:
                 phi_local = repeat_vcycles(
-                    phi_local, rhs_local, dx, halo_fn, n_sh - 1, n_cyc,
-                    n_pre, n_post, n_coarsest, coarse_fn=coarse_fn,
-                    smoother=smoother)
+                    phi_local,
+                    rhs_local,
+                    dx,
+                    halo_fn,
+                    n_sh - 1,
+                    n_cyc,
+                    n_pre,
+                    n_post,
+                    n_coarsest,
+                    coarse_fn=coarse_fn,
+                    smoother=smoother,
+                )
             return phi_local
 
         if _key is not None:
@@ -542,13 +751,31 @@ def solve_poisson_fmg_shardmap(
     def _local_fmg(rho_local):
         rhs_local = fourpiG * rho_local
         phi_local = fmg_solve(
-            rhs_local, dx, halo_fn, n_sh, n_pre, n_post, n_coarsest,
-            n_vcycles_per_level, coarse_fn=coarse_fn, smoother=smoother,
+            rhs_local,
+            dx,
+            halo_fn,
+            n_sh,
+            n_pre,
+            n_post,
+            n_coarsest,
+            n_vcycles_per_level,
+            coarse_fn=coarse_fn,
+            smoother=smoother,
             coarse_top_fn=coarse_top_fn,
         )
         phi_local = repeat_vcycles(
-            phi_local, rhs_local, dx, halo_fn, n_sh - 1, n_extra_vcycles,
-            n_pre, n_post, n_coarsest, coarse_fn=coarse_fn, smoother=smoother)
+            phi_local,
+            rhs_local,
+            dx,
+            halo_fn,
+            n_sh - 1,
+            n_extra_vcycles,
+            n_pre,
+            n_post,
+            n_coarsest,
+            coarse_fn=coarse_fn,
+            smoother=smoother,
+        )
         return phi_local
 
     if _key is not None:
@@ -577,15 +804,34 @@ def fmg_solve(
         dx_levels.append(2.0 * dx_levels[-1])
 
     return _fmg_ladder(
-        rhs_levels, dx_levels, [halo_fn] * n_levels, None,
-        n_pre, n_post, n_coarsest, n_vcycles_per_level, coarse_fn=coarse_fn,
-        smoother=smoother, coarse_top_fn=coarse_top_fn,
+        rhs_levels,
+        dx_levels,
+        [halo_fn] * n_levels,
+        None,
+        n_pre,
+        n_post,
+        n_coarsest,
+        n_vcycles_per_level,
+        coarse_fn=coarse_fn,
+        smoother=smoother,
+        coarse_top_fn=coarse_top_fn,
     )
 
 
-def _fmg_ladder(rhs_levels, dx_levels, halo_tops, halo_inner,
-                n_pre, n_post, n_coarsest, n_vcycles_per_level, coarse_fn=None,
-                smoother=None, halo_prolong=None, coarse_top_fn=None):
+def _fmg_ladder(
+    rhs_levels,
+    dx_levels,
+    halo_tops,
+    halo_inner,
+    n_pre,
+    n_post,
+    n_coarsest,
+    n_vcycles_per_level,
+    coarse_fn=None,
+    smoother=None,
+    halo_prolong=None,
+    coarse_top_fn=None,
+):
     """FMG walk-up from the coarsest level of `rhs_levels` (finest first).
 
     halo_tops[L] smooths level L; halo_inner (None: halo_tops[L]) the error subproblems; halo_prolong the prolongation.
@@ -598,8 +844,13 @@ def _fmg_ladder(rhs_levels, dx_levels, halo_tops, halo_inner,
     elif coarse_fn is not None:
         phi = coarse_fn(phi, rhs_levels[-1], dx_levels[-1])
     else:
-        phi = rbgs_smoother(phi, rhs_levels[-1], dx_levels[-1], halo_tops[-1],
-                            coarsest_sweeps(n_coarsest, phi.shape, halo_tops[-1]))
+        phi = rbgs_smoother(
+            phi,
+            rhs_levels[-1],
+            dx_levels[-1],
+            halo_tops[-1],
+            coarsest_sweeps(n_coarsest, phi.shape, halo_tops[-1]),
+        )
 
     for L in range(n_levels - 2, -1, -1):
         if halo_prolong is not None:
@@ -610,15 +861,32 @@ def _fmg_ladder(rhs_levels, dx_levels, halo_tops, halo_inner,
         if n_vcycles_per_level == 1 or halo_inner is not None:
             for _ in range(n_vcycles_per_level):
                 phi = vcycle(
-                    phi, rhs_levels[L], dx_levels[L], halo_tops[L], depth,
-                    n_pre, n_post, n_coarsest, halo_inner=halo_inner,
-                    coarse_fn=coarse_fn, smoother=smoother,
+                    phi,
+                    rhs_levels[L],
+                    dx_levels[L],
+                    halo_tops[L],
+                    depth,
+                    n_pre,
+                    n_post,
+                    n_coarsest,
+                    halo_inner=halo_inner,
+                    coarse_fn=coarse_fn,
+                    smoother=smoother,
                 )
         else:
             phi = repeat_vcycles(
-                phi, rhs_levels[L], dx_levels[L], halo_tops[L], depth,
-                n_vcycles_per_level, n_pre, n_post, n_coarsest,
-                coarse_fn=coarse_fn, smoother=smoother)
+                phi,
+                rhs_levels[L],
+                dx_levels[L],
+                halo_tops[L],
+                depth,
+                n_vcycles_per_level,
+                n_pre,
+                n_post,
+                n_coarsest,
+                coarse_fn=coarse_fn,
+                smoother=smoother,
+            )
 
     return phi
 
@@ -641,8 +909,16 @@ def solve_poisson_fmg(
 
     if boundary == 3:
         return _solve_poisson_fmg_isolated(
-            rho, dx, fourpiG, n_levels, n_vcycles_per_level,
-            n_extra_vcycles, n_pre, n_post, n_coarsest, return_residual,
+            rho,
+            dx,
+            fourpiG,
+            n_levels,
+            n_vcycles_per_level,
+            n_extra_vcycles,
+            n_pre,
+            n_post,
+            n_coarsest,
+            return_residual,
         )
 
     halo_fn = make_halo_3d(boundary)
@@ -650,15 +926,24 @@ def solve_poisson_fmg(
 
     phi = fmg_solve(rhs, dx, halo_fn, n_levels, n_pre, n_post, n_coarsest, n_vcycles_per_level)
 
-    phi = repeat_vcycles(phi, rhs, dx, halo_fn, n_levels - 1, n_extra_vcycles,
-                         n_pre, n_post, n_coarsest)
+    phi = repeat_vcycles(
+        phi, rhs, dx, halo_fn, n_levels - 1, n_extra_vcycles, n_pre, n_post, n_coarsest
+    )
 
     return _finish(phi, rhs, dx, halo_fn, return_residual)
 
 
 def _solve_poisson_fmg_isolated(
-    rho, dx, fourpiG, n_levels, n_vcycles_per_level, n_extra_vcycles,
-    n_pre, n_post, n_coarsest, return_residual,
+    rho,
+    dx,
+    fourpiG,
+    n_levels,
+    n_vcycles_per_level,
+    n_extra_vcycles,
+    n_pre,
+    n_post,
+    n_coarsest,
+    return_residual,
 ):
     """FMG with isolated faces: each level's multipole halo from its own ρ (Guillet & Teyssier 2011)."""
     from luna.gravity.poisson_bc import (
@@ -666,13 +951,14 @@ def _solve_poisson_fmg_isolated(
         make_odd_dirichlet_halo_3d,
         multipole_dirichlet_face_values,
     )
+
     halo_inner = make_odd_dirichlet_halo_3d()
 
     rho_levels = [rho]
     for _ in range(n_levels - 1):
         rho_levels.append(restrict(rho_levels[-1]))
     rhs_levels = [fourpiG * r for r in rho_levels]
-    dx_levels = [dx * (2 ** L) for L in range(n_levels)]
+    dx_levels = [dx * (2**L) for L in range(n_levels)]
 
     halo_tops = [
         make_linear_extrap_dirichlet_halo_3d(
@@ -683,16 +969,30 @@ def _solve_poisson_fmg_isolated(
 
     # prolong by extrapolation: Φ does not vanish on the faces, only the corrections do
     from luna.gravity.isolated import extrap_pad
+
     phi = _fmg_ladder(
-        rhs_levels, dx_levels, halo_tops, halo_inner,
-        n_pre, n_post, n_coarsest, n_vcycles_per_level,
+        rhs_levels,
+        dx_levels,
+        halo_tops,
+        halo_inner,
+        n_pre,
+        n_post,
+        n_coarsest,
+        n_vcycles_per_level,
         halo_prolong=lambda f: extrap_pad(f, 1),
     )
 
     for _ in range(n_extra_vcycles):
         phi = vcycle(
-            phi, rhs_levels[0], dx_levels[0], halo_tops[0], n_levels - 1,
-            n_pre, n_post, n_coarsest, halo_inner=halo_inner,
+            phi,
+            rhs_levels[0],
+            dx_levels[0],
+            halo_tops[0],
+            n_levels - 1,
+            n_pre,
+            n_post,
+            n_coarsest,
+            halo_inner=halo_inner,
         )
 
     return _finish(phi, rhs_levels[0], dx, halo_tops[0], return_residual)

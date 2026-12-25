@@ -3,6 +3,7 @@ mode to a_end writing a checkpoint every 20 steps; keep the checkpoints and
 the final gas density / DM x-profile for part B, which restarts from the
 step-40 checkpoint in its own process (one coupled loop per process on ROCm).
 GPU test, >=2 devices."""
+
 import os
 import shutil
 import sys
@@ -35,13 +36,14 @@ def test_coupled_blocks_run_with_checkpoints(tmp_path):
     if jax.device_count() < 2:
         pytest.skip("needs >=2 devices")
     from _music_growing_mode import BOX, NP, growing_mode_ic, run_loop
+
     shutil.rmtree(CK, ignore_errors=True)
     os.makedirs(CK, exist_ok=True)
     ic = os.path.join(CK, "ic.hdf5")
     growing_mode_ic(ic)
-    U, pos, a_f, step = run_loop(ic, str(tmp_path / "out"),
-                                 cosmo_checkpoint_every=20, checkpoint_dir=CK,
-                                 max_checkpoints=0)
+    U, pos, a_f, step = run_loop(
+        ic, str(tmp_path / "out"), cosmo_checkpoint_every=20, checkpoint_dir=CK, max_checkpoints=0
+    )
     cks = sorted(f for f in os.listdir(CK) if f.startswith("cosmo_"))
     assert any(f.startswith("cosmo_000040.") for f in cks), cks
     np.save(os.path.join(CK, "rho_ref.npy"), U[0])

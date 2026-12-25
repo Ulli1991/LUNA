@@ -61,9 +61,10 @@ def make_step(
         raise ValueError("burn_limit must be in (0,1]")
     if not np.isfinite(shock_threshold) or shock_threshold <= 0:
         raise ValueError("shock_threshold must be positive and finite")
-    if not np.isfinite([burn_min_temperature, burn_min_density]).all() or min(
-        burn_min_temperature, burn_min_density
-    ) < 0:
+    if (
+        not np.isfinite([burn_min_temperature, burn_min_density]).all()
+        or min(burn_min_temperature, burn_min_density) < 0
+    ):
         raise ValueError("burn thresholds must be nonnegative and finite")
     if self_gravity:
         if geometry != "spherical" or boundary != "outflow":

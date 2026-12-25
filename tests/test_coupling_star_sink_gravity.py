@@ -4,6 +4,7 @@ only the gas, sink-sink gravity is off in coupled runs and PeTar does not hold
 the sinks, so the pairs are added in the two bridge kicks. Checked against the
 softened two-body force, for momentum conservation over a kick pair, and for
 the switch."""
+
 import os
 from dataclasses import replace
 
@@ -67,7 +68,7 @@ def test_a_kick_pair_conserves_star_plus_sink_momentum():
     p1_sink = float(jax.device_get(part.mass[0])) * np.array(jax.device_get(part.p[0]))
     p1_star = np.sum(m[:, None] * np.array(w.stars.arrays["velocity"]), axis=0)
     d_star, d_sink = p1_star - p0_star, p1_sink - p0_sink
-    assert np.abs(d_star).max() > 1e-4                 # something happened
+    assert np.abs(d_star).max() > 1e-4  # something happened
     np.testing.assert_allclose(d_star + d_sink, 0.0, atol=1e-12 * np.abs(d_star).max())
 
 

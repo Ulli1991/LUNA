@@ -40,7 +40,7 @@ def admissible_flux(state, guess, high, low, dt, dx, recover, update=None, perio
 
     def trial(theta):
         flux = jnp.where(theta == 1, high, jnp.where(theta == 0, low, low + theta * (high - low)))
-        if periodic:   # faces 0 and N are one face: one value, else round-off leaks mass through it
+        if periodic:  # faces 0 and N are one face: one value, else round-off leaks mass through it
             flux = flux.at[:, -1].set(flux[:, 0])
         updated = (
             state - dt / dx * (flux[:, 1:] - flux[:, :-1])

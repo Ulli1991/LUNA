@@ -5,6 +5,7 @@
 
 euler3d.py: github.com/Ulli1991/euler_3d, branch viscosity 3940684 (-nu k^2 u in the rhs). u0 = 1, k = 1 (box 2 pi),
 so Re = 1/nu. Per-volume kinetic energy K and enstrophy Z = 0.5 <|omega|^2> every DT_OUT; eps = 2 Z / Re."""
+
 import argparse
 import datetime
 import hashlib
@@ -33,6 +34,7 @@ def run(re, n, T):
     """Taylor-Green at Re = 1/nu on n^3 to T; saves t, K, Z, max|omega|, E(k) at T to $LUNA_DATA/hydro/tg_viscous."""
     e3, path = load_solver()
     import jax
+
     e3.init_distributed()
     P = len(jax.devices())
     g, mesh = e3.setup(n, P=P)
@@ -48,17 +50,32 @@ def run(re, n, T):
             u_hat, t, _, bkm, wprev, dtprev = advance(u_hat, t, float(tout), bkm, wprev, dtprev)
             t = float(t)
         d = diag(u_hat)
-        for k, v in (("t", t), ("K", float(d["energy"]) / vol), ("Z", float(d["enstrophy"]) / vol),
-                     ("wmax", float(d["wmax"]))):
+        for k, v in (
+            ("t", t),
+            ("K", float(d["energy"]) / vol),
+            ("Z", float(d["enstrophy"]) / vol),
+            ("wmax", float(d["wmax"])),
+        ):
             rec[k].append(v)
         if abs(tout - round(tout)) < 1e-9:
-            print(f"Re={re} N={n} t={t:.2f} K={rec['K'][-1]:.10f} eps={2 * rec['Z'][-1] / re:.9f} "
-                  f"({time.time() - wall:.0f}s)", flush=True)
+            print(
+                f"Re={re} N={n} t={t:.2f} K={rec['K'][-1]:.10f} eps={2 * rec['Z'][-1] / re:.9f} "
+                f"({time.time() - wall:.0f}s)",
+                flush=True,
+            )
     spec = np.asarray(diag(u_hat)["spectrum"])
     out = os.path.join(os.environ["LUNA_DATA"], "hydro", "tg_viscous", f"Re{re}_N{n}.npz")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     md5 = hashlib.md5(open(path, "rb").read()).hexdigest()
-    np.savez(out, Re=re, N=n, devices=P, euler3d_md5=md5, spec_T=spec, **{k: np.array(v) for k, v in rec.items()})
+    np.savez(
+        out,
+        Re=re,
+        N=n,
+        devices=P,
+        euler3d_md5=md5,
+        spec_T=spec,
+        **{k: np.array(v) for k, v in rec.items()},
+    )
     print(f"wrote {out}", flush=True)
 
 
@@ -72,10 +89,13 @@ def pack(out, runs, source):
             data[f"Re{re}_t"], data[f"Re{re}_Z"], data[f"Re{re}_K"] = z["t"], z["Z"], z["K"]
             data[f"Re{re}_N"] = n
             lines.append(f"Re {re} at {n}^3 (euler3d md5 {z['euler3d_md5']})")
-    git = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    git = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
     data["provenance"] = np.array(
         f"packed {datetime.datetime.now().isoformat(timespec='seconds')} by tools/tg_viscous_reference.py (luna {git}) "
-        f"from $LUNA_DATA/hydro/tg_viscous: {'; '.join(lines)}. euler_3d branch viscosity 3940684. {source}")
+        f"from $LUNA_DATA/hydro/tg_viscous: {'; '.join(lines)}. euler_3d branch viscosity 3940684. {source}"
+    )
     np.savez_compressed(out, **data)
     print(data["provenance"])
 

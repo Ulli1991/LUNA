@@ -1,4 +1,5 @@
 """The cosmology, refinement and radiation run scripts: IC, two steps, finite, mass."""
+
 import pytest
 
 from tests._run_script_cases import check, params

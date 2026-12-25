@@ -4,6 +4,7 @@ Inside rho 0.125, p 0.14; outside rho 1, p 1; at rest. Exact cell averages of rh
 cuts cell (i, j) at a = N/2 - (i + j) cells above its lower-left corner (an exact half-integer), so the
 area inside is a^2/2 (a <= 1) or 1 - (2 - a)^2/2 (a <= 2), symmetric in i <-> j and restriction-consistent.
 """
+
 import jax.numpy as jnp
 
 from ._grid import local_range
@@ -20,7 +21,9 @@ def inside_fraction(n, i, j):
 def implosion(cfg, x_slice=None, y_slice=None):
     """U of the implosion quadrant on the local shard; refuses a non-square grid or box."""
     if cfg.Nx != cfg.Ny or cfg.Lx != cfg.Ly:
-        raise ValueError(f"LW-Implosion needs Nx == Ny and Lx == Ly; got {cfg.Nx}x{cfg.Ny}, {cfg.Lx}x{cfg.Ly}")
+        raise ValueError(
+            f"LW-Implosion needs Nx == Ny and Lx == Ly; got {cfg.Nx}x{cfg.Ny}, {cfg.Lx}x{cfg.Ly}"
+        )
     x0, x1 = local_range(cfg.Nx, x_slice)
     y0, y1 = local_range(cfg.Ny, y_slice)
     i, j = jnp.meshgrid(jnp.arange(x0, x1), jnp.arange(y0, y1), indexing="ij")

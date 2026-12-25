@@ -6,6 +6,7 @@ thing to check is that it is a seam and not a leak: the photons Torch asks for
 are the photons that go in, the field survives a step, and turning a star on
 does not retrace the jitted stage.
 """
+
 import os
 import sys
 
@@ -15,29 +16,51 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from tests.test_regressions import _build_cfg_for_test        # noqa: E402
-from amuse_luna.worker import LunaWorker                      # noqa: E402
-from tests._helpers import check                              # noqa: E402
+from tests.test_regressions import _build_cfg_for_test  # noqa: E402
+from amuse_luna.worker import LunaWorker  # noqa: E402
+from tests._helpers import check  # noqa: E402
 
 pytestmark = pytest.mark.fast
 
 CHAT = 30.0
-HELD_MIN = 0.9999       # measured 0.999977 (CPU, A100): one step, few recombinations
+HELD_MIN = 0.9999  # measured 0.999977 (CPU, A100): one step, few recombinations
 
 
 def _cfg(N=16):
     """A small ionizing run: radiation on, ionization on, one group."""
     from dataclasses import replace
+
     cfg = _build_cfg_for_test(
-        test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0, gamma=5.0 / 3.0,
-        ORDER=1, LIMITER=0, enable_x64=True)
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=0,
+        enable_x64=True,
+    )
     return replace(
-        cfg, radiation_enabled=True, rad_ionization=True, rad_groups=1,
-        rad_chat=CHAT, rad_E0=0.0, rad_substeps=1,
-        rad_sigma=1.0, rad_alpha_B=1.0e-3, rad_m_H=1.0,
-        rad_photon_rate=0.0,            # no built-in source; the stars are it
-        rad_cs2_neutral=1.0, rad_cs2_ionized=4.0, rad_x0=0.0)
+        cfg,
+        radiation_enabled=True,
+        rad_ionization=True,
+        rad_groups=1,
+        rad_chat=CHAT,
+        rad_E0=0.0,
+        rad_substeps=1,
+        rad_sigma=1.0,
+        rad_alpha_B=1.0e-3,
+        rad_m_H=1.0,
+        rad_photon_rate=0.0,  # no built-in source; the stars are it
+        rad_cs2_neutral=1.0,
+        rad_cs2_ionized=4.0,
+        rad_x0=0.0,
+    )
 
 
 def _worker(N=16):
@@ -49,8 +72,9 @@ def _worker(N=16):
     i, j, k = w._all_indices()
     ones = np.ones(i.shape)
     zeros = np.zeros(i.shape)
-    w.set_grid_state(i, j, k, ones, zeros, zeros, zeros,
-                     np.full(i.shape, 1.0 / (w.gamma - 1.0)))   # P = 1
+    w.set_grid_state(
+        i, j, k, ones, zeros, zeros, zeros, np.full(i.shape, 1.0 / (w.gamma - 1.0))
+    )  # P = 1
     return w
 
 
@@ -86,11 +110,12 @@ def test_the_sources_survive_a_step():
 def test_radiation_energy_grows_once_the_stars_are_on():
     """End to end: no sources, nothing happens; sources, photons appear."""
     import jax.numpy as jnp
+
     w = _worker()
     dt = w.get_timestep()
     w.evolve_model(dt)
     quiet = float(jnp.sum(w.state.sources["radiation"][0]))
-    assert quiet == 0.0                      # rad_E0 = 0 and no source yet
+    assert quiet == 0.0  # rad_E0 = 0 and no source yet
 
     w.set_ionizing_sources(np.array([[0.5, 0.5, 0.5]]), np.array([4.0]))
     U0, t0 = np.asarray(w.state.U), w.get_time()
@@ -101,8 +126,11 @@ def test_radiation_energy_grows_once_the_stars_are_on():
     U = np.asarray(w.state.U)
     scale = np.sqrt(U0[0].sum() * U0[4].sum())
     check("ionising worker |dM|/M", abs(U[0].sum() / U0[0].sum() - 1.0), 1e-13)
-    check("ionising worker |dP|/sqrt(M E)", float(np.abs(U[1:4].sum((1, 2, 3)) - U0[1:4].sum((1, 2, 3))).max()) / scale,
-          1e-13)
+    check(
+        "ionising worker |dP|/sqrt(M E)",
+        float(np.abs(U[1:4].sum((1, 2, 3)) - U0[1:4].sum((1, 2, 3))).max()) / scale,
+        1e-13,
+    )
     # photons: stored + ionisations <= injected (alpha_B > 0 recombines the rest; nothing leaves a periodic box)
     R, x = w.state.sources["radiation"][:2]
     dV = 1.0 / U.shape[1] ** 3

@@ -15,10 +15,10 @@ import numpy as np
 import pytest
 
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.radiation import m2, m2_learned                     # noqa: E402
+from luna.radiation import m2, m2_learned  # noqa: E402
 
 pytestmark = pytest.mark.fast
 
@@ -33,8 +33,9 @@ def _excited(seed=0):
     p = _params(seed)
     rng = np.random.default_rng(seed)
     Wz, Wy, b = p[-1]
-    return p[:-1] + [(jnp.asarray(rng.normal(size=Wz.shape)),
-                      jnp.asarray(rng.normal(size=Wy.shape)), b)]
+    return p[:-1] + [
+        (jnp.asarray(rng.normal(size=Wz.shape)), jnp.asarray(rng.normal(size=Wy.shape)), b)
+    ]
 
 
 def test_the_multiplier_map_is_the_gradient_of_the_potential():
@@ -50,10 +51,8 @@ def test_the_multiplier_map_is_the_gradient_of_the_potential():
         fd = []
         for k in range(2):
             e = jnp.zeros(2).at[k].set(1e-6)
-            fd.append(float(m2_learned.potential(p, y + e)
-                            - m2_learned.potential(p, y - e)) / 2e-6)
-        worst = max(worst, float(np.max(np.abs(a - np.array(fd))
-                                        / np.maximum(np.abs(fd), 1e-9))))
+            fd.append(float(m2_learned.potential(p, y + e) - m2_learned.potential(p, y - e)) / 2e-6)
+        worst = max(worst, float(np.max(np.abs(a - np.array(fd)) / np.maximum(np.abs(fd), 1e-9))))
     # the bound is the central difference's own accuracy at h = 1e-6, not
     # the gradient's: measured 4.0e-7 here and 8e-9 on a smoother parameter
     # set, both of them finite-difference truncation
@@ -71,9 +70,14 @@ def test_the_potential_is_convex_whatever_the_weights_are():
             d = jnp.asarray(rng.normal(size=2))
             d = d / jnp.linalg.norm(d)
             h = 1e-3
-            second = float(m2_learned.potential(p, y + h * d)
-                           - 2 * m2_learned.potential(p, y)
-                           + m2_learned.potential(p, y - h * d)) / h ** 2
+            second = (
+                float(
+                    m2_learned.potential(p, y + h * d)
+                    - 2 * m2_learned.potential(p, y)
+                    + m2_learned.potential(p, y - h * d)
+                )
+                / h**2
+            )
             assert second > -1e-6, (seed, second)
 
 
@@ -115,8 +119,9 @@ def test_it_drops_into_the_transport_in_place_of_the_exact_closure():
     e = np.exp(-0.5 * (x / 0.07) ** 2)
     U = jnp.asarray(np.stack([e, 0.3 * e, 0.5 * e]))
     dx, dt = 1.0 / n, 0.4 / n
-    U2 = m2.step(U, dt, dx, chat=1.0, boundary=1, order=2,
-                 closure_fn=m2_learned.closure_fn(_params()))
+    U2 = m2.step(
+        U, dt, dx, chat=1.0, boundary=1, order=2, closure_fn=m2_learned.closure_fn(_params())
+    )
     assert bool(jnp.all(jnp.isfinite(U2)))
     m0 = jnp.maximum(U2[0], 1e-300)
     f, g = U2[1] / m0, U2[2] / m0

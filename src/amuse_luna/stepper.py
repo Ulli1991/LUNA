@@ -1,4 +1,5 @@
 """Resident LUNA state with an I/O-free `evolve_to`, for the AMUSE worker."""
+
 import jax
 
 from luna.setup.evolve import step as _evolve_step
@@ -15,14 +16,23 @@ class LunaState:
         self.cfg = cfg
         self.mesh = mesh
         self._sharding = sharding if sharding is not None else getattr(state.U, "sharding", None)
-        self._stale = False      # U was set from outside since the last solve
-        self._faces = None       # the face report (audit C8), read after every step: refused or logged
+        self._stale = False  # U was set from outside since the last solve
+        self._faces = None  # the face report (audit C8), read after every step: refused or logged
         if getattr(physics.hydro, "step_report", None) is not None:
             from luna.setup.face_report import FaceLog
+
             self._faces = FaceLog(cfg, physics.hydro.grid, jax.process_index() == 0)
         every = int(getattr(cfg, "timing_every", 0) or 0)
-        self._timing = (StepTiming(every, getattr(cfg, "output_dir", "."), jax.process_index() == 0,
-                                   fresh=not getattr(cfg, "restart", False)) if every > 0 else None)
+        self._timing = (
+            StepTiming(
+                every,
+                getattr(cfg, "output_dir", "."),
+                jax.process_index() == 0,
+                fresh=not getattr(cfg, "restart", False),
+            )
+            if every > 0
+            else None
+        )
 
     @property
     def U(self):
@@ -103,7 +113,8 @@ class LunaState:
             if max_steps is not None and n >= max_steps and self._s.t < t_target:
                 raise RuntimeError(
                     f"evolve_to: exceeded max_steps={max_steps} at "
-                    f"t={self._s.t:.6e} (target {t_target:.6e})")
+                    f"t={self._s.t:.6e} (target {t_target:.6e})"
+                )
         return n
 
 

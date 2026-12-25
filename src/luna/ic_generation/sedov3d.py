@@ -1,4 +1,5 @@
 """3D Sedov-Taylor blast."""
+
 import numbers
 from dataclasses import dataclass
 
@@ -19,10 +20,11 @@ BOLTZMANN_CGS = 1.380649e-16
 @dataclass(frozen=True)
 class Params:
     """Sedov-Blast-3D's parameters, cfg.problem (code units, units off; may be JAX tracers)."""
-    E: float = 0.5           # injected energy
-    rho_bg: float = 1.0      # ambient density
-    p_bg: float = 1e-2       # ambient pressure
-    r_blast: float = 6.0     # top-hat radius in cells (1.24: the volume of 2x2x2 cells)
+
+    E: float = 0.5  # injected energy
+    rho_bg: float = 1.0  # ambient density
+    p_bg: float = 1e-2  # ambient pressure
+    r_blast: float = 6.0  # top-hat radius in cells (1.24: the volume of 2x2x2 cells)
 
 
 def sedov_blast_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
@@ -48,8 +50,10 @@ def sedov_blast_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
         rho_bg, p_bg, E_inject = cfg.problem.rho_bg, cfg.problem.p_bg, cfg.problem.E
 
     if units_on and cfg.problem != Params():
-        raise ValueError("Sedov-Blast-3D: problem parameters are code units and apply with units off; "
-                         "with units on the blast is the fixed 1e51 erg warm-ISM setup")
+        raise ValueError(
+            "Sedov-Blast-3D: problem parameters are code units and apply with units off; "
+            "with units on the blast is the fixed 1e51 erg warm-ISM setup"
+        )
     # differentiated through (E, rho_bg, p_bg as tracers): no host prints
     verbose = is_global_call and all(isinstance(v, numbers.Real) for v in (rho_bg, p_bg, E_inject))
     if verbose:
@@ -57,7 +61,7 @@ def sedov_blast_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
         print(f"  Domain: [{Lx} x {Ly} x {Lz}]")
         print(f"  Grid: [{Nx} x {Ny} x {Nz}]")
         print(f"  dx={dx:.6e}, dy={dy:.6e}, dz={dz:.6e}")
-        print(f"  Total cells: {Nx*Ny*Nz:,}")
+        print(f"  Total cells: {Nx * Ny * Nz:,}")
         print(f"  Units: {'physical (Arepo)' if units_on else 'dimensionless'}")
         print(f"  rho_bg = {rho_bg:.6e} (code units)")
         print(f"  p_bg   = {p_bg:.6e} (code units)")
@@ -98,8 +102,7 @@ def sedov_blast_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
 
         if verbose:
             print(
-                f"  Sedov inject: central 2x2x2 cube ({n_inject} cells), "
-                f"V_inject = {V_inject:.4e}"
+                f"  Sedov inject: central 2x2x2 cube ({n_inject} cells), V_inject = {V_inject:.4e}"
             )
             print(f"  p_inject (code) = {p_inject:.4e}")
 

@@ -11,6 +11,7 @@ format LUNA's plot scripts expect: {t, gamma, x, rho, vx, P, e_int}.
 Set ATHENAK_VIS_PATH if your AthenaK install is somewhere other than
 $ATHENAK_VIS (default: athenak/vis/python).
 """
+
 import os
 import sys
 import numpy as np
@@ -26,6 +27,7 @@ def _import_bin_convert():
     if ATHENAK_VIS_PATH not in sys.path:
         sys.path.insert(0, ATHENAK_VIS_PATH)
     import bin_convert  # noqa: E402
+
     return bin_convert
 
 
@@ -119,11 +121,11 @@ def load_2d(path, gamma=5.0 / 3.0):
 
     if fd["Nx3"] != 1:
         raise ValueError(
-            f"load_2d expects a 2D snapshot, got shape "
-            f"({fd['Nx1']}, {fd['Nx2']}, {fd['Nx3']})"
+            f"load_2d expects a 2D snapshot, got shape ({fd['Nx1']}, {fd['Nx2']}, {fd['Nx3']})"
         )
 
-    Nx = int(fd["Nx1"]); Ny = int(fd["Nx2"])
+    Nx = int(fd["Nx1"])
+    Ny = int(fd["Nx2"])
     x1min, x1max = float(fd["x1min"]), float(fd["x1max"])
     x2min, x2max = float(fd["x2min"]), float(fd["x2max"])
     dx = (x1max - x1min) / Nx
@@ -150,25 +152,25 @@ def load_2d(path, gamma=5.0 / 3.0):
             y_lo = geom[m, 2]
             ix = int(round((x_lo - x1min) / dx))
             iy = int(round((y_lo - x2min) / dy))
-            out[ix:ix+block_nx, iy:iy+block_ny] = block.T
+            out[ix : ix + block_nx, iy : iy + block_ny] = block.T
         return out
 
-    rho  = _stitch("dens")
-    vx   = _stitch("velx")
-    vy   = _stitch("vely")
+    rho = _stitch("dens")
+    vx = _stitch("velx")
+    vy = _stitch("vely")
     eint = _stitch("eint")
-    P    = (gamma - 1.0) * eint
+    P = (gamma - 1.0) * eint
 
     return {
-        "t":     float(fd["time"]),
+        "t": float(fd["time"]),
         "gamma": gamma,
-        "x":     x,
-        "y":     y,
-        "Lx":    x1max - x1min,
-        "Ly":    x2max - x2min,
-        "rho":   rho,
-        "vx":    vx,
-        "vy":    vy,
-        "P":     P,
+        "x": x,
+        "y": y,
+        "Lx": x1max - x1min,
+        "Ly": x2max - x2min,
+        "rho": rho,
+        "vx": vx,
+        "vy": vy,
+        "P": P,
         "e_int": eint,
     }

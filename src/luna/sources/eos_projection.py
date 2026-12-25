@@ -16,7 +16,9 @@ def _isothermal_project_jit(U, cs2_iso, gm1):
 
 
 def isothermal_project(U, cs2_iso, gamma):
-    return _isothermal_project_jit(U, jnp.asarray(cs2_iso, U.dtype), jnp.asarray(gamma - 1.0, U.dtype))
+    return _isothermal_project_jit(
+        U, jnp.asarray(cs2_iso, U.dtype), jnp.asarray(gamma - 1.0, U.dtype)
+    )
 
 
 @jax.jit
@@ -37,9 +39,14 @@ def _barotropic_project_jit(U, unit_density, unit_pressure, T0, rho_AD, mu, gm1)
 def barotropic_project(U, cfg):
     u = cfg.units
     return _barotropic_project_jit(
-        U, u.UnitDensity_in_cgs, u.UnitPressure_in_cgs,
-        float(cfg.barotropic_T0_K), float(cfg.barotropic_rho_AD_cgs),
-        float(cfg.barotropic_mu), cfg.gamma - 1.0)
+        U,
+        u.UnitDensity_in_cgs,
+        u.UnitPressure_in_cgs,
+        float(cfg.barotropic_T0_K),
+        float(cfg.barotropic_rho_AD_cgs),
+        float(cfg.barotropic_mu),
+        cfg.gamma - 1.0,
+    )
 
 
 @jax.jit
@@ -58,5 +65,9 @@ def _pressure_floor_project_jit(U, jeans_coeff, p_floor, rho_floor, gm1):
 
 def pressure_floor_project(U, jeans_coeff, p_floor, rho_floor, gamma):
     return _pressure_floor_project_jit(
-        U, jnp.float64(jeans_coeff), jnp.float64(p_floor),
-        jnp.float64(rho_floor), jnp.float64(gamma - 1.0))
+        U,
+        jnp.float64(jeans_coeff),
+        jnp.float64(p_floor),
+        jnp.float64(rho_floor),
+        jnp.float64(gamma - 1.0),
+    )

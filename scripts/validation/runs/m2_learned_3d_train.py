@@ -8,12 +8,14 @@ components, held-out error on 2000 more.
 
 On the CPU backend: parameter gradients segfault on the ROCm stack.
 """
+
 import sys
 import time
 
 import numpy as np
 
 import jax
+
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
@@ -45,7 +47,7 @@ def build(rng, n, chunk=2000):
     U = jax.vmap(lambda a, b: M.pack(jnp.array(1.0), a, b))(m1, m2)
     u = M.targets(jnp.moveaxis(U, 0, 1)).T
     solve = jax.jit(jax.vmap(M.closure_one))
-    m3 = jnp.concatenate([solve(u[i:i + chunk]) for i in range(0, n, chunk)])
+    m3 = jnp.concatenate([solve(u[i : i + chunk]) for i in range(0, n, chunk)])
     return u, m1, m3, L.free_of(L.trace_free_part(m3, m1))
 
 
@@ -64,8 +66,11 @@ def main():
         _, g = lg(params, u, m1, free)
         params, state = adam_step(g, params, state, lr)
     err = np.asarray(L._rebuild(L.free_components(params, ut, None), m1t) - m3t)
-    print(f"{width}-{width}: held-out m3 error rms {np.sqrt(np.mean(err ** 2)):.3e} "
-          f"max {np.abs(err).max():.3e}", flush=True)
+    print(
+        f"{width}-{width}: held-out m3 error rms {np.sqrt(np.mean(err**2)):.3e} "
+        f"max {np.abs(err).max():.3e}",
+        flush=True,
+    )
     (W1, b1), (W2, b2), (W3, b3) = params
     np.savez(out, W1=W1, b1=b1, W2=W2, b2=b2, W3=W3, b3=b3)
     print(f"-> {out}", flush=True)

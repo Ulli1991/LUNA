@@ -14,6 +14,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Boss-Bodenheimer-3D's parameters, cfg.problem."""
+
     rho0_cgs: float = 1.44e-17
     R_pc: float = 0.01
     omega_rad_s: float = 1.6e-12
@@ -42,7 +43,7 @@ def boss_bodenheimer_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     amp = float(cfg.problem.amp)
     m = int(cfg.problem.m)
     amb_frac = float(cfg.problem.rho_ambient_frac)
-    beta = float(cfg.problem.beta)              # E_rot/|E_grav|
+    beta = float(cfg.problem.beta)  # E_rot/|E_grav|
     omega_rad_s = float(cfg.problem.omega_rad_s)
     G_code = float(cfg.GRAVITATIONAL_G)
 
@@ -61,7 +62,9 @@ def boss_bodenheimer_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     mu = float(cfg.barotropic_mu)
     gm1 = gamma - 1.0
 
-    dx = Lx / Nx; dy = Ly / Ny; dz = Lz / Nz
+    dx = Lx / Nx
+    dy = Ly / Ny
+    dz = Lz / Nz
     cx, cy, cz = 0.5 * Lx, 0.5 * Ly, 0.5 * Lz
     xs, xe = local_range(Nx, x_slice)
     ys, ye = local_range(Ny, y_slice)
@@ -92,8 +95,11 @@ def boss_bodenheimer_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     T = T0 * (1.0 + (rho_cgs / rho_AD) ** gm1)
     P = (K_B * T * rho_cgs / (mu * M_H)) / u.UnitPressure_in_cgs
 
-    rho = jnp.asarray(rho); P = jnp.asarray(P)
-    vx = jnp.asarray(vx); vy = jnp.asarray(vy); vz = jnp.asarray(vz)
+    rho = jnp.asarray(rho)
+    P = jnp.asarray(P)
+    vx = jnp.asarray(vx)
+    vy = jnp.asarray(vy)
+    vz = jnp.asarray(vz)
     E = P / (gamma - 1.0) + 0.5 * rho * (vx * vx + vy * vy + vz * vz)
 
     return jnp.stack([rho, rho * vx, rho * vy, rho * vz, E])

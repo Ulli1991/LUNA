@@ -3,8 +3,9 @@
 import numpy as np
 
 
-def write_gadget_dm_snapshot(cfg, pos, vel_gadget, a, ic, rank=None, nproc=1,
-                             n_total=None, ids=None):
+def write_gadget_dm_snapshot(
+    cfg, pos, vel_gadget, a, ic, rank=None, nproc=1, n_total=None, ids=None
+):
     """Write a Gadget/Arepo-style DM snapshot plus a density-slice PNG.
 
     With ``rank`` set, each rank writes its own particles to ``snap_a{a}.{rank}.hdf5``.
@@ -13,6 +14,7 @@ def write_gadget_dm_snapshot(cfg, pos, vel_gadget, a, ic, rank=None, nproc=1,
 
     import h5py
     from luna.file_io.checkpoint_utils import write_provenance
+
     out_dir = cfg.output_dir
     os.makedirs(out_dir, exist_ok=True)
     suffix = "" if rank is None else f".{int(rank)}"
@@ -40,16 +42,20 @@ def write_gadget_dm_snapshot(cfg, pos, vel_gadget, a, ic, rank=None, nproc=1,
     print(f"[cosmo-dm] wrote {fn}")
     try:
         import matplotlib
+
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
+
         Nx = cfg.Nx
-        H2, _, _ = np.histogram2d(pos[:, 0], pos[:, 1], bins=Nx,
-                                  range=[[0, cfg.Lx], [0, cfg.Lx]])
+        H2, _, _ = np.histogram2d(pos[:, 0], pos[:, 1], bins=Nx, range=[[0, cfg.Lx], [0, cfg.Lx]])
         fig, ax = plt.subplots(figsize=(5, 5))
         ax.imshow(np.log10(H2.T + 0.5), origin="lower", cmap="inferno")
-        ax.set_title(f"DM (z={1/a-1:.2f})"); ax.set_xticks([]); ax.set_yticks([])
+        ax.set_title(f"DM (z={1 / a - 1:.2f})")
+        ax.set_xticks([])
+        ax.set_yticks([])
         png = os.path.join(out_dir, f"cosmo_dm_a{a:.4f}.png")
-        fig.tight_layout(); fig.savefig(png, dpi=130)
+        fig.tight_layout()
+        fig.savefig(png, dpi=130)
         print(f"[cosmo-dm] wrote {png}")
     except Exception as e:
         print(f"[cosmo-dm] plot skipped: {e}")

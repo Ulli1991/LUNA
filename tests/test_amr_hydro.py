@@ -48,7 +48,7 @@ from luna.hydro.muscl_hancock import (
 )
 
 GAMMA = 5.0 / 3.0
-LIMITER = 1          # moncen
+LIMITER = 1  # moncen
 RIEMANN = "hllc"
 
 
@@ -63,7 +63,7 @@ def smooth_primitive(cfg, seed=0):
     P = 1.0 + 0.2 * np.cos(grids[0])
     comps = [rho]
     for d in range(ndim):
-        comps.append(0.1 * np.sin(grids[d] + 0.5 * d))   # velocity per axis
+        comps.append(0.1 * np.sin(grids[d] + 0.5 * d))  # velocity per axis
     comps.append(P)
     W = np.stack(comps).astype(np.float64)
     return jnp.asarray(W)
@@ -86,12 +86,23 @@ def reference_step(U, cfg, dt):
     Upad = jnp.pad(U, pad_w, mode="wrap")
     U_new = U
     for tile in itertools.product(*[range(nb[d]) for d in range(ndim)]):
-        ext = [slice(None)] + [slice(tile[d] * bs[d], tile[d] * bs[d] + bs[d] + 2) for d in range(ndim)]
+        ext = [slice(None)] + [
+            slice(tile[d] * bs[d], tile[d] * bs[d] + bs[d] + 2) for d in range(ndim)
+        ]
         W_pad = cons_to_prim(Upad[tuple(ext)], GAMMA)
         dU = muscl_hancock_divergence(
-            W_pad, dt, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN,
-            spatial_dim=ndim, inv_dx=inv_dx, inv_dy=inv_dy, inv_dz=inv_dz,
-            boundary=1, order=2, exact_wrap=False,
+            W_pad,
+            dt,
+            gamma=GAMMA,
+            limiter=LIMITER,
+            riemann_solver=RIEMANN,
+            spatial_dim=ndim,
+            inv_dx=inv_dx,
+            inv_dy=inv_dy,
+            inv_dz=inv_dz,
+            boundary=1,
+            order=2,
+            exact_wrap=False,
         )
         intr = [slice(None)] + [slice(tile[d] * bs[d], (tile[d] + 1) * bs[d]) for d in range(ndim)]
         U_new = U_new.at[tuple(intr)].set(U[tuple(intr)] + dt * dU)
@@ -107,7 +118,7 @@ def block_step(U, cfg, dt):
     U_new_blocks = advance_blocks(
         ld.data, fill, dt, 0, cfg, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN
     )
-    return assemble_base_level(U_new_blocks[:-1], cfg)   # drop NaN sentinel
+    return assemble_base_level(U_new_blocks[:-1], cfg)  # drop NaN sentinel
 
 
 # ---------------------------------------------------------------------------
@@ -149,12 +160,27 @@ def test_face_fluxes_reproduce_divergence(ndim):
     dt = 0.1 * dx[0]
 
     div_direct = muscl_hancock_divergence(
-        Wp, dt, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN,
-        spatial_dim=ndim, boundary=1, order=2, exact_wrap=False, **inv,
+        Wp,
+        dt,
+        gamma=GAMMA,
+        limiter=LIMITER,
+        riemann_solver=RIEMANN,
+        spatial_dim=ndim,
+        boundary=1,
+        order=2,
+        exact_wrap=False,
+        **inv,
     )
     fluxes = muscl_hancock_face_fluxes(
-        Wp, dt, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN,
-        spatial_dim=ndim, boundary=1, exact_wrap=False, **inv,
+        Wp,
+        dt,
+        gamma=GAMMA,
+        limiter=LIMITER,
+        riemann_solver=RIEMANN,
+        spatial_dim=ndim,
+        boundary=1,
+        exact_wrap=False,
+        **inv,
     )
     div_from_flux = divergence_from_face_fluxes(fluxes, spatial_dim=ndim, **inv)
     assert jnp.allclose(div_direct, div_from_flux, atol=1e-12, rtol=1e-12)
@@ -167,7 +193,7 @@ def test_face_fluxes_reproduce_divergence(ndim):
     "ndim,base_grid,block_shape",
     [
         (2, (16, 16), (8, 8)),
-        (2, (24, 16), (8, 8)),       # non-square tiling
+        (2, (24, 16), (8, 8)),  # non-square tiling
         (3, (8, 8, 8), (4, 4, 4)),
     ],
 )
@@ -197,13 +223,14 @@ def test_block_step_jits():
     @jax.jit
     def step(data, nbrs, dt):
         fill = lambda W: fill_ghost_same_level(W, nbrs, cfg)
-        return advance_blocks(data, fill, dt, 0, cfg, gamma=GAMMA,
-                              limiter=LIMITER, riemann_solver=RIEMANN)
+        return advance_blocks(
+            data, fill, dt, 0, cfg, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN
+        )
 
     out = step(ld.data, neighbors, dt)
     assert out.shape == ld.data.shape
-    assert jnp.all(jnp.isfinite(out[:-1]))         # active blocks finite
-    assert jnp.all(jnp.isnan(out[-1]))             # sentinel stays NaN
+    assert jnp.all(jnp.isfinite(out[:-1]))  # active blocks finite
+    assert jnp.all(jnp.isnan(out[-1]))  # sentinel stays NaN
 
 
 def test_sentinel_does_not_contaminate():
@@ -219,18 +246,17 @@ def test_sentinel_does_not_contaminate():
 # Multi-level: refined blocks advance with coarse-parent ghosts
 # ---------------------------------------------------------------------------
 def test_refined_level_advances_with_coarse_ghosts():
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(16, 16), block_shape=(8, 8),
-                    max_levels=2)
+    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(16, 16), block_shape=(8, 8), max_levels=2)
     W = smooth_primitive(cfg)
     U = prim_to_cons(W, GAMMA)
 
     # base level
     base = build_base_level(U, cfg)
-    base_coords = base_block_coords(cfg)             # (n_base, ndim) active coords
+    base_coords = base_block_coords(cfg)  # (n_base, ndim) active coords
 
     # refine the first base block into 2**ndim children at level 1
     n_base = base_coords.shape[0]
-    flags = jnp.zeros(n_base + 1, bool).at[0].set(True)   # include sentinel slot
+    flags = jnp.zeros(n_base + 1, bool).at[0].set(True)  # include sentinel slot
     child_coords, child_data, n_active = build_children(
         base.coords, base.data, flags, level=0, cfg=cfg, max_parents=2
     )
@@ -240,15 +266,16 @@ def test_refined_level_advances_with_coarse_ghosts():
     W_child = cons_to_prim_blocks(child_data, GAMMA)
     fine_nbrs = find_face_neighbors(child_coords, n_active, 1, cfg, periodic=False)
     W_ghosted = fill_ghost_same_level(W_child, fine_nbrs, cfg)
-    parent_prim = cons_to_prim(U, GAMMA)             # dense level-0 prim field
+    parent_prim = cons_to_prim(U, GAMMA)  # dense level-0 prim field
     W_ghosted = fill_ghost_from_coarse(
         W_ghosted, child_coords, parent_prim, level=1, cfg=cfg, boundary=0
     )
     assert not jnp.any(jnp.isnan(W_ghosted[: int(n_active)])), "active fine ghosts unfilled"
 
     dt = 0.1 * cfg.level_dx(1)[0]
-    dU = block_divergence(W_ghosted, dt, 1, cfg, gamma=GAMMA,
-                          limiter=LIMITER, riemann_solver=RIEMANN)
+    dU = block_divergence(
+        W_ghosted, dt, 1, cfg, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN
+    )
     U_fine_new = child_data + dt * dU
     assert jnp.all(jnp.isfinite(U_fine_new[: int(n_active)]))
 
@@ -265,8 +292,15 @@ def _dense_coarse_step(U_c, cfg, dt):
     dx = cfg.level_dx(0)
     inv = dict(inv_dx=1.0 / dx[0], inv_dy=1.0 / dx[1], inv_dz=1.0 / dx[2] if ndim == 3 else 1.0)
     fluxes = muscl_hancock_face_fluxes(
-        W_pad, dt, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN,
-        spatial_dim=ndim, boundary=0, exact_wrap=True, **inv,
+        W_pad,
+        dt,
+        gamma=GAMMA,
+        limiter=LIMITER,
+        riemann_solver=RIEMANN,
+        spatial_dim=ndim,
+        boundary=0,
+        exact_wrap=True,
+        **inv,
     )
     div = divergence_from_face_fluxes(fluxes, spatial_dim=ndim, **inv)
     return U_c + dt * div, fluxes
@@ -277,28 +311,28 @@ def test_reflux_conserves_mass_single_fine_block():
     interface is the only non-conservative face, so reflux is the only fix
     needed and total mass must return to machine precision. Without reflux it
     must drift (otherwise the test proves nothing)."""
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(16, 16), block_shape=(8, 8),
-                    max_levels=2)
+    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(16, 16), block_shape=(8, 8), max_levels=2)
     W = smooth_primitive(cfg)
     U_c = prim_to_cons(W, GAMMA)
     dx_c = cfg.level_dx(0)
     cell_vol_c = dx_c[0] * dx_c[1]
 
     # one interior fine block at L1 coords (1,1): covers coarse cells [4:8,4:8].
-    cf = jnp.array([[1, 1], [-1, -1]], dtype=jnp.int32)     # block + sentinel
+    cf = jnp.array([[1, 1], [-1, -1]], dtype=jnp.int32)  # block + sentinel
     n_active = 1
-    U_f0 = prolong(U_c[:, 4:8, 4:8], 2)[None]               # (1, n_vars, 8, 8)
+    U_f0 = prolong(U_c[:, 4:8, 4:8], 2)[None]  # (1, n_vars, 8, 8)
     nan_blk = jnp.full_like(U_f0[:1], jnp.nan)
-    fine_data = jnp.concatenate([U_f0, nan_blk], axis=0)    # (2, n_vars, 8, 8)
+    fine_data = jnp.concatenate([U_f0, nan_blk], axis=0)  # (2, n_vars, 8, 8)
 
     dt = 0.05 * cfg.level_dx(1)[0]
 
-    mass_initial = jnp.sum(U_c[0]) * cell_vol_c             # = total (fine = prolong)
+    mass_initial = jnp.sum(U_c[0]) * cell_vol_c  # = total (fine = prolong)
 
     # --- coarse advance (monolithic, conservative) ---
     U_c_new, Fc = _dense_coarse_step(U_c, cfg, dt)
-    assert jnp.allclose(jnp.sum(U_c_new[0]) * cell_vol_c, mass_initial, rtol=1e-12), \
+    assert jnp.allclose(jnp.sum(U_c_new[0]) * cell_vol_c, mass_initial, rtol=1e-12), (
         "monolithic coarse step should conserve mass on its own"
+    )
 
     # --- fine advance (single block, ghosts from coarse parent) ---
     W_f = cons_to_prim_blocks(fine_data, GAMMA)
@@ -325,8 +359,9 @@ def test_reflux_conserves_mass_single_fine_block():
     drift_reflux = float(jnp.abs(mass_final - mass_initial) / jnp.abs(mass_initial))
 
     assert drift_reflux < 1e-11, f"reflux should conserve mass; drift={drift_reflux:.2e}"
-    assert drift_noflux > 1e3 * max(drift_reflux, 1e-15), \
+    assert drift_noflux > 1e3 * max(drift_reflux, 1e-15), (
         f"without reflux mass should drift (got {drift_noflux:.2e})"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -347,7 +382,7 @@ def test_same_level_seam_conserves(k, name):
     nbrs = find_face_neighbors(ld.coords, ld.n_active, 0, cfg, periodic=True)
     fill = lambda Wb: fill_ghost_same_level(Wb, nbrs, cfg)
 
-    total0 = jnp.sum(ld.data[:-1, k])               # drop NaN sentinel; vol cancels in ratio
+    total0 = jnp.sum(ld.data[:-1, k])  # drop NaN sentinel; vol cancels in ratio
 
     U_cons = advance_blocks_conservative(
         ld.data, fill, nbrs, dt, 0, cfg, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN
@@ -359,9 +394,12 @@ def test_same_level_seam_conserves(k, name):
     drift_nc = float(jnp.abs(jnp.sum(U_nc[:-1, k]) - total0) / jnp.abs(total0))
 
     assert jnp.all(jnp.isfinite(U_cons[:-1]))
-    assert drift_cons < 1e-11, f"{name}: seam-consistent advance should conserve (drift={drift_cons:.2e})"
-    assert drift_nc > 1e3 * max(drift_cons, 1e-15), \
+    assert drift_cons < 1e-11, (
+        f"{name}: seam-consistent advance should conserve (drift={drift_cons:.2e})"
+    )
+    assert drift_nc > 1e3 * max(drift_cons, 1e-15), (
         f"{name}: ghost-based advance should drift (got {drift_nc:.2e})"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -373,18 +411,19 @@ def test_combined_multilevel_conservation():
     (else the patch leaks internally) AND coarse-fine reflux (else the C/F
     interface leaks). The control advances the fine level non-conservatively and
     must drift even with reflux applied."""
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(24, 24), block_shape=(8, 8),
-                    max_levels=2)
+    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(24, 24), block_shape=(8, 8), max_levels=2)
     W = smooth_primitive(cfg)
     U_c = prim_to_cons(W, GAMMA)
     vol_c = cfg.level_dx(0)[0] * cfg.level_dx(0)[1]
 
     base = build_base_level(U_c, cfg)
-    base_coords = base_block_coords(cfg)            # 3x3 row-major
+    base_coords = base_block_coords(cfg)  # 3x3 row-major
     n_base = base_coords.shape[0]
     # refine the interior block (1,1): row-major index 1*3 + 1 = 4.
     flags = jnp.zeros(n_base + 1, bool).at[4].set(True)
-    cc, _cd, n_active = build_children(base.coords, base.data, flags, level=0, cfg=cfg, max_parents=2)
+    cc, _cd, n_active = build_children(
+        base.coords, base.data, flags, level=0, cfg=cfg, max_parents=2
+    )
     n_active = int(n_active)
     assert n_active == 4
 
@@ -396,10 +435,12 @@ def test_combined_multilevel_conservation():
         th0, th1 = 2 * np.pi * centers[0], 2 * np.pi * centers[1]
         rho = 1.0 + 0.3 * jnp.sin(th0) * jnp.cos(th1)
         P = 1.0 + 0.2 * jnp.cos(th0)
-        return prim_to_cons(jnp.stack([rho, 0.1 * jnp.sin(th0), 0.1 * jnp.sin(th1 + 0.5), P]), GAMMA)
+        return prim_to_cons(
+            jnp.stack([rho, 0.1 * jnp.sin(th0), 0.1 * jnp.sin(th1 + 0.5), P]), GAMMA
+        )
 
-    centers = jax.vmap(lambda c: block_cell_centers(c, 1, cfg))(cc)   # (n_slots, ndim, *bs)
-    cd = jax.vmap(_sample_cons)(centers).at[-1].set(jnp.nan)          # NaN sentinel
+    centers = jax.vmap(lambda c: block_cell_centers(c, 1, cfg))(cc)  # (n_slots, ndim, *bs)
+    cd = jax.vmap(_sample_cons)(centers).at[-1].set(jnp.nan)  # NaN sentinel
 
     dt = 0.05 * cfg.level_dx(1)[0]
     # effective dense initial total: coarse outside patch + restrict(fine init).
@@ -413,8 +454,9 @@ def test_combined_multilevel_conservation():
     W_f = cons_to_prim_blocks(cd, GAMMA)
     W_g = fill_ghost_same_level(W_f, fine_nbrs, cfg)
     W_g = fill_ghost_from_coarse(W_g, cc, cons_to_prim(U_c, GAMMA), level=1, cfg=cfg, boundary=0)
-    dU_f = conservative_block_divergence(W_g, dt, 1, cfg, fine_nbrs,
-                                         gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN)
+    dU_f = conservative_block_divergence(
+        W_g, dt, 1, cfg, fine_nbrs, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN
+    )
     U_f_new = cd + dt * dU_f
     Ff = block_face_fluxes(W_g, dt, 1, cfg, gamma=GAMMA, limiter=LIMITER, riemann_solver=RIEMANN)
     cf_mask = coarse_fine_face_mask(fine_nbrs, n_active)
@@ -430,5 +472,6 @@ def test_combined_multilevel_conservation():
     U_ctrl = apply_reflux_dense(U_c_new, Fc, Ff, cc, cf_mask, 1, cfg, dt)
     U_ctrl = restrict_fine_into_coarse_dense(U_ctrl, U_f_nc, cc, 1, cfg)
     drift_ctrl = float(jnp.abs(jnp.sum(U_ctrl[0]) * vol_c - mass0) / jnp.abs(mass0))
-    assert drift_ctrl > 1e3 * max(drift, 1e-15), \
+    assert drift_ctrl > 1e3 * max(drift, 1e-15), (
         f"non-conservative fine siblings should drift (got {drift_ctrl:.2e})"
+    )

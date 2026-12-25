@@ -26,9 +26,20 @@ from amuse_luna.worker import LunaWorker  # noqa: E402
 
 def _worker(N=8, boundary=0):
     cfg = _build_cfg_for_test(
-        test_problem="Sod-Shock-3D", SPATIAL_DIMENSION=3, BOUNDARY=boundary,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0, gamma=1.4,
-        ORDER=1, LIMITER=1, GRAVITATIONAL_G=1.0, POISSON_BOUNDARY=0,
+        test_problem="Sod-Shock-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=boundary,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=1.4,
+        ORDER=1,
+        LIMITER=1,
+        GRAVITATIONAL_G=1.0,
+        POISSON_BOUNDARY=0,
     )
     w = LunaWorker(cfg)
     w.initialize_code()
@@ -44,8 +55,7 @@ def test_every_parked_attribute_survives_the_round_trip():
         want = np.array([1.0 + i, 2.0 + i])
         getattr(w, "set_particle_" + attr)(tags, want)
         got = getattr(w, "get_particle_" + attr)(tags)
-        np.testing.assert_allclose(
-            got, want, err_msg="{} did not survive".format(attr))
+        np.testing.assert_allclose(got, want, err_msg="{} did not survive".format(attr))
 
 
 def test_a_new_star_reports_its_own_mass_as_the_zams_mass():
@@ -66,7 +76,7 @@ def test_particles_sort_wraps_in_a_periodic_box():
     """FLASH drops particles that leave the domain. In a periodic box that
     would silently lose a star, so they wrap instead."""
     w = _worker(boundary=0)
-    tag = w.new_particle(1.25, -0.25, 0.5)     # Lx = Ly = Lz = 1
+    tag = w.new_particle(1.25, -0.25, 0.5)  # Lx = Ly = Lz = 1
 
     w.particles_sort()
 
@@ -105,12 +115,19 @@ def _inject_sink(w, pos, mass):
     the bug instead of catching it.
     """
     n = int(getattr(w.cfg, "sink_max_count", 4))
-    p = np.zeros((n, 3)); p[0] = pos
-    m = np.zeros(n); m[0] = mass
-    act = np.zeros(n); act[0] = 1.0
+    p = np.zeros((n, 3))
+    p[0] = pos
+    m = np.zeros(n)
+    m[0] = mass
+    act = np.zeros(n)
+    act[0] = 1.0
     w.state.species[Sinks.name] = Particles(
-        pos=jnp.asarray(p), p=jnp.zeros((n, 3)),
-        mass=jnp.asarray(m), active=jnp.asarray(act), extra=None)
+        pos=jnp.asarray(p),
+        p=jnp.zeros((n, 3)),
+        mass=jnp.asarray(m),
+        active=jnp.asarray(act),
+        extra=None,
+    )
 
 
 def test_the_pointer_switch_carries_sinks_both_ways():
@@ -140,10 +157,21 @@ def test_a_self_gravitating_worker_can_take_a_step():
     it too, `state.g_gas` is None and the first KDK opening kick dies on the
     first step -- which is exactly where a coupled run starts."""
     cfg = _build_cfg_for_test(
-        test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=16, Ny=16, Nz=16, Lx=1.0, Ly=1.0, Lz=1.0, gamma=5.0 / 3.0,
-        ORDER=1, LIMITER=0, GRAVITATIONAL_G=1.0,
-        SELF_GRAVITY=True, POISSON_BOUNDARY=0,
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=16,
+        Ny=16,
+        Nz=16,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=0,
+        GRAVITATIONAL_G=1.0,
+        SELF_GRAVITY=True,
+        POISSON_BOUNDARY=0,
     )
     w = LunaWorker(cfg)
     w.initialize_code(build_ic=True)
@@ -160,14 +188,24 @@ def test_the_worker_turns_x64_on_when_the_config_asks():
     started by the orchestrator and never goes near it, so `enable_x64 = True`
     produced a float32 run and said nothing about it."""
     cfg = _build_cfg_for_test(
-        test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=8, Ny=8, Nz=8, Lx=1.0, Ly=1.0, Lz=1.0, gamma=1.4,
-        ORDER=1, LIMITER=0, enable_x64=True,
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=8,
+        Ny=8,
+        Nz=8,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=1.4,
+        ORDER=1,
+        LIMITER=0,
+        enable_x64=True,
     )
     was = jax.config.jax_enable_x64
     try:
         jax.config.update("jax_enable_x64", False)
-        LunaWorker(cfg)                       # constructing is enough
+        LunaWorker(cfg)  # constructing is enough
         assert jax.config.jax_enable_x64
     finally:
         jax.config.update("jax_enable_x64", was)
@@ -186,23 +224,40 @@ def test_a_sink_luna_forms_itself_reaches_torch():
     from luna.units import UnitSystem
 
     pc, msun = 3.085677581e18, 1.98892e33
-    units = UnitSystem(UnitLength_in_cm=pc, UnitMass_in_g=msun,
-                       UnitVelocity_in_cm_per_s=1.0e5)
+    units = UnitSystem(UnitLength_in_cm=pc, UnitMass_in_g=msun, UnitVelocity_in_cm_per_s=1.0e5)
     cfg = _build_cfg_for_test(
-        test_problem="Turbulent-Sphere-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=32, Ny=32, Nz=32, Lx=8.0, Ly=8.0, Lz=8.0, gamma=5.0 / 3.0,
-        ORDER=1, LIMITER=0, enable_x64=True, units=units,
+        test_problem="Turbulent-Sphere-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=32,
+        Ny=32,
+        Nz=32,
+        Lx=8.0,
+        Ly=8.0,
+        Lz=8.0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=0,
+        enable_x64=True,
+        units=units,
         GRAVITATIONAL_G=units.GravityConstant,
         problem=Params(mass_msun=2000.0, radius_pc=2.0, T_K=15.0, mach=8.0),
-        sink_star_mu=2.3, seed=1,
-        SELF_GRAVITY=True, POISSON_BOUNDARY=0,
-        barotropic_eos=True, barotropic_T0_K=15.0, barotropic_mu=2.3,
+        sink_star_mu=2.3,
+        seed=1,
+        SELF_GRAVITY=True,
+        POISSON_BOUNDARY=0,
+        barotropic_eos=True,
+        barotropic_T0_K=15.0,
+        barotropic_mu=2.3,
         barotropic_rho_AD_cgs=1.0e-14,
-        sinks_enabled=True, sink_max_count=64, sink_sink_gravity=False,
+        sinks_enabled=True,
+        sink_max_count=64,
+        sink_sink_gravity=False,
         # just above the mean cloud density (59.7 Msun/pc^3), so the first
         # converging region makes a sink instead of waiting for a free-fall time
         sink_creation_density=70.0,
-        cooling_enabled=False, radiation_enabled=False,
+        cooling_enabled=False,
+        radiation_enabled=False,
     )
     w = LunaWorker(cfg)
     w.initialize_code(build_ic=True)
@@ -235,20 +290,37 @@ def test_a_sink_luna_forms_itself_reaches_torch():
 
 def _radiating_cfg(**over):
     from luna.units import UnitSystem
+
     pc, msun = 3.085677581e18, 1.98892e33
-    units = UnitSystem(UnitLength_in_cm=pc, UnitMass_in_g=msun,
-                       UnitVelocity_in_cm_per_s=1.0e5)
+    units = UnitSystem(UnitLength_in_cm=pc, UnitMass_in_g=msun, UnitVelocity_in_cm_per_s=1.0e5)
     base = dict(
-        test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=16, Ny=16, Nz=16, Lx=4.0, Ly=4.0, Lz=4.0, gamma=5.0 / 3.0,
-        ORDER=1, LIMITER=0, enable_x64=True, units=units,
-        radiation_enabled=True, rad_ionization=True, cooling_enabled=False,
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=16,
+        Ny=16,
+        Nz=16,
+        Lx=4.0,
+        Ly=4.0,
+        Lz=4.0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=0,
+        enable_x64=True,
+        units=units,
+        radiation_enabled=True,
+        rad_ionization=True,
+        cooling_enabled=False,
         star_max_count=16,
         # the ionization prescription's own numbers; what they are does not
         # matter to this test, only that the carry exists to deposit into
-        rad_chat=300.0,            # reduced c in km/s, >> any flow here
-        rad_sigma=1.0e-4, rad_alpha_B=1.0e-4, rad_m_H=1.0,
-        rad_cs2_neutral=0.05, rad_cs2_ionized=0.5, rad_x0=0.0,
+        rad_chat=300.0,  # reduced c in km/s, >> any flow here
+        rad_sigma=1.0e-4,
+        rad_alpha_B=1.0e-4,
+        rad_m_H=1.0,
+        rad_cs2_neutral=0.05,
+        rad_cs2_ionized=0.5,
+        rad_x0=0.0,
     )
     base.update(over)
     return _build_cfg_for_test(**base)
@@ -269,7 +341,7 @@ def test_a_star_torch_gave_us_drives_the_radiation():
 
     tag = w.new_particle(2.0, 2.0, 2.0)
     w.set_particle_mass(tag, [30.0])
-    assert w.get_ionizing_photon_rate() == 0.0     # nothing emitting yet
+    assert w.get_ionizing_photon_rate() == 0.0  # nothing emitting yet
 
     w.set_particle_nion(tag, [1.0e3])
     w.evolve_model(w.get_time() + float(w.get_timestep()))
@@ -314,6 +386,7 @@ def test_the_feedback_line_counts_what_torch_handed_over():
     what the gas shows for it. The counts are Torch's calls, the energies
     their sums, and a star shining for a step leaves ionised gas behind."""
     import re
+
     w = LunaWorker(_radiating_cfg())
     w.initialize_code(build_ic=True)
     w.commit_parameters()
@@ -334,7 +407,7 @@ def test_the_feedback_line_counts_what_torch_handed_over():
     E_sn = float(re.search(r"SN n=2 E=(\S+)", line).group(1))
     E_w = float(re.search(r"winds n=1 dm=5\.000e-01 E=(\S+)", line).group(1))
     np.testing.assert_allclose(E_sn, u.to_cgs_energy(5.0), rtol=1e-3)
-    np.testing.assert_allclose(E_w, u.to_cgs_energy(0.5 * 0.5 * 4.0 ** 2), rtol=1e-3)
+    np.testing.assert_allclose(E_w, u.to_cgs_energy(0.5 * 0.5 * 4.0**2), rtol=1e-3)
     assert "n_src=1 Q=1.000e+03" in line
     assert float(re.search(r"x_ion mass=(\S+)", line).group(1)) > 0.0
 
@@ -345,21 +418,35 @@ def test_one_call_gives_every_sink_what_torch_asks_for_per_sink():
     give the same numbers, from any pointer."""
     w = _worker()
     n = int(getattr(w.cfg, "sink_max_count", 4))
-    p = np.zeros((n, 3)); p[0] = [0.5, 0.5, 0.5]; p[1] = [0.2, 0.7, 0.4]
-    v = np.zeros((n, 3)); v[0] = [0.1, -0.2, 0.3]; v[1] = [-0.4, 0.0, 0.2]
-    m = np.zeros(n); m[0], m[1] = 40.0, 12.5
-    act = np.zeros(n); act[:2] = 1.0
+    p = np.zeros((n, 3))
+    p[0] = [0.5, 0.5, 0.5]
+    p[1] = [0.2, 0.7, 0.4]
+    v = np.zeros((n, 3))
+    v[0] = [0.1, -0.2, 0.3]
+    v[1] = [-0.4, 0.0, 0.2]
+    m = np.zeros(n)
+    m[0], m[1] = 40.0, 12.5
+    act = np.zeros(n)
+    act[:2] = 1.0
     w.state.species[Sinks.name] = Particles(
-        pos=jnp.asarray(p), p=jnp.asarray(v), mass=jnp.asarray(m),
-        active=jnp.asarray(act), extra=None)
+        pos=jnp.asarray(p),
+        p=jnp.asarray(v),
+        mass=jnp.asarray(m),
+        active=jnp.asarray(act),
+        extra=None,
+    )
 
     w.set_particle_pointers("sink")
-    tags = np.array(w.get_particle_tags()[::-1])       # out of order on purpose
+    tags = np.array(w.get_particle_tags()[::-1])  # out of order on purpose
     assert len(tags) == 2
-    want = (w.get_particle_mass(tags), *w.get_particle_position(tags),
-            *w.get_particle_velocity(tags), w.get_sink_mean_cs(tags))
+    want = (
+        w.get_particle_mass(tags),
+        *w.get_particle_position(tags),
+        *w.get_particle_velocity(tags),
+        w.get_sink_mean_cs(tags),
+    )
     w.set_particle_pointers("mass")
-    got = w.get_sink_state(tags)                        # from the 'mass' pointer
+    got = w.get_sink_state(tags)  # from the 'mass' pointer
     assert w._pointer == "sink"
     for a, b in zip(got, want):
         np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
@@ -372,18 +459,33 @@ def test_luna_forms_stars_from_its_sinks_the_way_torch_does():
     mass over exactly, and the stars arrive as new tags for Torch."""
     w = _worker()
     n = int(getattr(w.cfg, "sink_max_count", 4))
-    p = np.zeros((n, 3)); p[0] = [0.5, 0.5, 0.5]
-    v = np.zeros((n, 3)); v[0] = [0.1, -0.2, 0.3]
-    m = np.zeros(n); m[0] = 500.0
-    act = np.zeros(n); act[0] = 1.0
+    p = np.zeros((n, 3))
+    p[0] = [0.5, 0.5, 0.5]
+    v = np.zeros((n, 3))
+    v[0] = [0.1, -0.2, 0.3]
+    m = np.zeros(n)
+    m[0] = 500.0
+    act = np.zeros(n)
+    act[0] = 1.0
     w.state.species[Sinks.name] = Particles(
-        pos=jnp.asarray(p), p=jnp.asarray(v), mass=jnp.asarray(m),
-        active=jnp.asarray(act), extra=None)
-    kw = dict(sink_rad=0.05, min_imf_mass=0.08, max_imf_mass=120.0,
-              sample_imf_mass=1.0e4, sample_imf_bins=10, sum_small=False, m_small=1.0)
+        pos=jnp.asarray(p),
+        p=jnp.asarray(v),
+        mass=jnp.asarray(m),
+        active=jnp.asarray(act),
+        extra=None,
+    )
+    kw = dict(
+        sink_rad=0.05,
+        min_imf_mass=0.08,
+        max_imf_mass=120.0,
+        sample_imf_mass=1.0e4,
+        sample_imf_bins=10,
+        sum_small=False,
+        m_small=1.0,
+    )
 
     n_new = w.form_stars(**kw)
-    assert n_new > 100                                   # 500 Msun at a 0.6 Msun mean
+    assert n_new > 100  # 500 Msun at a 0.6 Msun mean
     assert w.get_number_of_new_tags() == n_new
     tags = w.get_new_tags()
     w.set_particle_pointers("mass")
@@ -396,5 +498,5 @@ def test_luna_forms_stars_from_its_sinks_the_way_torch_does():
     assert 0.08 <= stars.min() and stars.max() <= 120.0
 
     w.clear_new_tags()
-    assert w.form_stars(**kw) == 0                       # nothing accreted since
+    assert w.form_stars(**kw) == 0  # nothing accreted since
     assert w.get_number_of_new_tags() == 0

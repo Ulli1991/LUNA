@@ -15,6 +15,7 @@ InternalEnergy = (p~/rho~) (H0 L)^2 / a^2 / (gamma - 1), Masses = rho~ rho_crit 
 Neither code lands a snapshot on a target a; every metric is taken against the exact answer at the snapshot's own a
 and interpolated linearly in a between the bracketing snapshots.
 """
+
 import glob
 import os
 import sys
@@ -32,23 +33,29 @@ def _out(code):
 
 
 # mini-ramses
-H0_R, LBOX_R = 100.0, 100.0                   # km/s/Mpc (h = 1), comoving Mpc
-MH, KB = 1.6605390e-24, 1.3806490e-16         # mini-ramses constants (amr/constants.f90)
+H0_R, LBOX_R = 100.0, 100.0  # km/s/Mpc (h = 1), comoving Mpc
+MH, KB = 1.6605390e-24, 1.3806490e-16  # mini-ramses constants (amr/constants.f90)
 # Arepo internal units (param.txt) and its own G, H0 (begrun.c, allvars.h GRAVITY / HUBBLE)
 UL, UM, UV = 3.085678e21, 1.989e43, 1e5
 UT = UL / UV
-G_INT = 6.6738e-8 / UL ** 3 * UM * UT ** 2
+G_INT = 6.6738e-8 / UL**3 * UM * UT**2
 H0_INT = 3.2407789e-18 * UT
 LBOX_A = 1.0e5
 HL = H0_INT * LBOX_A
-RHO_CRIT = 3 * H0_INT ** 2 / (8 * np.pi * G_INT)
+RHO_CRIT = 3 * H0_INT**2 / (8 * np.pi * G_INT)
 
-RUNS = {"adiabatic_g53": 5.0 / 3.0, "adiabatic_g75": 1.4, "tophat_n64": 5.0 / 3.0, "tophat_n128": 5.0 / 3.0}
+RUNS = {
+    "adiabatic_g53": 5.0 / 3.0,
+    "adiabatic_g75": 1.4,
+    "tophat_n64": 5.0 / 3.0,
+    "tophat_n128": 5.0 / 3.0,
+}
 
 
 def _tests():
     import tests.test_cosmo_adiabatic_expansion as ad
     import tests.test_cosmo_tophat_collapse as tc
+
     return ad, tc
 
 
@@ -59,7 +66,7 @@ def out_times(kind):
         t, a0, a1 = ad.A_SNAP, ad.A_I, 1.0
     else:
         t, a0, a1 = tc.A_SNAP, tc.A_I, max(tc.A_SNAP)
-    br = np.concatenate([np.linspace(0.85 * x, x, 8) for x in t])     # bracket every target
+    br = np.concatenate([np.linspace(0.85 * x, x, 8) for x in t])  # bracket every target
     a = np.unique(np.round(np.concatenate([br, np.geomspace(1.5 * a0, a1, 24)]), 6))
     return a[(a > a0 * 1.01) & (a <= a1)], t
 
@@ -68,7 +75,7 @@ def out_times(kind):
 def prim(U, gamma):
     rho = U[0]
     v = U[1:4] / rho
-    return rho, v, (gamma - 1) * (U[4] - 0.5 * rho * (v ** 2).sum(0))
+    return rho, v, (gamma - 1) * (U[4] - 0.5 * rho * (v**2).sum(0))
 
 
 def scale_T2(a):
@@ -79,10 +86,13 @@ def scale_T2(a):
 def write_grafic(path, field, a):
     """Header (n1 n2 n3 dx xo yo zo astart omega_m omega_v h0), then n3 planes with i1 fastest."""
     from scipy.io import FortranFile
+
     n = field.shape[0]
     with FortranFile(path, "w") as f:
-        f.write_record(np.array([n, n, n], np.int32).tobytes()
-                       + np.array([LBOX_R / n, 0, 0, 0, a, 1.0, 0.0, H0_R], np.float32).tobytes())
+        f.write_record(
+            np.array([n, n, n], np.int32).tobytes()
+            + np.array([LBOX_R / n, 0, 0, 0, a, 1.0, 0.0, H0_R], np.float32).tobytes()
+        )
         for k in range(n):
             f.write_record(np.ascontiguousarray(field[:, :, k].T, np.float32))
 
@@ -134,14 +144,23 @@ def gen_ramses(d, U, a, gamma, aout, poisson, entropy=False):
     rho, v, p = prim(U, gamma)
     write_grafic(os.path.join(ics, "ic_deltab"), rho - 1.0, a)
     for i, c in enumerate("xyz"):
-        for s in "bc":       # ic_velc* is the header source even with pic off
+        for s in "bc":  # ic_velc* is the header source even with pic off
             write_grafic(os.path.join(ics, f"ic_vel{s}{c}"), v[i] * H0_R * LBOX_R / a, a)
-    write_grafic(os.path.join(ics, "ic_tempb"), (p / rho) / (1.356e-2 / a ** 2 / scale_T2(a)) - 1.0, a)
+    write_grafic(
+        os.path.join(ics, "ic_tempb"), (p / rho) / (1.356e-2 / a**2 / scale_T2(a)) - 1.0, a
+    )
     n = U.shape[1]
-    open(os.path.join(d, "run.nml"), "w").write(NML.format(
-        poisson=poisson, aout=",".join(f"{x:.6f}" for x in aout), lmin=int(round(np.log2(n))),
-        ngrid=max(2 * (n // 2) ** 3, 100000), gamma=gamma, entropy=".true." if entropy else ".false.",
-        dual="0.01" if entropy else "-1"))
+    open(os.path.join(d, "run.nml"), "w").write(
+        NML.format(
+            poisson=poisson,
+            aout=",".join(f"{x:.6f}" for x in aout),
+            lmin=int(round(np.log2(n))),
+            ngrid=max(2 * (n // 2) ** 3, 100000),
+            gamma=gamma,
+            entropy=".true." if entropy else ".false.",
+            dual="0.01" if entropy else "-1",
+        )
+    )
 
 
 PARAM = """InitCondFile ./ics
@@ -222,6 +241,7 @@ CellMaxAngleFactor 2.25
 def gen_arepo(d, U, a, gamma, aout, jitter=0.0):
     """HDF5 ICs (gas on the grid points; jitter in cells, a Cartesian lattice is Voronoi-degenerate) and param.txt."""
     import h5py
+
     os.makedirs(os.path.join(d, "output"), exist_ok=True)
     n = U.shape[1]
     rho, v, p = prim(U, gamma)
@@ -232,20 +252,39 @@ def gen_arepo(d, U, a, gamma, aout, jitter=0.0):
         X = (X + jitter * dx * np.random.default_rng(12345).uniform(-1, 1, X.shape)) % LBOX_A
     with h5py.File(os.path.join(d, "ics.hdf5"), "w") as f:
         h = f.create_group("Header")
-        npart = np.array([n ** 3, 0, 0, 0, 0, 0], np.uint32)
-        for k, val in dict(NumPart_ThisFile=npart, NumPart_Total=npart, NumPart_Total_HighWord=np.zeros(6, np.uint32),
-                           MassTable=np.zeros(6), Time=a, Redshift=1 / a - 1, BoxSize=LBOX_A, NumFilesPerSnapshot=1,
-                           Omega0=1.0, OmegaLambda=0.0, OmegaBaryon=1.0, HubbleParam=1.0, Flag_Sfr=0, Flag_Cooling=0,
-                           Flag_Feedback=0, Flag_StellarAge=0, Flag_Metals=0, Flag_DoublePrecision=1).items():
+        npart = np.array([n**3, 0, 0, 0, 0, 0], np.uint32)
+        for k, val in dict(
+            NumPart_ThisFile=npart,
+            NumPart_Total=npart,
+            NumPart_Total_HighWord=np.zeros(6, np.uint32),
+            MassTable=np.zeros(6),
+            Time=a,
+            Redshift=1 / a - 1,
+            BoxSize=LBOX_A,
+            NumFilesPerSnapshot=1,
+            Omega0=1.0,
+            OmegaLambda=0.0,
+            OmegaBaryon=1.0,
+            HubbleParam=1.0,
+            Flag_Sfr=0,
+            Flag_Cooling=0,
+            Flag_Feedback=0,
+            Flag_StellarAge=0,
+            Flag_Metals=0,
+            Flag_DoublePrecision=1,
+        ).items():
             h.attrs[k] = val
         g = f.create_group("PartType0")
         g["Coordinates"] = X
-        g["Velocities"] = (v * HL / a ** 1.5).reshape(3, -1).T
-        g["Masses"] = (rho * RHO_CRIT * dx ** 3).ravel()
-        g["InternalEnergy"] = ((p / rho) * HL ** 2 / a ** 2 / (gamma - 1)).ravel()
-        g["ParticleIDs"] = np.arange(1, n ** 3 + 1, dtype=np.uint32)
-    open(os.path.join(d, "param.txt"), "w").write(PARAM.format(a0=a, a1=max(aout), L=LBOX_A, soft=0.5 * LBOX_A / n,
-                                                             tlim=13800 if n > 64 else 6000))
+        g["Velocities"] = (v * HL / a**1.5).reshape(3, -1).T
+        g["Masses"] = (rho * RHO_CRIT * dx**3).ravel()
+        g["InternalEnergy"] = ((p / rho) * HL**2 / a**2 / (gamma - 1)).ravel()
+        g["ParticleIDs"] = np.arange(1, n**3 + 1, dtype=np.uint32)
+    open(os.path.join(d, "param.txt"), "w").write(
+        PARAM.format(
+            a0=a, a1=max(aout), L=LBOX_A, soft=0.5 * LBOX_A / n, tlim=13800 if n > 64 else 6000
+        )
+    )
     open(os.path.join(d, "output_list.txt"), "w").write("\n".join(f"{x:.8f}" for x in aout) + "\n")
 
 
@@ -261,9 +300,18 @@ def gen(root):
     for n in (64, 128):
         U, _ = tc.ic(n, th)
         for ent in (False, True):
-            gen_ramses(os.path.join(root, "ramses", f"tophat_n{n}" + ("_ent" if ent else "")), U, tc.A_I, 5.0 / 3.0,
-                       aout, ".true.", entropy=ent)
-        gen_arepo(os.path.join(root, "arepo", f"tophat_n{n}"), U, tc.A_I, 5.0 / 3.0, aout, jitter=1e-4)
+            gen_ramses(
+                os.path.join(root, "ramses", f"tophat_n{n}" + ("_ent" if ent else "")),
+                U,
+                tc.A_I,
+                5.0 / 3.0,
+                aout,
+                ".true.",
+                entropy=ent,
+            )
+        gen_arepo(
+            os.path.join(root, "arepo", f"tophat_n{n}"), U, tc.A_I, 5.0 / 3.0, aout, jitter=1e-4
+        )
     print("wrote ICs under", root)
 
 
@@ -282,7 +330,7 @@ def ram_grid(d):
     info = ram_info(d)
     nfile, ndim, lmin, lmax = (int(info[k]) for k in ("nfile", "ndim", "levelmin", "levelmax"))
     assert ndim == 3 and lmin == lmax, (ndim, lmin, lmax)
-    n = 2 ** lmin
+    n = 2**lmin
     grid = None
     for icpu in range(1, nfile + 1):
         fa, fh = os.path.join(d, f"amr.{icpu:05d}"), os.path.join(d, f"hydro.{icpu:05d}")
@@ -302,7 +350,12 @@ def ram_grid(d):
             oa += 16 * nc
             oh += 4 * nvar * 8 * nc
             for ind in range(8):
-                grid[:, 2 * ta[0] + (ind & 1), 2 * ta[1] + ((ind >> 1) & 1), 2 * ta[2] + ((ind >> 2) & 1)] = th[:, :, ind].T
+                grid[
+                    :,
+                    2 * ta[0] + (ind & 1),
+                    2 * ta[1] + ((ind >> 1) & 1),
+                    2 * ta[2] + ((ind >> 2) & 1),
+                ] = th[:, :, ind].T
     assert not np.isnan(grid).any(), d
     return float(info["aexp"]), grid
 
@@ -313,6 +366,7 @@ def ram_snaps(d):
 
 def arepo_snaps(d):
     import h5py
+
     out = []
     for f in sorted(glob.glob(os.path.join(d, "output", "snap_*.hdf5"))):
         with h5py.File(f, "r") as h:
@@ -323,15 +377,16 @@ def arepo_snaps(d):
 def arepo_read(f, gamma):
     """-> a, X (box units, centred), rho~, v~x, p~, cell volume."""
     import h5py
+
     with h5py.File(f, "r") as h:
         a = float(h["Header"].attrs["Time"])
         g = h["PartType0"]
         pos = g["Coordinates"][...] / LBOX_A
         rho = g["Density"][...] / RHO_CRIT
-        vel = g["Velocities"][...] * a ** 1.5 / HL
+        vel = g["Velocities"][...] * a**1.5 / HL
         u = g["InternalEnergy"][...]
         m = g["Masses"][...]
-    p = (gamma - 1) * rho * u * a * a / HL ** 2
+    p = (gamma - 1) * rho * u * a * a / HL**2
     return a, (pos - 0.5).T, rho, vel[:, 0], p, m / rho
 
 
@@ -340,7 +395,12 @@ def adiab_metric(a, gamma, rho, vx, p):
     """(signed mean p~/exact - 1, max |p~/exact - 1|, max |v~/V0 - 1|, max |rho~ - 1|)."""
     ad, _ = _tests()
     r = p / (ad.P0 * (a / ad.A_I) ** (5.0 - 3.0 * gamma)) - 1
-    return float(r.mean()), float(np.abs(r).max()), float(np.abs(vx / ad.V0 - 1).max()), float(np.abs(rho - 1).max())
+    return (
+        float(r.mean()),
+        float(np.abs(r).max()),
+        float(np.abs(vx / ad.V0 - 1).max()),
+        float(np.abs(rho - 1).max()),
+    )
 
 
 def tophat_metric(a, X, rho, vx, w):
@@ -348,11 +408,17 @@ def tophat_metric(a, X, rho, vx, w):
     _, tc = _tests()
     th = tc.tophat()
     ex = th.one_plus_delta([a])[0]
-    core = np.sqrt((X ** 2).sum(0)) < 0.5 * tc.R0 * (ex / th.one_plus_delta([tc.A_I])[0]) ** (-1.0 / 3.0)
+    core = np.sqrt((X**2).sum(0)) < 0.5 * tc.R0 * (ex / th.one_plus_delta([tc.A_I])[0]) ** (
+        -1.0 / 3.0
+    )
     x, wc = X[0][core], w[core]
     slope = (wc * vx[core] * x).sum() / (wc * x * x).sum()
-    return (float((wc * rho[core]).sum() / wc.sum() / ex - 1), float(slope / (a * a * th.vpec_over_r([a])[0]) - 1),
-            float(ex), float(core.sum()))
+    return (
+        float((wc * rho[core]).sum() / wc.sum() / ex - 1),
+        float(slope / (a * a * th.vpec_over_r([a])[0]) - 1),
+        float(ex),
+        float(core.sum()),
+    )
 
 
 def series(code, d, gamma, kind):
@@ -371,8 +437,16 @@ def series(code, d, gamma, kind):
     else:
         for a, f in arepo_snaps(d):
             a, X, rho, vx, p, V = arepo_read(f, gamma)
-            rows.append([a, *(adiab_metric(a, gamma, rho, vx, p) if kind == "adiabatic"
-                              else tophat_metric(a, X, rho, vx, V))])
+            rows.append(
+                [
+                    a,
+                    *(
+                        adiab_metric(a, gamma, rho, vx, p)
+                        if kind == "adiabatic"
+                        else tophat_metric(a, X, rho, vx, V)
+                    ),
+                ]
+            )
     return np.array(rows)
 
 
@@ -392,13 +466,16 @@ def at_targets(rows, targets):
 
 README = {
     "ramses": "mini-ramses {commit} (Raven, gfortran, MPI, GRAV HYDRO UNITS=COSMO NPSCAL=2): minmod (slope_type 1), HLLC, "
-              "courant 0.8, uniform grid (levelmin = levelmax), float32 outputs; top-hat entropy=.false. (total "
-              "energy) and _ent (entropy + dual_energy 0.01).",
+    "courant 0.8, uniform grid (levelmin = levelmax), float32 outputs; top-hat entropy=.false. (total "
+    "energy) and _ent (entropy + dual_energy 0.01).",
     "arepo": "Arepo public {commit} (Raven, Intel 19.1.2, IMPI 2019.8, DOUBLEPRECISION=1, double I/O, SELFGRAVITY "
-             "PMGRID=128, TREE_BASED_TIMESTEPS, default mesh regularisation, GAMMA=1.4 build for g75): MUSCL-Hancock, "
-             "CourantFac 0.3, no (de)refinement; top-hat mesh points jittered 1e-4 dx; core weighted by V = m/rho."}
-COLS = {"adiabatic": "a, mean(p~/exact - 1), max|p~/exact - 1|, max|v~/V0 - 1|, max|rho~ - 1|",
-        "tophat": "a, core rho~/exact - 1, v~ slope/exact - 1, exact 1 + delta, n core cells (signed errors)"}
+    "PMGRID=128, TREE_BASED_TIMESTEPS, default mesh regularisation, GAMMA=1.4 build for g75): MUSCL-Hancock, "
+    "CourantFac 0.3, no (de)refinement; top-hat mesh points jittered 1e-4 dx; core weighted by V = m/rho.",
+}
+COLS = {
+    "adiabatic": "a, mean(p~/exact - 1), max|p~/exact - 1|, max|v~/V0 - 1|, max|rho~ - 1|",
+    "tophat": "a, core rho~/exact - 1, v~ slope/exact - 1, exact 1 + delta, n core cells (signed errors)",
+}
 
 
 def reduce(root):
@@ -414,14 +491,24 @@ def reduce(root):
                 print(f"{code} {name}: no snapshots")
                 continue
             res[f"{name}_series"] = rows
-            res[f"{name}_targets"] = at_targets(rows, ad.A_SNAP if kind == "adiabatic" else tc.A_SNAP)
+            res[f"{name}_targets"] = at_targets(
+                rows, ad.A_SNAP if kind == "adiabatic" else tc.A_SNAP
+            )
             print(f"{code} {name}: {len(rows)} snapshots a {rows[0, 0]:.4f} .. {rows[-1, 0]:.4f}")
             for r in res[f"{name}_targets"]:
-                print("   a=%g (%.4f..%.4f): " % tuple(r[:3]) + " ".join(f"{x:+.3e}" for x in r[3:]))
+                print(
+                    "   a=%g (%.4f..%.4f): " % tuple(r[:3]) + " ".join(f"{x:+.3e}" for x in r[3:])
+                )
         commit = os.environ.get(f"{code.upper()}_COMMIT", "?")
-        res["readme"] = np.array(README[code].format(commit=commit) + " Columns: *_series rows [" + COLS["adiabatic"]
-                                 + "] (adiabatic) / [" + COLS["tophat"] + "] (tophat); *_targets rows [a_target, a_lo, "
-                                 "a_hi, same metrics interpolated in a]. Cross-check context, never gated.")
+        res["readme"] = np.array(
+            README[code].format(commit=commit)
+            + " Columns: *_series rows ["
+            + COLS["adiabatic"]
+            + "] (adiabatic) / ["
+            + COLS["tophat"]
+            + "] (tophat); *_targets rows [a_target, a_lo, "
+            "a_hi, same metrics interpolated in a]. Cross-check context, never gated."
+        )
         os.makedirs(os.path.dirname(_out(code)), exist_ok=True)
         np.savez(_out(code), **res)
         print("wrote", _out(code))
@@ -449,8 +536,10 @@ def signed_tophat(tc, n):
 
 def plot(root, luna_npz):
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     ad, tc = _tests()
     R, A = (np.load(_out(c)) for c in ("ramses", "arepo"))
     L = np.load(luna_npz)
@@ -462,12 +551,33 @@ def plot(root, luna_npz):
         ax[0].plot(a, (a / ad.A_I) ** (5 - 3 * g), "k" + ls, lw=1, label=f"exact gamma {lab}")
         for key, z in (("ramses", R), ("arepo", A)):
             s = z[f"adiabatic_g{tag}_series"]
-            ax[0].plot(s[:, 0], (1 + s[:, 1]) * (s[:, 0] / ad.A_I) ** (5 - 3 * g), ls, color=col[key], marker="o",
-                       ms=3, lw=0.8, label=f"{key} {lab}")
+            ax[0].plot(
+                s[:, 0],
+                (1 + s[:, 1]) * (s[:, 0] / ad.A_I) ** (5 - 3 * g),
+                ls,
+                color=col[key],
+                marker="o",
+                ms=3,
+                lw=0.8,
+                label=f"{key} {lab}",
+            )
         lr = L[f"adiabatic_g{tag}"]
-        ax[0].plot(lr[:, 0], (1 + lr[:, 1]) * (lr[:, 0] / ad.A_I) ** (5 - 3 * g), "s", color=col["luna"], ms=6,
-                   mfc="none", label=f"LUNA {lab} (max |err|)")
-    ax[0].set(xscale="log", yscale="log", xlabel="a", ylabel="p~ / p~(a_i)", title="A16a uniform gas, EdS, 8^3")
+        ax[0].plot(
+            lr[:, 0],
+            (1 + lr[:, 1]) * (lr[:, 0] / ad.A_I) ** (5 - 3 * g),
+            "s",
+            color=col["luna"],
+            ms=6,
+            mfc="none",
+            label=f"LUNA {lab} (max |err|)",
+        )
+    ax[0].set(
+        xscale="log",
+        yscale="log",
+        xlabel="a",
+        ylabel="p~ / p~(a_i)",
+        title="A16a uniform gas, EdS, 8^3",
+    )
     ax[0].legend(fontsize=7, ncol=2)
     th = tc.tophat()
     a = np.geomspace(tc.A_I, max(tc.A_SNAP), 200)
@@ -477,16 +587,56 @@ def plot(root, luna_npz):
             if f"{run}_series" not in z:
                 continue
             s = z[f"{run}_series"]
-            ax[1].plot(s[:, 0], (1 + s[:, 1]) * s[:, 3], marker=mk, color=col[key], ms=3, lw=0.6, label=f"{key} {n}^3")
-            ax[2].plot(s[:, 0], np.abs(s[:, 1]), marker=mk, color=col[key], ms=3, lw=0.6, label=f"{key} {n}^3")
+            ax[1].plot(
+                s[:, 0],
+                (1 + s[:, 1]) * s[:, 3],
+                marker=mk,
+                color=col[key],
+                ms=3,
+                lw=0.6,
+                label=f"{key} {n}^3",
+            )
+            ax[2].plot(
+                s[:, 0],
+                np.abs(s[:, 1]),
+                marker=mk,
+                color=col[key],
+                ms=3,
+                lw=0.6,
+                label=f"{key} {n}^3",
+            )
         lr = L[f"tophat_n{n}"]
         ex = th.one_plus_delta(lr[:, 0])
-        ax[1].plot(lr[:, 0], (1 + lr[:, 1]) * ex, mk, color=col["luna"], ms=7, mfc="none", label=f"LUNA {n}^3")
-        ax[2].plot(lr[:, 0], np.abs(lr[:, 1]), mk + "-", color=col["luna"], ms=7, mfc="none", label=f"LUNA {n}^3")
+        ax[1].plot(
+            lr[:, 0],
+            (1 + lr[:, 1]) * ex,
+            mk,
+            color=col["luna"],
+            ms=7,
+            mfc="none",
+            label=f"LUNA {n}^3",
+        )
+        ax[2].plot(
+            lr[:, 0],
+            np.abs(lr[:, 1]),
+            mk + "-",
+            color=col["luna"],
+            ms=7,
+            mfc="none",
+            label=f"LUNA {n}^3",
+        )
     for x in (tc.A_TA, max(tc.A_SNAP)):
         ax[2].axvline(x, color="0.6", lw=0.6)
-    ax[1].set(xscale="log", yscale="log", xlabel="a", ylabel="core rho~", title="A16b cold top-hat, turnaround a = 0.5")
-    ax[2].set(xscale="log", yscale="log", xlabel="a", ylabel="|core rho~ / exact - 1|", ylim=(1e-5, 1))
+    ax[1].set(
+        xscale="log",
+        yscale="log",
+        xlabel="a",
+        ylabel="core rho~",
+        title="A16b cold top-hat, turnaround a = 0.5",
+    )
+    ax[2].set(
+        xscale="log", yscale="log", xlabel="a", ylabel="|core rho~ / exact - 1|", ylim=(1e-5, 1)
+    )
     ax[1].legend(fontsize=7)
     ax[2].legend(fontsize=7, ncol=2)
     fig.tight_layout()

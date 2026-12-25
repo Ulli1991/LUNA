@@ -1,6 +1,7 @@
 """Network 5 (rates_net5.rhs, fixes="chemcool", eos="table") as SymPy expressions of y and the parameters.
 Table lookups and the dust solve are opaque functions whose derivatives are slope functions (lookups.py).
 """
+
 import sympy as sp
 
 from luna.chemistry import tables as tb
@@ -29,6 +30,7 @@ class RealFn(sp.Function):
 
 class jmax(RealFn):
     """jnp.maximum, with JAX's derivative (1/2 to each side on a tie)."""
+
     nargs = 2
 
     def fdiff(self, i):
@@ -38,6 +40,7 @@ class jmax(RealFn):
 
 class jmin(RealFn):
     """jnp.minimum, with JAX's derivative."""
+
     nargs = 2
 
     def fdiff(self, i):
@@ -47,6 +50,7 @@ class jmin(RealFn):
 
 class gtw(RealFn):
     """1 if a > b, 1/2 if a == b, else 0 (piecewise constant)."""
+
     nargs = 2
 
     def fdiff(self, i):
@@ -55,6 +59,7 @@ class gtw(RealFn):
 
 class Opaque(RealFn):
     """Base of a table lookup output: group, key and the per-argument slope classes."""
+
     group = None
     key = None
     slopes = ()
@@ -65,6 +70,7 @@ class Opaque(RealFn):
 
 class Slope(RealFn):
     """Base of a lookup slope: constant within a table cell."""
+
     group = None
     key = None
 
@@ -79,15 +85,19 @@ def opaque(group, key, nargs):
     """The (cached) opaque function class of one lookup output."""
     name = f"{group}_{key}"
     if name not in _CLASSES:
-        sl = tuple(type(f"{name}_d{k}", (Slope,), {"nargs": nargs, "group": group, "key": (key, k)})
-                   for k in range(nargs))
-        _CLASSES[name] = type(name, (Opaque,), {"nargs": nargs, "group": group, "key": key,
-                                                "slopes": sl})
+        sl = tuple(
+            type(f"{name}_d{k}", (Slope,), {"nargs": nargs, "group": group, "key": (key, k)})
+            for k in range(nargs)
+        )
+        _CLASSES[name] = type(
+            name, (Opaque,), {"nargs": nargs, "group": group, "key": key, "slopes": sl}
+        )
     return _CLASSES[name]
 
 
 class Where(RealFn):
     """jnp.where(c, a, b) as an opaque function (a Piecewise would be folded into its arguments' callers)."""
+
     nargs = 3
 
     @classmethod
@@ -115,6 +125,7 @@ def safe(d):
 def stim(a10, e10, t_rad):
     """cooling._stim at a constant radiation temperature."""
     import math
+
     x = e10 / (KB * t_rad)
     return a10 / (math.exp(min(x, 5.0)) - 1.0) if x < 5.0 else 0.0
 
@@ -122,8 +133,20 @@ def stim(a10, e10, t_rad):
 class Model:
     """Symbols and expressions of one network-5 RHS; dust is 'implicit' or 'frozen'; lvg=False: divv = 0."""
 
-    PARAMS = ("n", "g0_dust", "zeta", "dgr", "abundc", "abundo", "abundsi", "dl", "divv",
-              "tdust_in", "h2_form_ex", "h2_form_kin")
+    PARAMS = (
+        "n",
+        "g0_dust",
+        "zeta",
+        "dgr",
+        "abundc",
+        "abundo",
+        "abundsi",
+        "dl",
+        "divv",
+        "tdust_in",
+        "h2_form_ex",
+        "h2_form_kin",
+    )
     PHOTO = ("k_h2_dust", "k_co", "g_dust", "chi")
 
     def __init__(self, npix, dust, lvg=True):
@@ -160,8 +183,12 @@ class Model:
     def rdust(td, T, ch7):
         temp2 = T * F(1e-2)
         fa = 1 / (1 + F(1e4) * sp.exp(F(-6e2) / td))
-        stick = 1 / (1 + F(0.4) * (temp2 + td * F(1e-2)) ** F(0.5) + F(0.2) * temp2
-                     + F(0.08) * temp2 ** F(2.0))
+        stick = 1 / (
+            1
+            + F(0.4) * (temp2 + td * F(1e-2)) ** F(0.5)
+            + F(0.2) * temp2
+            + F(0.08) * temp2 ** F(2.0)
+        )
         return ch7 * fa * stick
 
     def dust_temperature(self, T, x_hi):
@@ -181,6 +208,7 @@ class Model:
                 sub = {_td: self, _T: self.args[0], _x: self.args[1]}
                 clipped = where(sp.Or(self >= 1500.0, self <= TMIN), 0, 1)
                 return (-dres[i - 1] / dres[2]).xreplace(sub) * clipped
+
         model._dust_cls = DUST
         return DUST(T, x_hi)
 
@@ -212,7 +240,9 @@ class Model:
         for c in self.cols:
             xx = (x_h2 * (n * p["dl"]) + c) / F(5e14)
             sq = sp.sqrt(1 + xx)
-            fj = F(0.965) / ((1 + xx / b5) * (1 + xx / b5)) + F(0.035) * sp.exp(F(-8.5e-4) * sq) / sq
+            fj = (
+                F(0.965) / ((1 + xx / b5) * (1 + xx / b5)) + F(0.035) * sp.exp(F(-8.5e-4) * sq) / sq
+            )
             shield = shield + fj * F(1.0 / self.npix)
         k_dis = ph["k_h2_dust"] * shield
         g_dust = ph["g_dust"]
@@ -220,9 +250,13 @@ class Model:
 
         phi = where(sp.Eq(x_e, 0), F(1e20), g_dust * sp.sqrt(T) / (n * safe(x_e)))
         phi_s = jmax(phi, F(1e-6))
-        h_gr = where(phi < F(1e-6), F(1.225e-13) * dgr,
-                     F(1.225e-13) * dgr / (1 + F(8.074e-6) * phi_s ** F(1.378)
-                                           * (1 + ch(34) * phi_s ** ch(35))))
+        h_gr = where(
+            phi < F(1e-6),
+            F(1.225e-13) * dgr,
+            F(1.225e-13)
+            * dgr
+            / (1 + F(8.074e-6) * phi_s ** F(1.378) * (1 + ch(34) * phi_s ** ch(35))),
+        )
         h_gr = h_gr * sp.exp(-T / F(3e4))
 
         active = sp.And(dgr > F(1e-8), T < F(1e5))
@@ -234,11 +268,16 @@ class Model:
 
         z = p["zeta"]
         cr1, cr2, cr10, cr11 = z, 2.0 * z, F(3.7e-2) * z, F(2.2e-1) * z
-        dx_hp = ((ch(11) * x_e * x_hi - ch(13) * x_hp * x_e - h_gr * x_hp) * n
-                 + cr1 * x_hi + cr10 * x_h2)
-        dx_h2 = ((-ch(25) * x_e * x_h2 - k_dh * x_hi * x_h2 - k_dh2 * x_h2 * x_h2
-                  + rdust * x_hi) * n
-                 - k_dis * x_h2 - F(0.5) * cr2 * x_h2 - cr10 * x_h2 - cr11 * x_h2)
+        dx_hp = (
+            (ch(11) * x_e * x_hi - ch(13) * x_hp * x_e - h_gr * x_hp) * n + cr1 * x_hi + cr10 * x_h2
+        )
+        dx_h2 = (
+            (-ch(25) * x_e * x_h2 - k_dh * x_hi * x_h2 - k_dh2 * x_h2 * x_h2 + rdust * x_hi) * n
+            - k_dis * x_h2
+            - F(0.5) * cr2 * x_h2
+            - cr10 * x_h2
+            - cr11 * x_h2
+        )
         x_o = jmax(S0, p["abundo"] - x_co)
         den = F(5e-10) * x_o + gamma_chx / n
         beta = where(gamma_chx < F(1e-30), 1, F(5e-10) * x_o / safe(den))
@@ -259,8 +298,12 @@ class Model:
         ch = lambda k: self.chem(k, T)  # noqa: E731
         l1 = F(4.48 * EV) * (k_dh * x_hi * x_h2 + k_dh2 * x_h2 * x_h2 + ch(25) * x_e * x_h2) * n**2
         l2 = F(-4e-1 * EV) * x_h2 * n * k_dis
-        cdex = ((F(tb.f32(1.4)) * sp.exp(F(-1.81e4) / (T + 1200)) * x_h2
-                 + sp.exp(F(-1e3) / T) * x_hi) * F(1e-12) * sp.sqrt(T) * n)
+        cdex = (
+            (F(tb.f32(1.4)) * sp.exp(F(-1.81e4) / (T + 1200)) * x_h2 + sp.exp(F(-1e3) / T) * x_hi)
+            * F(1e-12)
+            * sp.sqrt(T)
+            * n
+        )
         l3 = F(-2.0 * EV) * x_h2 * n * k_dis * F(8.5) * (cdex / (cdex + F(2e-7)))
         l4 = F(-4.48 * EV) * self.p["h2_form_kin"] * rh2
         l5 = F(13.6 * EV) * ch(11) * x_e * x_hi * n**2
@@ -276,7 +319,9 @@ class Model:
         r = []
         dense = n * dgr > F(1e10)
         tdust_hi = jmin(T, F(1.5e3))
-        r.append(where(dense, F(4.68e-31) * tdust_hi**6 * n * dgr, c(14) * (T - tdust) * n**2 * dgr))
+        r.append(
+            where(dense, F(4.68e-31) * tdust_hi**6 * n * dgr, c(14) * (T - tdust) * n**2 * dgr)
+        )
         tdust = where(dense, tdust_hi, tdust)
 
         h2var0 = ynh * c(4) + ynh2 * c(5) + ynhp * c(65) + yne * c(66)
@@ -306,7 +351,9 @@ class Model:
         var0, var1 = c10 + F(tb.SIII_A10) + b10, c(51) * c10 + 2 * b10
         n0, n1 = var0 / (var0 + var1), var1 / (var0 + var1)
         si_on = sp.And(sp.Ne(c10, 0), si > F(1e-5) * si)
-        r.append(where(si_on, ((F(tb.SIII_A10) + b10) * n1 - 2 * b10 * n0) * F(tb.SIII_E10) * si * n, 0))
+        r.append(
+            where(si_on, ((F(tb.SIII_A10) + b10) * n1 - 2 * b10 * n0) * F(tb.SIII_E10) * si * n, 0)
+        )
         r.append(F(1.017e-37 * t_cmb**4) * (T - F(t_cmb)) * yne)
         tau = jmax((n / F(1.4e16)) ** F(2.8), F(1e-5))
         r.append(c(58) * n * (2 * ynh2) * jmin((1 - sp.exp(-tau)) / tau, F(1.0)))
@@ -330,7 +377,7 @@ class Model:
         p_main = self.co_cool(t_co, rot[0])
         p13 = [where(thin, a, b) for a, b in zip(p_main, self.co_cool(t_co, rot[1]))]
         p18 = [where(thin, a, b) for a, b in zip(p_main, self.co_cool(t_co, rot[2]))]
-        neff = ynh2 + F(2.0 ** 0.5) * ynh
+        neff = ynh2 + F(2.0**0.5) * ynh
         rot_on = sp.And(co_on, sp.Ne(neff, 0))
         low_t = where(T <= 5, sp.exp(F(-1e1) / T) / F(__import__("math").exp(-2.0)), 1)
         out = {}
@@ -385,8 +432,10 @@ class Model:
         n0, n1, n2 = where(tiny, 1, n0), where(tiny, 0, n1), where(tiny, 0, n2)
         lam1 = F((a10 + b10) * e10) * n1 + F((a20 + b20) * e20 + (a21 + b21) * e21) * n2
         lam2 = F(b01 * e10 + b02 * e20) * n0 + F(b12 * e21) * n1
-        on = sp.And(x_o > F(1e-5) * self.p["abundo"],
-                    sp.Not(sp.And(sp.Eq(c10, 0), sp.Eq(c20, 0), sp.Eq(c21, 0))))
+        on = sp.And(
+            x_o > F(1e-5) * self.p["abundo"],
+            sp.Not(sp.And(sp.Eq(c10, 0), sp.Eq(c20, 0), sp.Eq(c21, 0))),
+        )
         return where(on, (lam1 - lam2) * x_o * n, 0)
 
     def cii(self, c, T, t_cmb, ynh, ynh2, yne, x_cp, dl):

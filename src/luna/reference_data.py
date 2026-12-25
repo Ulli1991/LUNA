@@ -1,4 +1,5 @@
 """Reference solutions from numerical-reference-solutions (or luna-reference-solutions), pinned by reference-solutions.lock."""
+
 # Lookup: $NUMERICAL_REFERENCE_SOLUTIONS, else $LUNA_REFERENCE_SOLUTIONS, else sibling checkouts
 # ../numerical-reference-solutions then ../luna-reference-solutions, else ~/numerical-reference-solutions then
 # ~/luna-reference-solutions. The checkout must be the locked commit (its git HEAD, else its REVISION file) with
@@ -21,7 +22,7 @@ UNLOCK_ENV = "LUNA_REFERENCE_SOLUTIONS_UNLOCKED"
 PRIMARY_REPO_NAME = "numerical-reference-solutions"
 REPO_NAME = "luna-reference-solutions"
 REPO_NAMES = (PRIMARY_REPO_NAME, REPO_NAME)
-_LUNA_ROOT = Path(__file__).resolve().parents[2]    # src/luna/reference_data.py -> the LUNA checkout
+_LUNA_ROOT = Path(__file__).resolve().parents[2]  # src/luna/reference_data.py -> the LUNA checkout
 LOCK = _LUNA_ROOT / "reference-solutions.lock"
 _log = logging.getLogger(__name__)
 
@@ -34,24 +35,34 @@ def read_lock(path=None):
     """{key: value} of the lock file (repository, commit, manifest_sha256, tag)."""
     path = Path(path or LOCK)
     if not path.is_file():
-        raise ReferenceDataError(f"{path} not found: the reference-data lock comes with a LUNA clone")
+        raise ReferenceDataError(
+            f"{path} not found: the reference-data lock comes with a LUNA clone"
+        )
     out = {}
     for line in path.read_text().splitlines():
         if line.strip() and not line.lstrip().startswith("#"):
             k, _, v = line.partition("=")
             out[k.strip()] = v.strip()
     if len(out.get("commit", "")) != 40 or len(out.get("manifest_sha256", "")) != 64:
-        raise ReferenceDataError(f"{path}: needs a full 40-hex `commit` and a 64-hex `manifest_sha256`")
+        raise ReferenceDataError(
+            f"{path}: needs a full 40-hex `commit` and a 64-hex `manifest_sha256`"
+        )
     return out
 
 
 def checkout_commit(root):
     """(commit, how) of a checkout: its own git HEAD, else the first word of its REVISION file, else (None, why)."""
     try:
-        p = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel", "HEAD"],
-                           capture_output=True, text=True, timeout=30)
+        p = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
         top, _, head = p.stdout.strip().partition("\n")
-        if p.returncode == 0 and Path(top).resolve() == Path(root).resolve():   # not an enclosing repository
+        if (
+            p.returncode == 0 and Path(top).resolve() == Path(root).resolve()
+        ):  # not an enclosing repository
             return head.strip(), "git rev-parse HEAD"
     except (OSError, subprocess.TimeoutExpired):
         pass
@@ -88,7 +99,8 @@ def _check_lock(root, lock_path, unlocked):
         raise ReferenceDataError(
             f"{msg}. Check out the locked commit {lock['commit']} of {PRIMARY_REPO_NAME} ({REPO_NAME}), "
             f"or, working on new references, set {PRIMARY_UNLOCK_ENV}=1 or {UNLOCK_ENV}=1 (logged) "
-            f"and update the lock in the commit that needs the new data.")
+            f"and update the lock in the commit that needs the new data."
+        )
     unlock_var = unlocked if isinstance(unlocked, str) else UNLOCK_ENV
     note = f"{unlock_var}=1, using an UNLOCKED reference checkout: {msg}"
     _log.warning(note)
@@ -123,7 +135,8 @@ def reference_root():
     raise ReferenceDataError(
         f"{PRIMARY_REPO_NAME} ({REPO_NAME}) not found; looked in: {'; '.join(tried)}. Clone it and set "
         f"{PRIMARY_ENV}=/path/to/{PRIMARY_REPO_NAME} or {ENV}=/path/to/{REPO_NAME} "
-        f"(or place it next to the LUNA checkout).")
+        f"(or place it next to the LUNA checkout)."
+    )
 
 
 @lru_cache(maxsize=None)
@@ -149,11 +162,13 @@ def reference_path(rel):
     entry = _manifest(str(root)).get(rel)
     if entry is None:
         raise ReferenceDataError(
-            f"{rel} is not listed in {root / 'MANIFEST.json'} (${PRIMARY_ENV} / ${ENV} or checkout out of date?)")
+            f"{rel} is not listed in {root / 'MANIFEST.json'} (${PRIMARY_ENV} / ${ENV} or checkout out of date?)"
+        )
     path = root / rel
     if not path.is_file():
         raise ReferenceDataError(
-            f"{path} is missing although listed in MANIFEST.json; set {PRIMARY_ENV} (or {ENV}) to a complete checkout")
+            f"{path} is missing although listed in MANIFEST.json; set {PRIMARY_ENV} (or {ENV}) to a complete checkout"
+        )
     st = path.stat()
     got = _sha256(str(path), st.st_mtime_ns, st.st_size)
     if got != entry["sha256"]:
@@ -166,5 +181,7 @@ def reference_named(name):
     root = reference_root()
     hits = [p for p in _manifest(str(root)) if os.path.basename(p) == name]
     if len(hits) != 1:
-        raise ReferenceDataError(f"{name}: {len(hits)} entries in {root / 'MANIFEST.json'} (need exactly one): {hits}")
+        raise ReferenceDataError(
+            f"{name}: {len(hits)} entries in {root / 'MANIFEST.json'} (need exactly one): {hits}"
+        )
     return reference_path(hits[0])

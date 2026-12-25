@@ -1,4 +1,5 @@
 """Registry from cfg.test_problem to its IC builder."""
+
 from .advection_square import advection_square
 from .agertz_blob import agertz_blob
 from .cc85_wind_3d import cc85_wind_3d
@@ -97,6 +98,7 @@ _IC_REGISTRY = {
 def params_class(test_problem):
     """The Params dataclass of test_problem's IC module, or None if it has none."""
     import sys
+
     entry = _IC_REGISTRY.get(test_problem)
     return None if entry is None else getattr(sys.modules[entry[0].__module__], "Params", None)
 
@@ -109,14 +111,17 @@ def problem_params(test_problem, given=None):
     if given is None or given == type(given)():
         return cls() if cls is not None else None
     where = f"{cls.__module__}.Params" if cls else "nothing: it has no parameters"
-    raise ValueError(f"problem={given!r} is not test_problem={test_problem!r}'s; "
-                     f"its parameters are {where}")
+    raise ValueError(
+        f"problem={given!r} is not test_problem={test_problem!r}'s; its parameters are {where}"
+    )
 
 
 # Problems that require comoving integration (main.run refuses them otherwise).
-_COSMOLOGICAL_PROBLEMS = frozenset({
-    "Zeldovich-Pancake",
-})
+_COSMOLOGICAL_PROBLEMS = frozenset(
+    {
+        "Zeldovich-Pancake",
+    }
+)
 
 
 def is_cosmological(test_problem):
@@ -135,6 +140,7 @@ _RESOLVE_REGISTRY = {
 def resolve(cfg):
     """cfg with the grid fields this problem derives filled in."""
     from dataclasses import replace
+
     fn = _RESOLVE_REGISTRY.get(cfg.test_problem)
     return replace(cfg, **fn(cfg)) if fn else cfg
 
@@ -148,6 +154,7 @@ def initial_conditions(cfg, x_slice=None, y_slice=None, z_slice=None, user=None)
         return user.local(cfg, x_slice, y_slice, z_slice)
     if cfg.ic_dir:
         from luna.ic_generation.ic_file import read_ic
+
         return read_ic(cfg, x_slice, y_slice, z_slice)
     if cfg.test_problem not in _IC_REGISTRY:
         raise ValueError(
@@ -164,7 +171,9 @@ def initial_conditions(cfg, x_slice=None, y_slice=None, z_slice=None, user=None)
 
     ic_fn, ndim = _IC_REGISTRY[cfg.test_problem]
     if cfg.SPATIAL_DIMENSION != ndim:
-        raise ValueError(f"{cfg.test_problem} is a {ndim}D problem; got SPATIAL_DIMENSION={cfg.SPATIAL_DIMENSION}")
+        raise ValueError(
+            f"{cfg.test_problem} is a {ndim}D problem; got SPATIAL_DIMENSION={cfg.SPATIAL_DIMENSION}"
+        )
 
     if ndim == 1:
         return ic_fn(cfg, x_slice=x_slice)

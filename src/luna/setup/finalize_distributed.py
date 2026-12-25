@@ -1,5 +1,6 @@
 """The end of a gas run: the final statistics and, with cfg.PLOT_AFTER_SIM,
 the plots. Called from Outputs.finish (luna/setup/outputs.py)."""
+
 import os
 
 import jax
@@ -19,7 +20,6 @@ def finalize_simulation_distributed(state, cfg, grid, mesh, step_start=0, is_mai
     grid_shape = tuple(int(v) for v in mesh.shape.values())
 
     if is_main_process:
-
         print("\n" + "=" * 60)
         print("SIMULATION COMPLETED")
         print("=" * 60)
@@ -33,9 +33,11 @@ def finalize_simulation_distributed(state, cfg, grid, mesh, step_start=0, is_mai
         timed_s = float(state.stats.get("timed_s", 0.0))
         if n_timed > 0 and timed_s > 0.0:
             rate = grid.total_cells * n_timed / timed_s
-            print(f"✓ Performance after step {step_final - n_timed} (no compile, output "
-                  f"included): {rate / 1e6:.4g} Mcells/s (global grid), "
-                  f"{1e3 * timed_s / n_timed:.4g} ms/step over {n_timed} steps")
+            print(
+                f"✓ Performance after step {step_final - n_timed} (no compile, output "
+                f"included): {rate / 1e6:.4g} Mcells/s (global grid), "
+                f"{1e3 * timed_s / n_timed:.4g} ms/step over {n_timed} steps"
+            )
         print()
 
         print(f"Number of devices: {len(jax.devices())}")

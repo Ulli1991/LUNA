@@ -1,5 +1,6 @@
 """Every setting of a LUNA run, one frozen dataclass; docs/CONFIG.md explains each section.
 A problem's own parameters live in its IC module's Params, reached as cfg.problem."""
+
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Optional
@@ -13,7 +14,7 @@ from luna.analysis.config import InsituConfig
 @dataclass(frozen=True)
 class Config:
     # ---------------- Problem and grid --------------------------------------------
-    test_problem: str = "Sod-Shock"       # a key of _IC_REGISTRY in luna/ic_generation/ic.py
+    test_problem: str = "Sod-Shock"  # a key of _IC_REGISTRY in luna/ic_generation/ic.py
     problem: Any = None
     seed: int = 0
     SPATIAL_DIMENSION: int = 1
@@ -23,23 +24,27 @@ class Config:
     Lx: float = 1.0
     Ly: float = 1.0
     Lz: float = 1.0
-    BOUNDARY: int = 1                     # 0 periodic | 1 zero-gradient | 2 reflective | 4 diode outflow
+    BOUNDARY: int = 1  # 0 periodic | 1 zero-gradient | 2 reflective | 4 diode outflow
     gamma: float = 5.0 / 3.0
     units: UnitSystem = field(default_factory=UnitSystem)
     ic_dir: str = ""
 
     # ---------------- Hydro scheme ------------------------------------------------
     CFL: float = 0.8
-    ORDER: int = 1                        # 0 Godunov | 1 PLM
-    LIMITER: int = 0                      # 0 minmod | 1 MC | 2 van Leer
+    ORDER: int = 1  # 0 Godunov | 1 PLM
+    LIMITER: int = 0  # 0 minmod | 1 MC | 2 van Leer
     limiter_tangent_eps: float = 0.0
-    riemann_solver: str = "hllc"          # hllc | hll
-    hydro_kernel: str = "xla"             # xla | pallas (refuses what it cannot run) | auto (pallas on a GPU where it can)
+    riemann_solver: str = "hllc"  # hllc | hll
+    hydro_kernel: str = (
+        "xla"  # xla | pallas (refuses what it cannot run) | auto (pallas on a GPU where it can)
+    )
     hydro_fused: bool = False
     hydro_recon32: bool = False
-    preserve_face_states: bool = False    # RAMSES floors: primitives, face trace guard, Riemann inputs, dt (U is not floored)
-    hydro_smallr: float = None            # preserve_face_states density floor, code units (RAMSES smallr); None: units.ramses_floors
-    hydro_smallc: float = None            # preserve_face_states sound-speed floor, code units (RAMSES smallc); None: units.ramses_floors
+    preserve_face_states: bool = (
+        False  # RAMSES floors: primitives, face trace guard, Riemann inputs, dt (U is not floored)
+    )
+    hydro_smallr: float = None  # preserve_face_states density floor, code units (RAMSES smallr); None: units.ramses_floors
+    hydro_smallc: float = None  # preserve_face_states sound-speed floor, code units (RAMSES smallc); None: units.ramses_floors
     allow_first_order_faces: bool = False  # audit C8: unphysical Hancock face (rho or p <= 0) -> cell-centre state, logged; False: the run stops
     boundary_mass_budget: bool = False
 
@@ -71,36 +76,36 @@ class Config:
 
     # ---------------- Devices -----------------------------------------------------
     MESH_SHAPE: tuple = None
-    decomposition: str = "auto"           # auto | dense | blocks | amr_blocks
+    decomposition: str = "auto"  # auto | dense | blocks | amr_blocks
     dm_pdims: Optional[tuple] = None
 
     # ---------------- What kind of run --------------------------------------------
-    run: str = "gas"                      # gas | dm | gas+dm
+    run: str = "gas"  # gas | dm | gas+dm
     CosmologicalIntegration: bool = False
 
     # ---------------- Self-gravity and the Poisson solve --------------------------
     SELF_GRAVITY: bool = False
     GRAVITATIONAL_G: float = 1.0
     gravity_warm_vcycles: int = 2
-    gravity_warm_tol: float = 1e-4        # 0: gravity_warm_vcycles fixed cycles
+    gravity_warm_tol: float = 1e-4  # 0: gravity_warm_vcycles fixed cycles
     gravity_warm_max_cycles: int = 10
     gravity_warm_extrapolate: bool = True
     gravity_warm_dt_ratio_max: float = 4.0
     gravity_proper_mixed: bool = True
     POISSON_N_PRE: int = 2
     POISSON_N_POST: int = 2
-    POISSON_N_COARSEST: int = 50          # None: 4 on a whole periodic grid of side <= 4, else 50
+    POISSON_N_COARSEST: int = 50  # None: 4 on a whole periodic grid of side <= 4, else 50
     POISSON_N_LEVELS: int = None
     POISSON_FMG_VCYCLES_PER_LEVEL: int = 1
     POISSON_FMG_EXTRA_VCYCLES: int = 0
-    POISSON_BOUNDARY: int = None          # None (BOUNDARY) | 0 | 1 | 2 | 3 isolated
-    gravity_precision: str = "mixed"      # double | mixed | single
+    POISSON_BOUNDARY: int = None  # None (BOUNDARY) | 0 | 1 | 2 | 3 isolated
+    gravity_precision: str = "mixed"  # double | mixed | single
     gravity_deposit_fixed: bool = True
-    gravity_mg_ca: str = "auto"           # auto (= 0) | 0 | 1 communication-avoiding smoother
-    gravity_mg_agg_n: int = 128           # sharded solve: gather the root grid at about this side
-    gravity_mg_smoother: str = "rbgs"     # rbgs | cheb
-    gravity_kernel: str = "xla"           # xla | pallas | auto (pallas on a GPU)
-    gravity_energy: str = "auto"          # auto: flux where supported, otherwise kick | kick | flux
+    gravity_mg_ca: str = "auto"  # auto (= 0) | 0 | 1 communication-avoiding smoother
+    gravity_mg_agg_n: int = 128  # sharded solve: gather the root grid at about this side
+    gravity_mg_smoother: str = "rbgs"  # rbgs | cheb
+    gravity_kernel: str = "xla"  # xla | pallas | auto (pallas on a GPU)
+    gravity_energy: str = "auto"  # auto: flux where supported, otherwise kick | kick | flux
 
     # ---------------- Cosmology (comoving runs) -----------------------------------
     cosmo_Omega_m: float = 1.0
@@ -141,7 +146,7 @@ class Config:
 
     # ---------------- Radiative cooling -------------------------------------------
     cooling_enabled: bool = False
-    cooling_table: str = "sd93_solar"     # sd93_solar | koyama_inutsuka | combined
+    cooling_table: str = "sd93_solar"  # sd93_solar | koyama_inutsuka | combined
     cooling_n_sub: int = 16
     cooling_dt_frac: float = 0.1
     cooling_T_floor: float = 1.0e4
@@ -153,7 +158,9 @@ class Config:
     ou_config: Optional[OUDriverConfig] = None
     ou_seed: int = 7
     sil_weights: str = ""
-    insitu: Optional[InsituConfig] = None  # in-situ PDFs, spectra, structure functions, snipshots, frames
+    insitu: Optional[InsituConfig] = (
+        None  # in-situ PDFs, spectra, structure functions, snipshots, frames
+    )
 
     # ---------------- CC85 starburst wind -----------------------------------------
     cc85_enabled: bool = False
@@ -171,17 +178,17 @@ class Config:
     m82_halo_NFW_c: float = 20.0
 
     # ---------------- Analytic external potential (1-3D) ---------------------------
-    external_potential: str = ""          # '' | sin | uniform | point_mass
-    external_axis: int = 0                # sin, uniform: the axis
-    external_phi0: float = 1.0            # sin: phi = phi0 sin(2 pi x / wavelength)
-    external_wavelength: float = 1.0      # sin
-    external_g: float = -1.0              # uniform: acceleration along +axis
-    external_GM: float = 1.0              # point_mass: phi = -GM / sqrt(r^2 + softening^2)
-    external_softening: float = 0.0       # point_mass
-    external_center: tuple = None         # point_mass; None: box centre
+    external_potential: str = ""  # '' | sin | uniform | point_mass
+    external_axis: int = 0  # sin, uniform: the axis
+    external_phi0: float = 1.0  # sin: phi = phi0 sin(2 pi x / wavelength)
+    external_wavelength: float = 1.0  # sin
+    external_g: float = -1.0  # uniform: acceleration along +axis
+    external_GM: float = 1.0  # point_mass: phi = -GM / sqrt(r^2 + softening^2)
+    external_softening: float = 0.0  # point_mass
+    external_center: tuple = None  # point_mass; None: box centre
 
     # ---------------- Thermochemistry ---------------------------------------------
-    chemistry: str = ""                   # '' | net5
+    chemistry: str = ""  # '' | net5
     chem_g0: float = 1.7
     chem_zeta: float = 3e-17
     chem_x0: tuple = (0.0, 1e-2, 0.0)
@@ -203,15 +210,15 @@ class Config:
     rad_source_groups: tuple = ()
     rad_substeps: int = 10
     rad_cfl: float = 0.4
-    rad_order: int = 2                    # 1 donor cell | 2 MUSCL
-    rad_ion_solver: str = "implicit"      # implicit | split
+    rad_order: int = 2  # 1 donor cell | 2 MUSCL
+    rad_ion_solver: str = "implicit"  # implicit | split
     rad_ion_subcycles: int = 1
-    rad_scheme: str = "hancock_split"     # hancock_split | rk2
-    rad_kernel: str = "xla"               # xla | pallas | auto (pallas on a GPU)
-    rad_closure: str = "m1"               # m1 | m2_learned | m2_entropy
+    rad_scheme: str = "hancock_split"  # hancock_split | rk2
+    rad_kernel: str = "xla"  # xla | pallas | auto (pallas on a GPU)
+    rad_closure: str = "m1"  # m1 | m2_learned | m2_entropy
     rad_closure_params: str = ""
     rad_force: bool = True
-    rad_boundary: int = None              # None (BOUNDARY) | 0 periodic | 1 zero-gradient
+    rad_boundary: int = None  # None (BOUNDARY) | 0 periodic | 1 zero-gradient
     rad_remat: bool = True
 
     # ---------------- Hydrogen ionization -----------------------------------------
@@ -251,14 +258,14 @@ class Config:
     sink_accretion_radius: float = 0.0
     sink_softening: float = 0.0
     sink_creation_separation: float = 0.0
-    sink_accretion: str = "threshold"     # threshold | federrath
-    sink_creation_checks: str = "luna"    # luna | flash
+    sink_accretion: str = "threshold"  # threshold | federrath
+    sink_creation_checks: str = "luna"  # luna | flash
     sink_merging: bool = False
     sink_create_frac: float = 0.0
 
     # ---------------- Coupled stars (Torch) ---------------------------------------
     star_sink_gravity: bool = True
-    particle_boundary: str = ""           # '' (as the gas) | periodic | outflow
+    particle_boundary: str = ""  # '' (as the gas) | periodic | outflow
     star_max_count: int = 1024
     sink_star_T_max: float = 0.0
     sink_star_mu: float = 1.27
@@ -266,7 +273,7 @@ class Config:
     feedback_radius: float = 0.0
     wind_add_heat: bool = False
     wind_mass_load_mode: str = "conservative"  # conservative | torch | sink
-    wind_cons_quant: str = "momentum"     # momentum | energy
+    wind_cons_quant: str = "momentum"  # momentum | energy
     wind_var_radius: bool = False
     wind_ref_radius: float = 0.0
 
@@ -275,7 +282,9 @@ class Config:
     amr_levels: int = 2
     amr_block_shape: int = 16
     amr_thresholds: list = None
-    amr_criterion: str = "density"        # density | overdensity | pressure | vorticity | prho | jeans | lohner | static
+    amr_criterion: str = (
+        "density"  # density | overdensity | pressure | vorticity | prho | jeans | lohner | static
+    )
     amr_capacities: list = None
     amr_max_blocks: int = 0
     amr_rho_floor: float = 0.0
@@ -286,7 +295,7 @@ class Config:
     amr_block_bucket: int = 256
     amr_subcycle: bool = True
     amr_shard: bool = False
-    amr_reflux: str = "repl"              # repl | sharded | iface
+    amr_reflux: str = "repl"  # repl | sharded | iface
     amr_shard_storage: bool = True
     amr_grav_vcycles: int = 3
     amr_n_snaps: int = 4
@@ -295,56 +304,78 @@ class Config:
     autodiff_mode: bool = False
     autodiff_n_steps: int = 100
     autodiff_fixed_dt: float = 0.0
-    autodiff_dt_mode: str = "stopgrad"    # stopgrad | diff
-    autodiff_grad_mode: str = "reverse"   # reverse | forward
-    autodiff_checkpoint: str = "step"     # step | revolve
+    autodiff_dt_mode: str = "stopgrad"  # stopgrad | diff
+    autodiff_grad_mode: str = "reverse"  # reverse | forward
+    autodiff_checkpoint: str = "step"  # step | revolve
     autodiff_snapshots: int = 32
     autodiff_snapshot_gib: float = 0.0
-    autodiff_task: str = "ic_inversion"   # eta_recovery | ic_inversion | luna_emergence | corrector_training
+    autodiff_task: str = (
+        "ic_inversion"  # eta_recovery | ic_inversion | luna_emergence | corrector_training
+    )
 
     def __post_init__(self):
         from luna.ic_generation.ic import problem_params
+
         object.__setattr__(self, "problem", problem_params(self.test_problem, self.problem))
 
     @cached_property
     def snapshot_times(self) -> np.ndarray:
         """Snapshot times, in numpy so no device array is made."""
-        return np.arange(self.t_start, self.t_end + self.time_bet_snaps/2, self.time_bet_snaps)
+        return np.arange(self.t_start, self.t_end + self.time_bet_snaps / 2, self.time_bet_snaps)
 
     def validate(self):
         """Fail fast on the known config traps (called by main.run)."""
         errs = []
         if not 0.0 < self.CFL <= 1.0:
-            errs.append(f"CFL={self.CFL}: the unsplit step is unstable above 1 "
-                        "(docs/HYDRO_TIMESTEP.md; 0.8 is the default)")
+            errs.append(
+                f"CFL={self.CFL}: the unsplit step is unstable above 1 "
+                "(docs/HYDRO_TIMESTEP.md; 0.8 is the default)"
+            )
         if self.ORDER == 2:
             errs.append("ORDER=2: there is no PPM; ORDER=2 always ran PLM, set ORDER=1")
         if self.BOUNDARY == 3:
-            errs.append("BOUNDARY=3: isolated is a gravity boundary only; set "
-                        "POISSON_BOUNDARY=3 and a gas BOUNDARY (4 diode outflow)")
+            errs.append(
+                "BOUNDARY=3: isolated is a gravity boundary only; set "
+                "POISSON_BOUNDARY=3 and a gas BOUNDARY (4 diode outflow)"
+            )
         elif self.BOUNDARY not in (0, 1, 2, 4):
-            errs.append(f"BOUNDARY={self.BOUNDARY}: valid codes are "
-                        "0 periodic, 1 zero-gradient, 2 reflective, 4 diode")
+            errs.append(
+                f"BOUNDARY={self.BOUNDARY}: valid codes are "
+                "0 periodic, 1 zero-gradient, 2 reflective, 4 diode"
+            )
         if self.external_potential not in ("", "sin", "uniform", "point_mass"):
-            errs.append(f"external_potential={self.external_potential!r}: expected '', 'sin', "
-                        "'uniform' or 'point_mass'")
+            errs.append(
+                f"external_potential={self.external_potential!r}: expected '', 'sin', "
+                "'uniform' or 'point_mass'"
+            )
         elif self.external_potential and self.m82_use_external_gravity:
             errs.append("external_potential and m82_use_external_gravity are exclusive")
         elif self.external_potential and not 0 <= self.external_axis < self.SPATIAL_DIMENSION:
-            errs.append(f"external_axis={self.external_axis} outside SPATIAL_DIMENSION={self.SPATIAL_DIMENSION}")
+            errs.append(
+                f"external_axis={self.external_axis} outside SPATIAL_DIMENSION={self.SPATIAL_DIMENSION}"
+            )
         if self.chemistry and self.SPATIAL_DIMENSION != 3:
-            errs.append(f"chemistry={self.chemistry!r} needs SPATIAL_DIMENSION=3 "
-                        "(src/luna/sources/chemistry.py reads the 3D momentum and energy rows)")
+            errs.append(
+                f"chemistry={self.chemistry!r} needs SPATIAL_DIMENSION=3 "
+                "(src/luna/sources/chemistry.py reads the 3D momentum and energy rows)"
+            )
         if self.cooling_table in ("ki", "ki02", "ki_sd93"):
-            errs.append(f"cooling_table={self.cooling_table!r}: spell it "
-                        "'koyama_inutsuka' or 'combined'")
+            errs.append(
+                f"cooling_table={self.cooling_table!r}: spell it 'koyama_inutsuka' or 'combined'"
+            )
         if self.gravity_precision not in ("double", "mixed", "single"):
-            errs.append(f"gravity_precision={self.gravity_precision!r}: "
-                        "'double', 'mixed' or 'single'")
-        if self.gravity_warm_tol < 0 or self.gravity_warm_max_cycles < 1 \
-                or self.gravity_warm_dt_ratio_max < 1:
-            errs.append("gravity_warm_tol >= 0, gravity_warm_max_cycles >= 1 and "
-                        "gravity_warm_dt_ratio_max >= 1")
+            errs.append(
+                f"gravity_precision={self.gravity_precision!r}: 'double', 'mixed' or 'single'"
+            )
+        if (
+            self.gravity_warm_tol < 0
+            or self.gravity_warm_max_cycles < 1
+            or self.gravity_warm_dt_ratio_max < 1
+        ):
+            errs.append(
+                "gravity_warm_tol >= 0, gravity_warm_max_cycles >= 1 and "
+                "gravity_warm_dt_ratio_max >= 1"
+            )
         if int(self.gravity_mg_agg_n) < 0:
             errs.append(f"gravity_mg_agg_n={self.gravity_mg_agg_n}: a grid side >= 0")
         if self.run in ("dm", "gas+dm") and not self.music_ic_path:
@@ -352,16 +383,23 @@ class Config:
         if self.timing_every < 0:
             errs.append(f"timing_every={self.timing_every}: 0 (off) or every N-th step")
         if self.limiter_tangent_eps:
-            if self.limiter_tangent_eps < 0 or self.LIMITER != 0 \
-                    or not self.autodiff_mode or self.AMR:
-                errs.append("limiter_tangent_eps > 0 needs autodiff_mode, LIMITER=0 "
-                            "and no AMR (it changes only minmod's derivative)")
+            if (
+                self.limiter_tangent_eps < 0
+                or self.LIMITER != 0
+                or not self.autodiff_mode
+                or self.AMR
+            ):
+                errs.append(
+                    "limiter_tangent_eps > 0 needs autodiff_mode, LIMITER=0 "
+                    "and no AMR (it changes only minmod's derivative)"
+                )
         if self.riemann_solver == "lhllc":
-            errs.append("riemann_solver='lhllc': the L-HLLC solver was removed "
-                        "from LUNA; use 'hllc' (default) or 'hll'")
+            errs.append(
+                "riemann_solver='lhllc': the L-HLLC solver was removed "
+                "from LUNA; use 'hllc' (default) or 'hll'"
+            )
         elif self.riemann_solver not in ("hllc", "hll"):
-            errs.append(f"riemann_solver={self.riemann_solver!r}: expected one of "
-                        "('hllc', 'hll')")
+            errs.append(f"riemann_solver={self.riemann_solver!r}: expected one of ('hllc', 'hll')")
         for name, allowed in (
             ("ORDER", (0, 1)),
             ("LIMITER", (0, 1, 2)),
@@ -379,21 +417,36 @@ class Config:
             ("gravity_mg_smoother", ("rbgs", "cheb")),
             ("particle_boundary", ("", "periodic", "outflow")),
             ("amr_reflux", ("repl", "sharded", "iface")),
-            ("autodiff_task", ("eta_recovery", "ic_inversion",
-                               "luna_emergence", "corrector_training")),
+            (
+                "autodiff_task",
+                ("eta_recovery", "ic_inversion", "luna_emergence", "corrector_training"),
+            ),
             ("autodiff_dt_mode", ("stopgrad", "diff")),
             ("autodiff_grad_mode", ("reverse", "forward")),
             ("autodiff_checkpoint", ("step", "revolve")),
             ("sink_accretion", ("threshold", "federrath")),
             ("sink_creation_checks", ("luna", "flash")),
-            ("amr_criterion", ("density", "overdensity", "vorticity", "pressure",
-                               "pressure_density", "prho", "jeans", "lohner", "static")),
+            (
+                "amr_criterion",
+                (
+                    "density",
+                    "overdensity",
+                    "vorticity",
+                    "pressure",
+                    "pressure_density",
+                    "prho",
+                    "jeans",
+                    "lohner",
+                    "static",
+                ),
+            ),
         ):
             val = getattr(self, name)
             if val not in allowed and not any(e.startswith(f"{name}=") for e in errs):
                 errs.append(f"{name}={val!r}: expected one of {allowed}")
         if self.gravity_energy == "flux":
             from luna.setup.gravity_energy import flux_requirements
+
             why = flux_requirements(self)
             if why:
                 errs.append("gravity_energy='flux' needs " + ", ".join(why))
@@ -401,58 +454,91 @@ class Config:
             # the step refuses the same (muscl_hancock_pallas.select); caught here before any work
             from luna.hydro.muscl_hancock_pallas import unsupported
             from luna.setup.hydro import chemistry_scalars, hydro_limiter
-            why = ("AMR (the refinement runner's hydro is XLA only)" if self.AMR else unsupported(
-                spatial_dim=self.SPATIAL_DIMENSION, order=self.ORDER, limiter=hydro_limiter(self),
-                riemann_solver=self.riemann_solver, boundary=self.BOUNDARY,
-                fused=self.hydro_fused, recon32=self.hydro_recon32,
-                autodiff=bool(self.autodiff_mode), n_scalars=chemistry_scalars(self)))
+
+            why = (
+                "AMR (the refinement runner's hydro is XLA only)"
+                if self.AMR
+                else unsupported(
+                    spatial_dim=self.SPATIAL_DIMENSION,
+                    order=self.ORDER,
+                    limiter=hydro_limiter(self),
+                    riemann_solver=self.riemann_solver,
+                    boundary=self.BOUNDARY,
+                    fused=self.hydro_fused,
+                    recon32=self.hydro_recon32,
+                    autodiff=bool(self.autodiff_mode),
+                    n_scalars=chemistry_scalars(self),
+                )
+            )
             if why:
-                errs.append(f"hydro_kernel='pallas' cannot run {why}; use hydro_kernel='xla', "
-                            "or 'auto' (XLA where Pallas cannot run)")
+                errs.append(
+                    f"hydro_kernel='pallas' cannot run {why}; use hydro_kernel='xla', "
+                    "or 'auto' (XLA where Pallas cannot run)"
+                )
         if self.allow_first_order_faces and self.autodiff_mode:
             # the rollout is one lax.scan under jit/grad: no host between steps reads a face report, so the
             # first-order faces would be silent; refused (the default is a NaN, and the loss is NaN)
-            errs.append("allow_first_order_faces with autodiff_mode: the differentiable rollout cannot report "
-                        "first-order faces (audit C8); unphysical faces are refused there (NaN)")
+            errs.append(
+                "allow_first_order_faces with autodiff_mode: the differentiable rollout cannot report "
+                "first-order faces (audit C8); unphysical faces are refused there (NaN)"
+            )
         if self.preserve_face_states:
             if self.AMR or self.ORDER < 1:
-                errs.append("preserve_face_states: the dense MUSCL-Hancock step only (ORDER=1, no AMR; "
-                            "the refinement runner has its own hydro)")
+                errs.append(
+                    "preserve_face_states: the dense MUSCL-Hancock step only (ORDER=1, no AMR; "
+                    "the refinement runner has its own hydro)"
+                )
             from luna.units import ramses_floors
-            if not all(v > 0 for v in ramses_floors(self.units, self.hydro_smallr, self.hydro_smallc)):
-                errs.append(f"preserve_face_states: hydro_smallr={self.hydro_smallr} and "
-                            f"hydro_smallc={self.hydro_smallc} must be > 0 (code units)")
+
+            if not all(
+                v > 0 for v in ramses_floors(self.units, self.hydro_smallr, self.hydro_smallc)
+            ):
+                errs.append(
+                    f"preserve_face_states: hydro_smallr={self.hydro_smallr} and "
+                    f"hydro_smallc={self.hydro_smallc} must be > 0 (code units)"
+                )
         if float(self.sink_star_T_max) < 0.0:
-            errs.append(f"sink_star_T_max={self.sink_star_T_max}: a temperature [K], "
-                        "or 0 for no cold-gas condition")
+            errs.append(
+                f"sink_star_T_max={self.sink_star_T_max}: a temperature [K], "
+                "or 0 for no cold-gas condition"
+            )
         if int(self.autodiff_snapshots) < 1:
-            errs.append(f"autodiff_snapshots={self.autodiff_snapshots}: at least "
-                        "one (the initial state)")
+            errs.append(
+                f"autodiff_snapshots={self.autodiff_snapshots}: at least one (the initial state)"
+            )
         if self.radiation_enabled:
             if float(self.rad_chat) <= 0.0:
-                errs.append("radiation_enabled needs rad_chat > 0: the reduced "
-                            "speed of light in code units")
+                errs.append(
+                    "radiation_enabled needs rad_chat > 0: the reduced speed of light in code units"
+                )
             if int(self.rad_groups) < 1:
                 errs.append(f"rad_groups={self.rad_groups}: at least one group")
             if self.rad_boundary is not None and int(self.rad_boundary) not in (0, 1):
-                errs.append(f"rad_boundary={self.rad_boundary}: the M1 transport "
-                            "has 0 periodic and 1 zero-gradient")
+                errs.append(
+                    f"rad_boundary={self.rad_boundary}: the M1 transport "
+                    "has 0 periodic and 1 zero-gradient"
+                )
             for nm in ("rad_kappa_a_groups", "rad_kappa_s_groups", "rad_source_groups"):
                 v = getattr(self, nm, ())
                 if v and len(v) != int(self.rad_groups):
-                    errs.append(f"{nm} has {len(v)} values but "
-                                f"rad_groups={self.rad_groups}")
+                    errs.append(f"{nm} has {len(v)} values but rad_groups={self.rad_groups}")
             closure = self.rad_closure
             if closure not in ("m1", "m2_learned", "m2_entropy"):
                 errs.append(f"rad_closure={closure!r}: 'm1', 'm2_learned' or 'm2_entropy'")
-            elif closure != "m1" and (self.SPATIAL_DIMENSION != 3
-                                      or self.rad_scheme != "hancock_split"
-                                      or self.autodiff_mode):
-                errs.append(f"rad_closure={closure!r} needs SPATIAL_DIMENSION=3 and "
-                            "rad_scheme='hancock_split', and has no adjoint path yet")
+            elif closure != "m1" and (
+                self.SPATIAL_DIMENSION != 3
+                or self.rad_scheme != "hancock_split"
+                or self.autodiff_mode
+            ):
+                errs.append(
+                    f"rad_closure={closure!r} needs SPATIAL_DIMENSION=3 and "
+                    "rad_scheme='hancock_split', and has no adjoint path yet"
+                )
             elif closure == "m2_entropy" and self.rad_kernel == "pallas":
-                errs.append("rad_closure='m2_entropy' with rad_kernel='pallas': the fused M2 kernel "
-                            "has no entropy solve; rad_kernel='xla' or 'auto' (XLA for this closure)")
+                errs.append(
+                    "rad_closure='m2_entropy' with rad_kernel='pallas': the fused M2 kernel "
+                    "has no entropy solve; rad_kernel='xla' or 'auto' (XLA for this closure)"
+                )
             if self.rad_ionization and self.cooling_enabled:
                 errs.append(
                     "rad_ionization with cooling_enabled: these two write the "
@@ -465,7 +551,8 @@ class Config:
                     "cooling stage, last writer per cell wins, and the answer "
                     "looks plausible. Turn one off. Lifting this needs a real "
                     "photoheating rate so the radiation heats instead of "
-                    "prescribing (docs/RADIATION.md).")
+                    "prescribing (docs/RADIATION.md)."
+                )
         # warnings: configurations that run but hit a known-open bug or an ignored setting
         from luna.setup.run_kind import check_modifiers, run_kind
 
@@ -474,41 +561,55 @@ class Config:
                 return run_kind(cfg)
             except ValueError:
                 return None
+
         try:
             check_modifiers(self)
         except ValueError as e:
             errs.append(str(e))
         import warnings as _warnings
+
         warns = []
         if self.restart and self.autodiff_mode:
-            warns.append("restart=True is not honoured by the autodiff mode -- the run "
-                         "starts from the initial condition")
+            warns.append(
+                "restart=True is not honoured by the autodiff mode -- the run "
+                "starts from the initial condition"
+            )
         from luna.setup.run_kind import DM, COUPLED
-        if (self.gravity_deposit_fixed
-                and self.gravity_precision != "double"
-                and max(self.Nx, self.Ny, self.Nz) >= 512
-                and kind_or_none(self) in (DM, COUPLED)):
-            warns.append("gravity_deposit_fixed with an int32 fixed-point scatter at "
-                         f"N>={max(self.Nx, self.Ny, self.Nz)}: 1+delta_max can overflow "
-                         "the integer ceiling in clustered runs (the runner raises when "
-                         "within 2x); gravity_precision='double' uses int64")
+
+        if (
+            self.gravity_deposit_fixed
+            and self.gravity_precision != "double"
+            and max(self.Nx, self.Ny, self.Nz) >= 512
+            and kind_or_none(self) in (DM, COUPLED)
+        ):
+            warns.append(
+                "gravity_deposit_fixed with an int32 fixed-point scatter at "
+                f"N>={max(self.Nx, self.Ny, self.Nz)}: 1+delta_max can overflow "
+                "the integer ceiling in clustered runs (the runner raises when "
+                "within 2x); gravity_precision='double' uses int64"
+            )
         if not self.enable_x64 and (self.run != "gas" or self.CosmologicalIntegration):
-            warns.append("enable_x64=False with a cosmological run: the gravity and "
-                         "growth gates assume float64 (AMRConfig asserts it)")
+            warns.append(
+                "enable_x64=False with a cosmological run: the gravity and "
+                "growth gates assume float64 (AMRConfig asserts it)"
+            )
         if self.cooling_enabled:
             try:
                 from luna.units import HYDROGEN_MASSFRAC
+
                 if abs(float(self.cooling_X_H) - HYDROGEN_MASSFRAC) > 1e-6:
-                    warns.append(f"cooling_X_H={self.cooling_X_H} differs "
-                                 f"from units.HYDROGEN_MASSFRAC={HYDROGEN_MASSFRAC}: n_H in the "
-                                 "cooling rate and the units module disagree (audit sec.3)")
+                    warns.append(
+                        f"cooling_X_H={self.cooling_X_H} differs "
+                        f"from units.HYDROGEN_MASSFRAC={HYDROGEN_MASSFRAC}: n_H in the "
+                        "cooling rate and the units module disagree (audit sec.3)"
+                    )
             except ImportError:
                 pass
         if self.insitu is not None:
             from luna.analysis.insitu import check as _insitu_check
+
             errs += _insitu_check(self)
         if warns:
             _warnings.warn("Config warnings:\n  - " + "\n  - ".join(warns), stacklevel=2)
         if errs:
-            raise ValueError("Config validation failed:\n  - "
-                             + "\n  - ".join(errs))
+            raise ValueError("Config validation failed:\n  - " + "\n  - ".join(errs))

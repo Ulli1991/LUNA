@@ -6,7 +6,7 @@ Runs deliver results, not library changes. A refused setting is reported, not wo
 
 - When in doubt, check the code; cite `file:line`; find the fix before calling it fixed.
 - Refuse, don't fall back: `src/luna/setup/run_kind.py:31`.
-- Refactors are bitwise; N shards equal one device: `tests/test_hydro_hard_sedov_offaxis.py:269`.
+- Refactors are bitwise; N shards equal one device: `tests/test_hydro_hard_sedov_offaxis.py:307`.
 - Quiet is not correct: NaN dt becomes -inf, `src/luna/time_integration/integrators.py:27`.
 - Measure before claiming: hardware, size, precision (`docs/history/CODE_NOTES.md`).
 - Compare against a reference (`src/luna/hydro/exact_riemann.py`, `src/luna/hydro/exact_sedov.py`, `scripts/validation/metrics.py`), not by eye.

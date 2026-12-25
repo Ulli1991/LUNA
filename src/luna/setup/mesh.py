@@ -15,6 +15,7 @@ block mesh); any particle run on more than one device is `blocks`. To put
 the block layout on one device (a test on a one-GPU node), name
 `decomposition="blocks"` outright.
 """
+
 import sys
 
 import jax
@@ -23,8 +24,8 @@ from jax.sharding import Mesh
 
 from luna.utils.distributed import create_device_mesh
 
-DENSE = "dense"            # (x,y,z) over the gas grid; the whole grid on one device
-BLOCKS = "blocks"          # (px,py,pz) meshblocks, particles owned per block
+DENSE = "dense"  # (x,y,z) over the gas grid; the whole grid on one device
+BLOCKS = "blocks"  # (px,py,pz) meshblocks, particles owned per block
 AMR_BLOCKS = "amr_blocks"  # one block axis, topology replicated
 
 ALL = (DENSE, BLOCKS, AMR_BLOCKS)
@@ -38,10 +39,12 @@ def decomposition(cfg, kind=None, n_devices=None, n_processes=None):
     derivation reads. None derives it from cfg.
     """
     from luna.setup.run_kind import COUPLED, DM, run_kind
+
     if cfg.decomposition != "auto":
         if cfg.decomposition not in ALL:
-            raise ValueError(f"decomposition={cfg.decomposition!r}: "
-                             f"expected 'auto' or one of {ALL}")
+            raise ValueError(
+                f"decomposition={cfg.decomposition!r}: expected 'auto' or one of {ALL}"
+            )
         return cfg.decomposition
 
     kind = run_kind(cfg) if kind is None else kind
@@ -87,12 +90,13 @@ def build_mesh(cfg, layout=None, kind=None):
     A dark-matter-only run on one device gets the trivial (1,1,1) grid mesh
     without the hydro's grid checks, since it has no grid to check."""
     from luna.setup.run_kind import DM
+
     layout = decomposition(cfg, kind) if layout is None else layout
     devs = np.asarray(jax.devices())
     if layout == DENSE:
         if kind == DM:
             return Mesh(devs[:1].reshape(1, 1, 1), ("x", "y", "z")), DENSE
-        return create_distributed_mesh(cfg)[0], DENSE      # also validates cfg vs grid
+        return create_distributed_mesh(cfg)[0], DENSE  # also validates cfg vs grid
     if layout == BLOCKS:
         return Mesh(devs.reshape(*block_dims(cfg)), ("x", "y", "z")), BLOCKS
     if layout == AMR_BLOCKS:

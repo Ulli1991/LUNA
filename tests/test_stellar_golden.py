@@ -11,6 +11,7 @@ another machine's CPU or GPU rounds differently (GitHub's CPUs: he_planar off at
 
 Regenerate (only on purpose, from the reference commit): python tests/test_stellar_golden.py
 """
+
 import hashlib
 import json
 from pathlib import Path
@@ -26,23 +27,45 @@ from luna import stellar  # noqa: E402
 from luna.eos.helmholtz import HelmholtzTable  # noqa: E402
 from luna.reference_data import reference_path, reference_root  # noqa: E402
 
-GOLDEN = "luna/stellar/stellar_golden.npz"   # in luna-reference-solutions
+GOLDEN = "luna/stellar/stellar_golden.npz"  # in luna-reference-solutions
 
 # (Config fields, stop time, dt_max): planar burn, periodic smooth flow, spherical self-gravity burn
 CASES = {
-    "he_planar": (dict(case="he", cells=64, length=1e8, density=1e6, temperature=1e8,
-                       hot_temperature=2e9), 1e-6, 1e-7),
-    "smooth_periodic": (dict(case="smooth", cells=32, length=1e8, density=1e6, temperature=1e9,
-                             burn=False), 2e-3, 2e-4),
-    "co_spherical": (dict(case="co", cells=32, length=1e8, density=1e7, temperature=1e8,
-                          hot_temperature=3e9, geometry="spherical", gravity=True), 1e-6, 1e-7),
+    "he_planar": (
+        dict(case="he", cells=64, length=1e8, density=1e6, temperature=1e8, hot_temperature=2e9),
+        1e-6,
+        1e-7,
+    ),
+    "smooth_periodic": (
+        dict(case="smooth", cells=32, length=1e8, density=1e6, temperature=1e9, burn=False),
+        2e-3,
+        2e-4,
+    ),
+    "co_spherical": (
+        dict(
+            case="co",
+            cells=32,
+            length=1e8,
+            density=1e7,
+            temperature=1e8,
+            hot_temperature=3e9,
+            geometry="spherical",
+            gravity=True,
+        ),
+        1e-6,
+        1e-7,
+    ),
 }
 
 
 def ion_radiation_table():
     """An analytic ions+radiation EOS, as test_aprox13's fixture."""
-    return HelmholtzTable(jnp.array([1e-12, 1e15]), jnp.array([1e3, 1e13]),
-                          jnp.zeros((2, 2, 3, 3)), jnp.zeros((2, 2, 2, 2)))
+    return HelmholtzTable(
+        jnp.array([1e-12, 1e15]),
+        jnp.array([1e3, 1e13]),
+        jnp.zeros((2, 2, 3, 3)),
+        jnp.zeros((2, 2, 2, 2)),
+    )
 
 
 def run_case(name, workdir, monkeypatch=None):
@@ -58,10 +81,17 @@ def run_case(name, workdir, monkeypatch=None):
     path.write_bytes(b"analytic ions+radiation")
     result = stellar.run(path, stellar.Config(**fields), stop, Path(workdir) / name, dt_max=dt_max)
     state, temperature, time, steps, diagnostics = stellar.read_checkpoint(
-        result["checkpoint"], stellar.Config(**fields), hashlib.sha256(path.read_bytes()).hexdigest()
+        result["checkpoint"],
+        stellar.Config(**fields),
+        hashlib.sha256(path.read_bytes()).hexdigest(),
     )
-    return dict(state=np.asarray(state), temperature=np.asarray(temperature), time=time, steps=steps,
-                diagnostics=json.dumps(diagnostics, sort_keys=True))
+    return dict(
+        state=np.asarray(state),
+        temperature=np.asarray(temperature),
+        time=time,
+        steps=steps,
+        diagnostics=json.dumps(diagnostics, sort_keys=True),
+    )
 
 
 # Another CPU's or jax version's round-off, max |diff| / row max: 1.3 x the largest measured, co_spherical state
@@ -93,8 +123,10 @@ def test_stellar_runner_matches_golden(name, tmp_path, monkeypatch):
     assert counters[0] == counters[1]
     errors = {k: row_error(result[k], golden[f"{name}/{k}"]) for k in ("state", "temperature")}
     errors["boundary_budget"] = row_error(budgets[0], budgets[1])
-    print(f"{jax.default_backend()} vs the Raven CPU golden, {name}: "
-          + ", ".join(f"{k} {v:.3e}" for k, v in errors.items()))
+    print(
+        f"{jax.default_backend()} vs the Raven CPU golden, {name}: "
+        + ", ".join(f"{k} {v:.3e}" for k, v in errors.items())
+    )
     assert max(errors.values()) <= ROW_RTOL, errors
 
 
@@ -105,8 +137,15 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as scratch:
         for name in sorted(CASES):
             result = run_case(name, scratch)
-            print(name, "steps", result["steps"], "t", result["time"],
-                  "rejected", json.loads(result["diagnostics"])["rejected_steps"])
+            print(
+                name,
+                "steps",
+                result["steps"],
+                "t",
+                result["time"],
+                "rejected",
+                json.loads(result["diagnostics"])["rejected_steps"],
+            )
             arrays.update({f"{name}/{k}": np.asarray(v) for k, v in result.items()})
     out = reference_root() / GOLDEN
     np.savez_compressed(out, **arrays)

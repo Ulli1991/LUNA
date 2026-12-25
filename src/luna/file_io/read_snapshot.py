@@ -47,7 +47,9 @@ def _stitch_field(shards, field, ndim):
                 z_start : z_start + data.shape[2],
             ] = data
     if np.issubdtype(out.dtype, np.floating) and not np.isfinite(out).all():
-        raise ValueError(f"snapshot field '{field}' has cells no shard covers (missing shard file?)")
+        raise ValueError(
+            f"snapshot field '{field}' has cells no shard covers (missing shard file?)"
+        )
     return out
 
 
@@ -123,6 +125,9 @@ def find_snapshot_at_time(output_dir, t_target, tol=1e-6):
         raise FileNotFoundError(f"No snapshots under {output_dir}")
     if best_diff > tol:
         import warnings
-        warnings.warn(f"closest snapshot to t={t_target} is {best} "
-                      f"(|dt|={best_diff:.3g} > tol={tol})", stacklevel=2)
+
+        warnings.warn(
+            f"closest snapshot to t={t_target} is {best} (|dt|={best_diff:.3g} > tol={tol})",
+            stacklevel=2,
+        )
     return best

@@ -1,6 +1,7 @@
 """Table lookups for the generated network-5 code: each returns values and in-cell slopes.
 The values equal the existing lookups' (cooling, thermo, photo); a slope is the derivative jax.jacfwd takes there.
 """
+
 import math
 
 import jax.numpy as jnp
@@ -8,7 +9,7 @@ import jax.numpy as jnp
 from luna.chemistry import cooling, photo, rates_net5, thermo
 from luna.chemistry import tables as tb
 
-LN10 = math.log(10.0)           # a Python constant: a kernel would take log(10.0) in FP32
+LN10 = math.log(10.0)  # a Python constant: a kernel would take log(10.0) in FP32
 
 
 def gtw(a, b):
@@ -28,8 +29,11 @@ def photo_terms(p):
     return photo.photo_rates(p.g0, p.n_h_col, p.n_h2_col, p.n_co_col, p.dgr, av_local)
 
 
-_ROWS = {"chem_t": (cooling.chem_rows, True), "cool_t": (cooling.cool_rows, True),
-         "cool_f": (cooling.cool_rows, False)}
+_ROWS = {
+    "chem_t": (cooling.chem_rows, True),
+    "cool_t": (cooling.cool_rows, True),
+    "cool_f": (cooling.cool_rows, False),
+}
 
 
 def rows(kind, temp, vkeys, skeys):
@@ -65,7 +69,10 @@ def temp_gamma(ekn, x_h2, slopes):
     t_hi, g_hi, dt_hi, dg_hi = row(idx_h2)
     t_lo, g_lo, dt_lo, dg_lo = row(jnp.maximum(idx_h2 - 1, 0))
     first = idx_h2 == 0
-    t_lo, dt_lo = jnp.where(first, (2.0 / 3.0) * e_safe, t_lo), jnp.where(first, (2.0 / 3.0) * de, dt_lo)
+    t_lo, dt_lo = (
+        jnp.where(first, (2.0 / 3.0) * e_safe, t_lo),
+        jnp.where(first, (2.0 / 3.0) * de, dt_lo),
+    )
     g_lo, dg_lo = jnp.where(first, 5.0 / 3.0, g_lo), jnp.where(first, 0.0, dg_lo)
     temp = t_lo + (t_hi - t_lo) * diff_h2
     gamma = g_lo + (g_hi - g_lo) * diff_h2
@@ -76,7 +83,9 @@ def temp_gamma(ekn, x_h2, slopes):
     if not slopes:
         return temp, gamma
     t_e = jnp.where(atomic, 2.0 / 3.0, jnp.where(half, dt_half, dt_lo + (dt_hi - dt_lo) * diff_h2))
-    g_e = jnp.where(atomic | half, jnp.where(atomic, 0.0, dg_half), dg_lo + (dg_hi - dg_lo) * diff_h2)
+    g_e = jnp.where(
+        atomic | half, jnp.where(atomic, 0.0, dg_half), dg_lo + (dg_hi - dg_lo) * diff_h2
+    )
     t_x = jnp.where(atomic | half, 0.0, (t_hi - t_lo) / f01)
     g_x = jnp.where(atomic | half, 0.0, (g_hi - g_lo) / f01)
     return temp, gamma, t_e, t_x, g_e, g_x
@@ -135,18 +144,30 @@ def co(temp, n_col, slopes):
 def h2_opacity(temp, n_eff, slopes):
     """cooling.h2_opacity and, if slopes, its derivatives in temp and n_eff."""
     r = tb.raw()
-    lt, lc, op = tb.device_table("h2_opac", lambda: (
-        jnp.asarray(r["h2_opac_temp"]), jnp.asarray(r["h2_opac_column"]), jnp.asarray(r["h2_opac"])))
+    lt, lc, op = tb.device_table(
+        "h2_opac",
+        lambda: (
+            jnp.asarray(r["h2_opac_temp"]),
+            jnp.asarray(r["h2_opac_column"]),
+            jnp.asarray(r["h2_opac"]),
+        ),
+    )
     cmin, cmax = 10 ** float(r["h2_opac_column"][0]), 10 ** float(r["h2_opac_column"][-1])
     logn = jnp.log10(jnp.clip(n_eff, cmin, cmax))
     jj = jnp.clip((1 + jnp.floor(10 * (logn - 17.0))).astype(jnp.int32), 1, lc.size - 1) - 1
     dn = (logn - lc[jj]) / (lc[jj + 1] - lc[jj])
     logt = jnp.log10(temp)
-    ii = jnp.clip((1 + jnp.floor((jnp.clip(logt, lt[0], lt[-1]) - 1.5) / tb.f32(0.03))).astype(
-        jnp.int32), 1, lt.size - 1) - 1
+    ii = (
+        jnp.clip(
+            (1 + jnp.floor((jnp.clip(logt, lt[0], lt[-1]) - 1.5) / tb.f32(0.03))).astype(jnp.int32),
+            1,
+            lt.size - 1,
+        )
+        - 1
+    )
     edge = (logt <= lt[0]) | (logt >= lt[-1])
     ii = jnp.where(logt <= lt[0], 0, jnp.where(logt >= lt[-1], lt.size - 1, ii))
-    span = jnp.where(edge, 1.0, lt[jnp.minimum(ii + 1, lt.size - 1)] - lt[ii])   # 0 on the edge
+    span = jnp.where(edge, 1.0, lt[jnp.minimum(ii + 1, lt.size - 1)] - lt[ii])  # 0 on the edge
     dT = jnp.where(edge, 0.0, (logt - lt[ii]) / span)
     i2 = jnp.minimum(ii + 1, lt.size - 1)
     inT = dT > 0
@@ -167,11 +188,13 @@ def h2_opacity(temp, n_eff, slopes):
     return val, jnp.where(off, 0.0, d_t), jnp.where(off, 0.0, d_n)
 
 
-def dust_td(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex, h2_form_kin, rtol,
-            iters=None):
+def dust_td(
+    n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex, h2_form_kin, rtol, iters=None
+):
     """T_dust from the existing Newton solve (cooling.dust_temperature), iters steps if given."""
-    return cooling.dust_temperature(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex,
-                                    h2_form_kin, rtol, iters)[2]
+    return cooling.dust_temperature(
+        n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex, h2_form_kin, rtol, iters
+    )[2]
 
 
 def photo_terms_1(q):
@@ -180,9 +203,12 @@ def photo_terms_1(q):
     f_simp = jnp.exp(-2.5 * av)
     on = q.g0 != 0.0
     f_dust = jnp.exp(-(photo.SIGMA_DUST_LW * q.dgr) * q.n_h_col)
-    return {"k_h2_dust": jnp.where(on, photo.K_H2_THIN * q.g0 * f_dust, 0.0),
-            "k_co": jnp.where(on, photo.K_CO_THIN * q.g0 * f_simp, 0.0),
-            "g_dust": jnp.where(on, 1.0 * q.g0 * f_simp, 0.0), "chi": photo.chi_isrf(av)}
+    return {
+        "k_h2_dust": jnp.where(on, photo.K_H2_THIN * q.g0 * f_dust, 0.0),
+        "k_co": jnp.where(on, photo.K_CO_THIN * q.g0 * f_simp, 0.0),
+        "g_dust": jnp.where(on, 1.0 * q.g0 * f_simp, 0.0),
+        "chi": photo.chi_isrf(av),
+    }
 
 
 def invalid(y0, y1, y2, y3):

@@ -7,7 +7,7 @@ from .ics import gas_grid
 from .jax_init import initialize_jax_distributed
 from .mesh import create_distributed_mesh
 
-initialize_simulation_distributed = gas_grid     # the old name, for run scripts outside the repo
+initialize_simulation_distributed = gas_grid  # the old name, for run scripts outside the repo
 
 __all__ = [
     "initialize_jax_distributed",

@@ -12,6 +12,7 @@ instead of asserting.
 """
 
 import pytest
+
 pytestmark = pytest.mark.slow
 
 
@@ -19,12 +20,23 @@ import jax
 import numpy as np
 import pytest
 
-from tests._helpers import _build_cfg_for_test, _run_short, check, check_conserved, check_tube_budget
+from tests._helpers import (
+    _build_cfg_for_test,
+    _run_short,
+    check,
+    check_conserved,
+    check_tube_budget,
+)
 
 # One-period sound wave below, amplitude 1e-4 * SOUND_SCALE; L1(rho) per unit 1e-4 amplitude at Nx = 32-256.
 SOUND_SCALE = 0.01
-SOUND_L1_BOUND = (7.0e-7, 1.7e-7, 3.8e-8, 9.0e-9)   # ~1.3x measured 5.37e-7, 1.29e-7, 2.90e-8, 6.94e-9
-SOUND_ORDER = (2.0, 2.4)                           # measured 2.10, -0.1 .. +0.3
+SOUND_L1_BOUND = (
+    7.0e-7,
+    1.7e-7,
+    3.8e-8,
+    9.0e-9,
+)  # ~1.3x measured 5.37e-7, 1.29e-7, 2.90e-8, 6.94e-9
+SOUND_ORDER = (2.0, 2.4)  # measured 2.10, -0.1 .. +0.3
 
 
 # ---------------------------------------------------------------------------
@@ -48,6 +60,7 @@ def test_sod_1d_runs_no_nan():
         t_end=0.2,
     )
     from luna.ic_generation.ic import initial_conditions
+
     U0 = np.asarray(initial_conditions(cfg))
     U = _run_short(cfg, U0)
     assert np.all(np.isfinite(U)), "Sod produced NaN/Inf"
@@ -60,7 +73,7 @@ def test_sod_1d_runs_no_nan():
     P = (cfg.gamma - 1.0) * (E - KE)
     # Left state should still have higher pressure than right state.
     assert P[10] > P[-10], (
-        f"Sod pressure profile inverted: P_L={float(P[10]):.3f} " f"P_R={float(P[-10]):.3f}"
+        f"Sod pressure profile inverted: P_L={float(P[10]):.3f} P_R={float(P[-10]):.3f}"
     )
     # And there must be a non-trivial density contrast.
     assert (rho.max() / rho.min()) > 4.0, "Sod density contrast collapsed"
@@ -87,7 +100,9 @@ def test_sedov_3d_runs_no_nan():
     )
     U_init = np.asarray(
         jax.device_get(
-            __import__("luna.ic_generation.ic", fromlist=["initial_conditions"]).initial_conditions(cfg)
+            __import__("luna.ic_generation.ic", fromlist=["initial_conditions"]).initial_conditions(
+                cfg
+            )
         )
     )
     mass0 = U_init[0].sum()
@@ -97,7 +112,9 @@ def test_sedov_3d_runs_no_nan():
     rel_mass_err = abs(mass_final - mass0) / mass0
     # Outflow BC + interior source — should still be conservative to ~ε.
     assert rel_mass_err < 1e-4, f"Sedov mass not conserved: rel err {rel_mass_err:.3e}"
-    check_conserved("sedov 3d regression", U_init, U)   # the faces see the ambient at rest: round-off
+    check_conserved(
+        "sedov 3d regression", U_init, U
+    )  # the faces see the ambient at rest: round-off
     # Shocked region should produce overdense cells.
     assert U[0].max() > 1.5 * U[0].mean(), "Sedov shock peak missing"
 
@@ -106,6 +123,7 @@ def test_soundwave_1d_second_order_convergence():
     """One period of a linear sound wave (the registered IC scaled by SOUND_SCALE): L1(rho - rho_init) and its order."""
     # at amp 1e-4 the amp^2 steepening floors the error near 256 cells; at 1e-6 it sits far below
     from luna.ic_generation.ic import initial_conditions
+
     g = 5.0 / 3.0
     base = dict(
         test_problem="Soundwave",

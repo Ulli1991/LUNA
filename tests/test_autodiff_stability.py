@@ -14,19 +14,27 @@
 The physics validation -- Kelvin-Helmholtz against linear theory -- is
 tools/kh_stability.py and docs/AUTODIFF.md, too long for the suite.
 """
+
 import numpy as np
 import pytest
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.autodiff import stability as st                      # noqa: E402
-from luna.hydro.conversions import cons_to_prim               # noqa: E402
-from luna.hydro.slopes import (SmoothTangentMinmod, minmod,     # noqa: E402
-                               minmod_smooth_tangent)
-from tests.test_autodiff_identities import GAMMA, N, _smooth_state   # noqa: E402
-from tests.test_autodiff_sharded import (_mesh, _put, _rollout,     # noqa: E402
-                                         generic_state)
+from luna.autodiff import stability as st  # noqa: E402
+from luna.hydro.conversions import cons_to_prim  # noqa: E402
+from luna.hydro.slopes import (
+    SmoothTangentMinmod,
+    minmod,  # noqa: E402
+    minmod_smooth_tangent,
+)
+from tests.test_autodiff_identities import GAMMA, N, _smooth_state  # noqa: E402
+from tests.test_autodiff_sharded import (
+    _mesh,
+    _put,
+    _rollout,  # noqa: E402
+    generic_state,
+)
 
 pytestmark = pytest.mark.fast
 
@@ -42,8 +50,11 @@ def test_chu_maps_are_inverse_and_give_the_chu_energy():
     W = cons_to_prim(U, GAMMA)
     dW = jax.jvp(lambda U: cons_to_prim(U, GAMMA), (U,), (dU,))[1]
     rho, p, drho, dp = W[0], W[-1], dW[0], dW[-1]
-    chu2 = jnp.sum(rho * jnp.sum(dW[1:-1] ** 2, axis=0) + p * (drho / rho) ** 2
-                   + p / (GAMMA - 1.0) * (dp / p - drho / rho) ** 2)
+    chu2 = jnp.sum(
+        rho * jnp.sum(dW[1:-1] ** 2, axis=0)
+        + p * (drho / rho) ** 2
+        + p / (GAMMA - 1.0) * (dp / p - drho / rho) ** 2
+    )
     rel = abs(float(jnp.sum(z * z) / chu2) - 1.0)
     assert rel < 1e-13, f"|z|^2 is not 2 x Chu energy: {rel:.2e}"
 
@@ -67,15 +78,25 @@ def test_power_iterations_recover_the_dense_spectrum():
     x = (np.arange(4) + 0.5) / 4
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
     rho = 1.0 + 0.2 * np.sin(2 * np.pi * X)
-    U0 = jnp.asarray(np.stack([rho, 0.1 * rho * np.cos(2 * np.pi * Y), 0 * X, 0 * X,
-                               1.5 + 0.1 * np.sin(2 * np.pi * Z)]))
+    U0 = jnp.asarray(
+        np.stack(
+            [
+                rho,
+                0.1 * rho * np.cos(2 * np.pi * Y),
+                0 * X,
+                0 * X,
+                1.5 + 0.1 * np.sin(2 * np.pi * Z),
+            ]
+        )
+    )
     prop, Bd = _linear_prop(U0)
     s_dense = np.linalg.svd(Bd, compute_uv=False)
     lam_dense = np.max(np.abs(np.linalg.eigvals(Bd)))
     quiet = lambda s: None
     for n_vec in (1, 4):
-        svd = st.optimal_perturbation(prop, U0, GAMMA, n_iter=400, rtol=1e-14,
-                                      n_vec=n_vec, log=quiet)
+        svd = st.optimal_perturbation(
+            prop, U0, GAMMA, n_iter=400, rtol=1e-14, n_vec=n_vec, log=quiet
+        )
         eig = st.leading_mode(prop, U0, GAMMA, n_iter=400, rtol=1e-14, n_vec=n_vec, log=quiet)
         assert abs(svd["s"] / s_dense[0] - 1) < 1e-10, (n_vec, svd["s"], s_dense[:3])
         assert abs(eig["lam"] / lam_dense - 1) < 1e-10, (n_vec, eig["lam"], lam_dense)
@@ -91,8 +112,9 @@ def test_sharded_singular_value_is_the_one_device_one():
     for shape in ((1, 1, 1), (2, 1, 1)):
         mesh = _mesh(shape)
         U0 = _put(_smooth_state(), mesh)
-        r = st.optimal_perturbation(_rollout(mesh), U0, GAMMA, n_iter=10, rtol=0.0,
-                                    n_vec=2, log=lambda s: None)
+        r = st.optimal_perturbation(
+            _rollout(mesh), U0, GAMMA, n_iter=10, rtol=0.0, n_vec=2, log=lambda s: None
+        )
         hist[shape] = np.array(r["history"])
     rel = float(np.max(np.abs(hist[(2, 1, 1)] / hist[(1, 1, 1)] - 1)))
     assert rel < 1e-12, f"2-device power iteration drifts from 1 device by {rel:.2e}"
@@ -130,13 +152,16 @@ def test_minmod_tangent_is_the_derivative_only_off_the_crease():
     err = _jvp_vs_difference(run, U, v, 1e-8)
     assert err < 1e-6, f"generic state: JVP vs difference {err:.2e}"
     flat = [_jvp_vs_difference(run, _shear_base(), v, h) for h in (1e-6, 1e-8)]
-    assert min(flat) > 1e-2, (f"flat shear: JVP matches the difference ({flat}); if minmod's "
-                              "derivative at a = b = 0 changed, revisit docs/AUTODIFF.md")
+    assert min(flat) > 1e-2, (
+        f"flat shear: JVP matches the difference ({flat}); if minmod's "
+        "derivative at a = b = 0 changed, revisit docs/AUTODIFF.md"
+    )
 
 
 # ---------------------------------------------------------------------------
 # minmod with a smooth tangent (Config.limiter_tangent_eps)
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("shape", [(1, 1, 1), (2, 1, 1)])
 def test_smooth_tangent_leaves_the_forward_bitwise_minmod(shape):
@@ -162,7 +187,7 @@ def test_smooth_tangent_is_the_central_slope_at_the_crease_and_minmod_off_it():
     t = jax.jvp(minmod_smooth_tangent, (a, b, e), (da, db, z))[1]
     t0 = jax.jvp(minmod, (a, b), (da, db))[1]
     rel = float(jnp.max(jnp.abs(t - t0)))
-    assert rel < 1e-3 ** 2 / 0.02 ** 2 * 10, f"away from the crease: {rel:.2e}"
+    assert rel < 1e-3**2 / 0.02**2 * 10, f"away from the crease: {rel:.2e}"
 
 
 def test_smooth_tangent_tends_to_the_minmod_derivative_at_a_generic_state():
@@ -173,8 +198,10 @@ def test_smooth_tangent_tends_to_the_minmod_derivative_at_a_generic_state():
     v = st.random_like(U, 5)
     jv = lambda lim: jax.jit(lambda U, v: jax.jvp(_rollout(mesh, limiter=lim), (U,), (v,))[1])(U, v)
     J0 = jv(0)
-    err = [float(jnp.linalg.norm(jv(SmoothTangentMinmod(e)) - J0) / jnp.linalg.norm(J0))
-           for e in (1e-2, 1e-4, 1e-6, 1e-8)]
+    err = [
+        float(jnp.linalg.norm(jv(SmoothTangentMinmod(e)) - J0) / jnp.linalg.norm(J0))
+        for e in (1e-2, 1e-4, 1e-6, 1e-8)
+    ]
     assert all(b < 0.5 * a for a, b in zip(err, err[1:])), f"not shrinking with e: {err}"
     assert err[-1] < 1e-6, f"e = 1e-8 still {err[-1]:.2e} from minmod's derivative: {err}"
 
@@ -183,6 +210,7 @@ def test_smooth_tangent_tends_to_the_minmod_derivative_at_a_generic_state():
 def test_smooth_tangent_adjoint_is_its_transpose(shape):
     """The VJP comes from transposing the custom JVP rule; check it, sharded."""
     from tests.test_autodiff_identities import TOL, _dot_product_test
+
     mesh = _mesh(shape)
     for U in (generic_state(), _shear_base()):
         rel = _dot_product_test(_rollout(mesh, limiter=SmoothTangentMinmod(1e-3)), _put(U, mesh))
@@ -192,8 +220,11 @@ def test_smooth_tangent_adjoint_is_its_transpose(shape):
 def test_smooth_tangent_is_opt_in_and_autodiff_only():
     from dataclasses import replace
     from luna.template_config import Config
-    for bad in (dict(limiter_tangent_eps=1e-3),
-                dict(limiter_tangent_eps=1e-3, autodiff_mode=True, LIMITER=1)):
+
+    for bad in (
+        dict(limiter_tangent_eps=1e-3),
+        dict(limiter_tangent_eps=1e-3, autodiff_mode=True, LIMITER=1),
+    ):
         with pytest.raises(Exception) as e:
             replace(Config(), **bad).validate()
         assert "limiter_tangent_eps" in str(e.value)

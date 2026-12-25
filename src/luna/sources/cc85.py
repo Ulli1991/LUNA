@@ -90,5 +90,10 @@ def setup_cc85_source(cfg, sharding, is_main_process: bool = True):
         print(f"  Edot = {Edot_cgs:.3e} erg/s = {Edot_code:.3e} code")
         print(f"  Injection cells: {n_inj}")
 
-    return {"apply": _apply, "apply_eta": _apply_eta, "sphere_mask": sphere_mask,
-            "rho_dot": rho_dot_code, "e_dot": e_dot_code}
+    return {
+        "apply": _apply,
+        "apply_eta": _apply_eta,
+        "sphere_mask": sphere_mask,
+        "rho_dot": rho_dot_code,
+        "e_dot": e_dot_code,
+    }

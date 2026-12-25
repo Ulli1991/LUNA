@@ -39,9 +39,11 @@ def inv_kw(cfg, level):
     point takes."""
     dx = cfg.level_dx(level)
     ndim = cfg.ndim
-    return dict(inv_dx=1.0 / dx[0],
-                inv_dy=1.0 / dx[1] if ndim >= 2 else 1.0,
-                inv_dz=1.0 / dx[2] if ndim == 3 else 1.0)
+    return dict(
+        inv_dx=1.0 / dx[0],
+        inv_dy=1.0 / dx[1] if ndim >= 2 else 1.0,
+        inv_dz=1.0 / dx[2] if ndim == 3 else 1.0,
+    )
 
 
 def cons_to_prim_blocks(U_blocks, gamma):
@@ -58,6 +60,7 @@ def prim_to_cons_blocks(W_blocks, gamma):
 def face_spec_of(cfg):
     """The slopes.face_guard_fn spec of an AMRConfig: audit C8 allowed or refused (cfg.allow_first_order_faces)."""
     from luna.hydro.slopes import face_spec
+
     return face_spec(allow_first_order=getattr(cfg, "allow_first_order_faces", False))
 
 
@@ -78,7 +81,7 @@ def block_divergence(
     (n_slots, n_vars, *block_shape)."""
     ndim = cfg.ndim
     g = cfg.n_ghost
-    W_pad = W_ghosted[_inner_ghost_index(ndim, g)]      # interior + 1 ghost
+    W_pad = W_ghosted[_inner_ghost_index(ndim, g)]  # interior + 1 ghost
     ik = inv_kw(cfg, level)
 
     def one_block(Wp):
@@ -119,20 +122,31 @@ def block_face_fluxes(
     report: (fluxes, (n_slots, *block_shape) int8 bitmask of each cell's unphysical face states, bit 2 d for
     the +d face, 2 d + 1 for -d; audit C8)."""
     from luna.hydro.slopes import recording_faces
+
     ndim = cfg.ndim
     g = cfg.n_ghost
     W_pad = W_ghosted[_inner_ghost_index(ndim, g)]
     ik = inv_kw(cfg, level)
 
     def one_block(Wp):
-        with recording_faces() as rec:        # opened and read inside the vmapped function
+        with recording_faces() as rec:  # opened and read inside the vmapped function
             F = muscl_hancock_face_fluxes(
-                Wp, dt, gamma=gamma, limiter=limiter, riemann_solver=riemann_solver,
-                spatial_dim=ndim, **ik, boundary=1, exact_wrap=False, face_guard=face_spec_of(cfg),
+                Wp,
+                dt,
+                gamma=gamma,
+                limiter=limiter,
+                riemann_solver=riemann_solver,
+                spatial_dim=ndim,
+                **ik,
+                boundary=1,
+                exact_wrap=False,
+                face_guard=face_spec_of(cfg),
             )
         if not report:
             return F
-        own = sum(b.astype(jnp.int8) << k for k, (b, _) in enumerate(rec))   # interior cells (narrow path)
+        own = sum(
+            b.astype(jnp.int8) << k for k, (b, _) in enumerate(rec)
+        )  # interior cells (narrow path)
         return F, own
 
     return jax.vmap(one_block)(W_pad)
@@ -150,7 +164,13 @@ def block_boundary_states(W_ghosted, dt, level, cfg, *, gamma, limiter=1):
 
     def one_block(Wp):
         return muscl_hancock_boundary_states(
-            Wp, dt, gamma=gamma, limiter=limiter, spatial_dim=ndim, **ik, face_guard=face_spec_of(cfg),
+            Wp,
+            dt,
+            gamma=gamma,
+            limiter=limiter,
+            spatial_dim=ndim,
+            **ik,
+            face_guard=face_spec_of(cfg),
         )
 
     return jax.vmap(one_block)(W_pad)
@@ -162,6 +182,7 @@ def report_amr_faces(own, level, cfg, coords=None, slot0=0):
     face bitmask) and their block coords. own: block_face_fluxes' bitmask; coords: its slots' block coords;
     slot0: the global index of its first slot (sharded AMR)."""
     from luna.setup.face_report import amr_face_event
+
     n = jnp.sum(jax.lax.population_count(own), dtype=jnp.int32)
     k, ndim = 8, cfg.ndim
 
@@ -174,7 +195,9 @@ def report_amr_faces(own, level, cfg, coords=None, slot0=0):
         cell = jnp.stack(jnp.unravel_index(ic % int(np.prod(own.shape[1:])), own.shape[1:]), axis=1)
         mask = jnp.where(ok, own.reshape(-1)[ic], 0).astype(jnp.int32)
         bc = (coords[slot] if coords is not None else jnp.full((k, ndim), -1)).astype(jnp.int32)
-        jax.debug.callback(amr_face_event, level, n, jnp.where(ok, slot0 + slot, -1), cell, mask, bc)
+        jax.debug.callback(
+            amr_face_event, level, n, jnp.where(ok, slot0 + slot, -1), cell, mask, bc
+        )
 
     jax.lax.cond(n > 0, send, lambda: None)
 
@@ -183,9 +206,12 @@ def _make_seam(gamma, riemann_solver):
     """Build the block-batched seam-flux closure ``seam(a, b, d)``: ONE Riemann
     flux per block face from the left/right reconstructions ``a``/``b`` along
     axis ``d``. Shared by the replicated and sharded seam couplings."""
+
     def seam(a, b, d):
-        return jax.vmap(lambda x, y: riemann_face_flux(
-            x, y, axis=d, gamma=gamma, riemann_solver=riemann_solver))(a, b)
+        return jax.vmap(
+            lambda x, y: riemann_face_flux(x, y, axis=d, gamma=gamma, riemann_solver=riemann_solver)
+        )(a, b)
+
     return seam
 
 
@@ -197,7 +223,7 @@ def _set_boundary_face(F_d, d, idx, new_face, mask, ndim):
     sl = [slice(None)] * F_d.ndim
     sl[ax] = idx
     sl = tuple(sl)
-    orig = F_d[sl]                                  # (n_slots, n_vars, *transverse)
+    orig = F_d[sl]  # (n_slots, n_vars, *transverse)
     m = mask.reshape((mask.shape[0],) + (1,) * (orig.ndim - 1))
     return F_d.at[sl].set(jnp.where(m, new_face, orig))
 
@@ -228,7 +254,14 @@ def conservative_block_divergence(
     sentinel = n_slots - 1
 
     fluxes, own = block_face_fluxes(
-        W_ghosted, dt, level, cfg, gamma=gamma, limiter=limiter, riemann_solver=riemann_solver, report=True,
+        W_ghosted,
+        dt,
+        level,
+        cfg,
+        gamma=gamma,
+        limiter=limiter,
+        riemann_solver=riemann_solver,
+        report=True,
     )
     fluxes = list(fluxes)
     report_amr_faces(own, level, cfg, coords)
@@ -239,7 +272,7 @@ def conservative_block_divergence(
     bs = cfg.block_shape
     r = cfg.refinement_ratio
     for d in range(ndim):
-        Ld, Rd = states[d]                          # (n_slots, n_vars, *transverse)
+        Ld, Rd = states[d]  # (n_slots, n_vars, *transverse)
         nbr_plus = neighbors[:, 2 * d]
         nbr_minus = neighbors[:, 2 * d + 1]
         # +d seam: this block's R_d vs the +d neighbour's L_d.
@@ -253,7 +286,7 @@ def conservative_block_divergence(
         F_d = _set_boundary_face(F_d, d, 0, seam_minus, nbr_minus != sentinel, ndim)
 
         if coords is not None and cfg.boundary == 1:
-            nb_d = (cfg.base_grid[d] // bs[d]) * (r ** level)   # blocks along d
+            nb_d = (cfg.base_grid[d] // bs[d]) * (r**level)  # blocks along d
             at_hi = (coords[:, d] == nb_d - 1) & (nbr_plus == sentinel)
             at_lo = (coords[:, d] == 0) & (nbr_minus == sentinel)
             F_d = _set_boundary_face(F_d, d, -1, _seam(Rd, Rd, d), at_hi, ndim)
@@ -291,8 +324,14 @@ def advance_blocks_conservative(
     W_blocks = cons_to_prim_blocks(U_blocks, gamma)
     W_ghosted = fill_ghosts(W_blocks)
     dU = conservative_block_divergence(
-        W_ghosted, dt, level, cfg, neighbors,
-        gamma=gamma, limiter=limiter, riemann_solver=riemann_solver,
+        W_ghosted,
+        dt,
+        level,
+        cfg,
+        neighbors,
+        gamma=gamma,
+        limiter=limiter,
+        riemann_solver=riemann_solver,
     )
     return U_blocks + dt * dU
 
@@ -316,7 +355,13 @@ def advance_blocks(
     W_blocks = cons_to_prim_blocks(U_blocks, gamma)
     W_ghosted = fill_ghosts(W_blocks)
     dU = block_divergence(
-        W_ghosted, dt, level, cfg,
-        gamma=gamma, limiter=limiter, riemann_solver=riemann_solver, order=order,
+        W_ghosted,
+        dt,
+        level,
+        cfg,
+        gamma=gamma,
+        limiter=limiter,
+        riemann_solver=riemann_solver,
+        order=order,
     )
     return U_blocks + dt * dU

@@ -29,6 +29,7 @@ python tools/run_tests.py                 # the fast tier on CPU, about 2 minute
 python tools/run_tests.py --devices 2     # the same on two virtual devices: the halo exchange
 python tools/run_tests.py --tier full     # everything (meant for a GPU node)
 ruff check .
+ruff format .                              # the formatter; CI checks it
 ```
 
 The runner starts one pytest process per file and writes `test_report.json`. Tiers come from
@@ -61,7 +62,7 @@ These are the project's working rules; a pull request is reviewed against them.
 - **One-line docstrings**; details go in `docs/`.
 - **Commits are one short plain sentence** (about 50 characters, no prefix such as `fix:`);
   the explanation goes in the pull request or the docs.
-- `ruff check .` passes.
+- `ruff check .` and `ruff format --check .` pass.
 
 New modules: read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The `CLAUDE.md` files in
 the tree are the same rules written for coding agents.

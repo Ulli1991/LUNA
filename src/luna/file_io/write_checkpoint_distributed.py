@@ -30,7 +30,8 @@ def write_checkpoint_distributed(
     ``extra``: small replicated restart state (OU forcing state, RNG key, ``a``) under ``extra/``.
     """
     process_id, process_count, mesh, local_shards = _shard_context(
-        U_sharded, cfg, mesh, per_process=True)
+        U_sharded, cfg, mesh, per_process=True
+    )
     if len(local_shards) == 0:
         return None
 
@@ -50,7 +51,9 @@ def write_checkpoint_distributed(
             shards = f.create_group("shards")
             for k, s in enumerate(local_shards):
                 start = [int(sl.start or 0) for sl in s.index]
-                stop = [int(sl.stop) if sl.stop is not None else n for sl, n in zip(s.index, gshape)]
+                stop = [
+                    int(sl.stop) if sl.stop is not None else n for sl, n in zip(s.index, gshape)
+                ]
                 g = shards.create_group(str(k))
                 g.attrs["start"] = np.asarray(start, dtype=np.int64)
                 g.attrs["stop"] = np.asarray(stop, dtype=np.int64)
@@ -68,6 +71,8 @@ def write_checkpoint_distributed(
 
     write_atomically(checkpoint_filename, _write)
 
-    print(f"Process {process_id}: checkpoint shard{'s' if len(local_shards) > 1 else ''} "
-          f"saved to {os.path.basename(checkpoint_filename)}")
+    print(
+        f"Process {process_id}: checkpoint shard{'s' if len(local_shards) > 1 else ''} "
+        f"saved to {os.path.basename(checkpoint_filename)}"
+    )
     return checkpoint_filename

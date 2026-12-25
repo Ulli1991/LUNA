@@ -11,6 +11,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Jeans-Instability-3D's parameters, cfg.problem."""
+
     rho0: float = 1.0
     P0: float = 1.0
     amp: float = 1.0e-4
@@ -47,7 +48,9 @@ def jeans_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     amp = cfg.problem.amp
     kx, ky, kz = wavevector(cfg)
 
-    dx = Lx / Nx; dy = Ly / Ny; dz = Lz / Nz
+    dx = Lx / Nx
+    dy = Ly / Ny
+    dz = Lz / Nz
 
     xs, xe = local_range(Nx, x_slice)
     ys, ye = local_range(Ny, y_slice)
@@ -71,7 +74,7 @@ def jeans_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     # adiabatic: δP = c_s²δρ = γ P0 amp cos θ, no entropy mode (P0 (1 + amp cos θ) carried one)
     P = P0 * (1.0 + gamma * amp * cphase)
     if eigenmode and sig2 > 0.0 and kmag > 0.0:
-        sigma = sig2 ** 0.5
+        sigma = sig2**0.5
         vfac = -(sigma * amp / kmag)
         vx = (vfac * kx / kmag) * sphase
         vy = (vfac * ky / kmag) * sphase

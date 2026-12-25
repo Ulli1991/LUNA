@@ -1,6 +1,7 @@
 """Programmatic sweeps for the plot scripts: a Config per scan value through
 main.run, the same entry path as `python main.py`. JAX is initialised once per
 process, before the loop."""
+
 from dataclasses import replace
 
 from luna.template_config import Config
@@ -28,7 +29,7 @@ def sweep(base_overrides, scan_field, scan_values, output_dir_template):
     for val in scan_values:
         overrides = dict(base_overrides)
         overrides[scan_field] = val
-        if scan_field == "Nx":                     # 2D/3D scans: a cube unless set
+        if scan_field == "Nx":  # 2D/3D scans: a cube unless set
             overrides.setdefault("Ny", val)
             overrides.setdefault("Nz", val)
         overrides["output_dir"] = output_dir_template.format(val)

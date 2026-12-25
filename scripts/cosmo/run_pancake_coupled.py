@@ -31,11 +31,11 @@ def dm_zeldovich_ic(cfg):
     cosmo = Cosmology(Omega_m=cfg.cosmo_Omega_m, Omega_L=cfg.cosmo_Omega_L)
     q1 = (np.arange(Nx) + 0.5) * dx
     qx, qy, qz = np.meshgrid(q1, q1, q1, indexing="ij")
-    x = np.mod(qx - A * np.sin(k * qx) / k, box)       # Zel'dovich displacement (x only)
-    vx = -(cosmo.dadtau(a_i, H0) / a_c) * np.sin(k * qx) / k   # v~ = a v_pec
+    x = np.mod(qx - A * np.sin(k * qx) / k, box)  # Zel'dovich displacement (x only)
+    vx = -(cosmo.dadtau(a_i, H0) / a_c) * np.sin(k * qx) / k  # v~ = a v_pec
     pos = np.stack([x, qy, qz], axis=-1).reshape(-1, 3)
     p = np.stack([vx, np.zeros_like(vx), np.zeros_like(vx)], axis=-1).reshape(-1, 3)
-    mass = np.full(pos.shape[0], dx ** 3)
+    mass = np.full(pos.shape[0], dx**3)
     return pos, p, mass
 
 
@@ -54,6 +54,7 @@ def run_coupled(cfg, dm_pos, dm_p, dm_mass, devices=None, pdims=None, is_main=Tr
     from luna.setup.mesh import BLOCKS, DENSE
     from luna.setup.run_kind import COUPLED
     from luna.setup.state import Particles
+
     if pdims is None:
         if devices is not None and len(devices) == 1:
             mesh = Mesh(np.asarray(devices).reshape(1, 1, 1), ("x", "y", "z"))
@@ -64,8 +65,9 @@ def run_coupled(cfg, dm_pos, dm_p, dm_mass, devices=None, pdims=None, is_main=Tr
         mesh = Mesh(np.asarray(devices).reshape(*pdims), ("x", "y", "z"))
         layout = BLOCKS
     U0, _, _ = gas_grid(cfg, mesh)
-    init = Initial(cfg=cfg, U=U0, dm=Particles(np.asarray(dm_pos), np.asarray(dm_p),
-                                                np.asarray(dm_mass)))
+    init = Initial(
+        cfg=cfg, U=U0, dm=Particles(np.asarray(dm_pos), np.asarray(dm_p), np.asarray(dm_mass))
+    )
     physics = assemble(cfg, mesh, COUPLED, layout, init, is_main)
     return U0, evolve(cfg, init, physics, mesh, is_main)
 
@@ -84,7 +86,7 @@ def main():
     # --- compare BOTH species to the analytic Zel'dovich solution ---
     U = np.asarray(state.U)
     x, rho_ana, v_ana = analytic(a, cfg)
-    rho_gas = U[0, :, 0, 0]                              # gas: uniform in y,z
+    rho_gas = U[0, :, 0, 0]  # gas: uniform in y,z
     l1_gas = np.mean(np.abs(rho_gas - rho_ana)) / np.mean(rho_ana)
 
     # DM: sorted x against the sorted analytic map (order-free: the block
@@ -97,7 +99,7 @@ def main():
     ampl = A_end / k
     l1_dm_pos = np.mean(np.abs(np.sort(pos[:, 0]) - x_ana)) / ampl
 
-    print(f"\n# coupled pancake at a={a:.4f} (z={1/a-1:.4f}), {step} steps")
+    print(f"\n# coupled pancake at a={a:.4f} (z={1 / a - 1:.4f}), {step} steps")
     print(f"# L1 gas rho~       = {l1_gas:.3e}")
     print(f"# L1 DM  position   = {l1_dm_pos:.3e}  (vs Zel'dovich displacement {ampl:.3e})")
     ok = l1_gas < 1e-2 and l1_dm_pos < 2e-2 and act.sum() == dm_pos.shape[0]

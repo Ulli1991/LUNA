@@ -14,7 +14,6 @@ import pytest
 import jax
 
 
-
 from luna.gravity.particle_mesh_blocks import exact_block_capacity  # noqa: E402
 
 N, BOX = 32, 1.0
@@ -25,8 +24,10 @@ def _owner_counts(pos, pdims):
     """Reference: the same block index decompose_to_blocks uses."""
     ndev = int(np.prod(pdims))
     bw = [(N // pdims[a]) * DX for a in range(3)]
-    b = [np.clip((np.mod(pos[:, a], BOX) / bw[a]).astype(np.int64), 0, pdims[a] - 1)
-         for a in range(3)]
+    b = [
+        np.clip((np.mod(pos[:, a], BOX) / bw[a]).astype(np.int64), 0, pdims[a] - 1)
+        for a in range(3)
+    ]
     owner = (b[0] * pdims[1] + b[1]) * pdims[2] + b[2]
     return np.bincount(owner, minlength=ndev)
 

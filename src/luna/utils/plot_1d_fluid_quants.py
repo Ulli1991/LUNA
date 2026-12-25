@@ -1,4 +1,5 @@
 """Plot 1D profiles (density, v_x, pressure, internal energy) from snapdir_NNN/ snapshots."""
+
 import glob
 import os
 
@@ -20,16 +21,23 @@ def _read_profile(snapdir):
     """Return (x, fields, t, Lx) of one snapdir_NNN/; 2D/3D data is sliced through the y/z midplane."""
     snap = read_snapshot(snapdir)
     mid = tuple(n // 2 for n in snap["rho"].shape[1:])
-    fields = {name: snap[key][(slice(None),) + mid] for name, key in
-              (("density", "rho"), ("velocity_x", "vx"), ("pressure", "P"),
-               ("internal_energy", "e_int"))}
+    fields = {
+        name: snap[key][(slice(None),) + mid]
+        for name, key in (
+            ("density", "rho"),
+            ("velocity_x", "vx"),
+            ("pressure", "P"),
+            ("internal_energy", "e_int"),
+        )
+    }
     return snap["x"], fields, snap["t"], snap["Lx"]
 
 
 def plot_1d_fluid_quantities(output_dir, base_name):
     """Save a 2x2 profile figure per snapdir_NNN/ to <output_dir>/png/; returns how many."""
-    snapdirs = sorted(glob.glob(os.path.join(output_dir, "snapdir_*")),
-                      key=lambda d: int(d.rsplit("_", 1)[1]))
+    snapdirs = sorted(
+        glob.glob(os.path.join(output_dir, "snapdir_*")), key=lambda d: int(d.rsplit("_", 1)[1])
+    )
     if not snapdirs:
         print(f"No snapshots (snapdir_*) under {output_dir}: nothing plotted")
         return 0

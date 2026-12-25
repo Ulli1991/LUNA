@@ -12,10 +12,10 @@ import numpy as np
 import pytest
 
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.radiation import m2_3d, m2_learned_3d as ml         # noqa: E402
+from luna.radiation import m2_3d, m2_learned_3d as ml  # noqa: E402
 
 pytestmark = pytest.mark.fast
 
@@ -24,9 +24,10 @@ CHAT = 1.0
 _SLOW_ON_GPU = pytest.mark.skipif(
     jax.default_backend() != "cpu",
     reason="compiling a transport step -- twelve closure evaluations -- "
-           "takes minutes on ROCm and blows the suite's 900 s per-file "
-           "budget; 225 s for one at 64^3 was measured. The arithmetic "
-           "is backend-independent and runs on the CPU default.")
+    "takes minutes on ROCm and blows the suite's 900 s per-file "
+    "budget; 225 s for one at 64^3 was measured. The arithmetic "
+    "is backend-independent and runs on the CPU default.",
+)
 
 
 def _states(n=16, seed=1):
@@ -37,18 +38,28 @@ def _states(n=16, seed=1):
         d = rng.normal(size=(k, 3))
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         w = rng.uniform(0.2, 1.0, size=k)
-        out.append(np.concatenate([[w.sum()], (w[:, None] * d).sum(0),
-                                   [np.einsum("k,ki,kj->ij", w, d, d)[i, j]
-                                    for i, j in m2_3d._SYM]]))
+        out.append(
+            np.concatenate(
+                [
+                    [w.sum()],
+                    (w[:, None] * d).sum(0),
+                    [np.einsum("k,ki,kj->ij", w, d, d)[i, j] for i, j in m2_3d._SYM],
+                ]
+            )
+        )
     return jnp.asarray(np.stack(out).T)
 
 
 def _random_params(seed=0, scale=1.0):
     p = ml.init(jax.random.PRNGKey(seed))
     keys = jax.random.split(jax.random.PRNGKey(seed + 100), len(p))
-    return [(W + scale * jax.random.normal(k, W.shape),
-             b + scale * jax.random.normal(k, b.shape)[:b.shape[0]])
-            for (W, b), k in zip(p, keys)]
+    return [
+        (
+            W + scale * jax.random.normal(k, W.shape),
+            b + scale * jax.random.normal(k, b.shape)[: b.shape[0]],
+        )
+        for (W, b), k in zip(p, keys)
+    ]
 
 
 def test_the_trace_condition_holds_for_any_weights():
@@ -63,8 +74,7 @@ def test_the_trace_condition_holds_for_any_weights():
 
 def test_the_prediction_is_totally_symmetric():
     """m3 = <n n n> is symmetric in all three indices by definition."""
-    m3 = np.asarray(ml.third_moment(_random_params(4), _states())
-                    ).reshape(3, 3, 3, -1)
+    m3 = np.asarray(ml.third_moment(_random_params(4), _states())).reshape(3, 3, 3, -1)
     for perm in ((1, 0, 2, 3), (0, 2, 1, 3), (2, 1, 0, 3)):
         assert np.max(np.abs(m3 - m3.transpose(perm))) < 1e-14
 
@@ -109,11 +119,17 @@ def test_it_drops_into_the_transport_step():
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
     E = jnp.asarray(1.0 + 0.3 * np.sin(2 * np.pi * X) * np.cos(2 * np.pi * Z))
     U = 0.9 * m2_3d.beam(E, (1.0, 0.3, -0.2)) + 0.1 * m2_3d.pack(
-        E, jnp.zeros((3, n, n, n)),
-        jnp.einsum("ij,xyz->ijxyz", jnp.eye(3) / 3.0, E))
+        E, jnp.zeros((3, n, n, n)), jnp.einsum("ij,xyz->ijxyz", jnp.eye(3) / 3.0, E)
+    )
     before = float(jnp.sum(U[0]))
-    V = m2_3d.step(U, 0.2 / n / 3.0, 1.0 / n, chat=CHAT, boundary=0,
-                   closure_fn=ml.closure_fn(_random_params(7, scale=0.1), 0))
+    V = m2_3d.step(
+        U,
+        0.2 / n / 3.0,
+        1.0 / n,
+        chat=CHAT,
+        boundary=0,
+        closure_fn=ml.closure_fn(_random_params(7, scale=0.1), 0),
+    )
     assert abs(float(jnp.sum(V[0])) / before - 1.0) < 1e-12
 
 
@@ -125,13 +141,12 @@ def test_it_is_differentiable_in_the_weights():
     n = 6
     E = jnp.ones((n, n, n))
     U = 0.9 * m2_3d.beam(E, (1.0, 0.0, 0.0)) + 0.1 * m2_3d.pack(
-        E, jnp.zeros((3, n, n, n)),
-        jnp.einsum("ij,xyz->ijxyz", jnp.eye(3) / 3.0, E))
+        E, jnp.zeros((3, n, n, n)), jnp.einsum("ij,xyz->ijxyz", jnp.eye(3) / 3.0, E)
+    )
     p0 = _random_params(8, scale=0.05)
 
     def objective(p):
-        V = m2_3d.step(U, 0.05 / n, 1.0 / n, chat=CHAT, boundary=0,
-                       closure_fn=ml.closure_fn(p, 0))
+        V = m2_3d.step(U, 0.05 / n, 1.0 / n, chat=CHAT, boundary=0, closure_fn=ml.closure_fn(p, 0))
         # the second moment, not m0: only the m2 equation's flux carries
         # m3, so after one step the energy does not depend on the closure
         # at all and a gradient taken there is correctly zero

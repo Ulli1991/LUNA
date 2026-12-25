@@ -13,6 +13,7 @@ At t≈0.8 the post-shock structure should show:
 
 Output: figures/evrard_radial.png
 """
+
 import os
 import glob
 import numpy as np
@@ -30,17 +31,32 @@ TARGET_T = 0.8
 
 
 def _load(snapdir):
-    d, a = load_snap(snapdir, fields=("density", "velocity_x", "velocity_y",
-                                      "velocity_z", "pressure"))
-    return dict(rho=d["density"], vx=d["velocity_x"], vy=d["velocity_y"],
-                vz=d["velocity_z"], P=d["pressure"], t=float(a["time"]),
-                Lx=float(a["Lx"]), dx=float(a["dx"]), dy=float(a["dy"]),
-                dz=float(a["dz"]), Nx=int(a["Nx_global"]))
+    d, a = load_snap(
+        snapdir, fields=("density", "velocity_x", "velocity_y", "velocity_z", "pressure")
+    )
+    return dict(
+        rho=d["density"],
+        vx=d["velocity_x"],
+        vy=d["velocity_y"],
+        vz=d["velocity_z"],
+        P=d["pressure"],
+        t=float(a["time"]),
+        Lx=float(a["Lx"]),
+        dx=float(a["dx"]),
+        dy=float(a["dy"]),
+        dz=float(a["dz"]),
+        Nx=int(a["Nx_global"]),
+    )
 
 
 def _radial_vr(snap):
-    Nx = snap["Nx"]; dx = snap["dx"]; dy = snap["dy"]; dz = snap["dz"]
-    cx = 0.5 * snap["Lx"]; cy = cx; cz = cx
+    Nx = snap["Nx"]
+    dx = snap["dx"]
+    dy = snap["dy"]
+    dz = snap["dz"]
+    cx = 0.5 * snap["Lx"]
+    cy = cx
+    cz = cx
     x = (np.arange(Nx) + 0.5) * dx - cx
     y = (np.arange(Nx) + 0.5) * dy - cy
     z = (np.arange(Nx) + 0.5) * dz - cz
@@ -85,7 +101,9 @@ def main():
     R_CLOUD = 1.0
     print(f"Target time: {TARGET_T}")
 
-    fig, axes = plt.subplots(2, 2, figsize=(FIGSIZE[0]*2*0.6, FIGSIZE[1]*2*0.6), constrained_layout=True)
+    fig, axes = plt.subplots(
+        2, 2, figsize=(FIGSIZE[0] * 2 * 0.6, FIGSIZE[1] * 2 * 0.6), constrained_layout=True
+    )
     colors = plt.cm.magma(np.linspace(0.2, 0.85, max(1, len(runs))))
 
     for (Nx, sd, dt_close), color in zip(runs, colors):
@@ -105,23 +123,29 @@ def main():
 
         label = f"Nx={Nx} (t={snap['t']:.3f})"
         axes[0, 0].plot(r, rho_r, color=color, lw=1.8, label=label)
-        axes[0, 1].plot(r, vr_r,  color=color, lw=1.8)
-        axes[1, 0].plot(r, P_r,   color=color, lw=1.8)
+        axes[0, 1].plot(r, vr_r, color=color, lw=1.8)
+        axes[1, 0].plot(r, P_r, color=color, lw=1.8)
         axes[1, 1].plot(r, ent_r, color=color, lw=1.8)
 
     # Reference lines.
     r_grid = np.linspace(0.01, 2.0, 200)
-    rho_ff = (1.0 / (2.0 * np.pi * R_CLOUD * R_CLOUD)) / r_grid   # IC profile (pre-collapse)
-    v_ff = -np.sqrt(2.0 * 1.0 * 1.0 / r_grid)                    # free-fall
+    rho_ff = (1.0 / (2.0 * np.pi * R_CLOUD * R_CLOUD)) / r_grid  # IC profile (pre-collapse)
+    v_ff = -np.sqrt(2.0 * 1.0 * 1.0 / r_grid)  # free-fall
     axes[0, 0].plot(r_grid, rho_ff, "-", color="0.5", lw=1.0, label="IC ρ ∝ 1/r")
     axes[0, 1].plot(r_grid, v_ff, "-", color="0.5", lw=1.0, label="v_r = -√(2GM/r)")
 
     for ax in axes.flat:
         ax.set_xscale("log")
-    axes[0, 0].set_yscale("log"); axes[0, 0].set_xlabel("r"); axes[0, 0].set_ylabel("ρ")
-    axes[0, 1].set_xlabel("r"); axes[0, 1].set_ylabel("v_r")
-    axes[1, 0].set_yscale("log"); axes[1, 0].set_xlabel("r"); axes[1, 0].set_ylabel("P")
-    axes[1, 1].set_xlabel("r"); axes[1, 1].set_ylabel("ln(P/ρ^γ)  (entropy)")
+    axes[0, 0].set_yscale("log")
+    axes[0, 0].set_xlabel("r")
+    axes[0, 0].set_ylabel("ρ")
+    axes[0, 1].set_xlabel("r")
+    axes[0, 1].set_ylabel("v_r")
+    axes[1, 0].set_yscale("log")
+    axes[1, 0].set_xlabel("r")
+    axes[1, 0].set_ylabel("P")
+    axes[1, 1].set_xlabel("r")
+    axes[1, 1].set_ylabel("ln(P/ρ^γ)  (entropy)")
     axes[0, 0].legend(loc="upper right")
     axes[0, 1].legend(loc="lower right")
     for ax in axes.flat:

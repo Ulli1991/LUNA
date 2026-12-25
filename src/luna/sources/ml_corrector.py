@@ -5,6 +5,7 @@ theta for the autodiff "corrector_training" task (2D, (4, N, N) state) and
 for the 3D solver-in-the-loop corrector (`make_corrector3d`, (5, N, N, N)
 state on the sharded block mesh; tools/sil3d.py trains it).
 """
+
 import jax
 import jax.numpy as jnp
 
@@ -31,10 +32,9 @@ def adam_step(g, p, s, lr, b1=0.9, b2=0.999, eps=1e-8):
     t = s["t"] + 1
     m = jax.tree.map(lambda m_, g_: b1 * m_ + (1 - b1) * g_, s["m"], g)
     v = jax.tree.map(lambda v_, g_: b2 * v_ + (1 - b2) * g_ * g_, s["v"], g)
-    mh = jax.tree.map(lambda m_: m_ / (1 - b1 ** t), m)
-    vh = jax.tree.map(lambda v_: v_ / (1 - b2 ** t), v)
-    p = jax.tree.map(lambda p_, mh_, vh_: p_ - lr * mh_ / (jnp.sqrt(vh_) + eps),
-                     p, mh, vh)
+    mh = jax.tree.map(lambda m_: m_ / (1 - b1**t), m)
+    vh = jax.tree.map(lambda v_: v_ / (1 - b2**t), v)
+    p = jax.tree.map(lambda p_, mh_, vh_: p_ - lr * mh_ / (jnp.sqrt(vh_) + eps), p, mh, vh)
     return p, dict(m=m, v=v, t=t)
 
 
@@ -44,7 +44,9 @@ def cnn_init(key):
     for i, (cin, cout) in enumerate(zip(CHANNELS[:-1], CHANNELS[1:])):
         key, k = jax.random.split(key)
         last = i == len(CHANNELS) - 2
-        scale = 0.0 if last else jnp.sqrt(2.0 / (cin * 9))   # zero-init last -> starts as pure solver
+        scale = (
+            0.0 if last else jnp.sqrt(2.0 / (cin * 9))
+        )  # zero-init last -> starts as pure solver
         W = scale * jax.random.normal(k, (cout, cin, 3, 3), dtype=jnp.float64)
         b = jnp.zeros((cout,), dtype=jnp.float64)
         params.append((W, b))
@@ -57,8 +59,8 @@ def cnn_correction(params, U, norm):
     for i, (W, b) in enumerate(params):
         h = jnp.pad(h, ((0, 0), (0, 0), (1, 1), (1, 1)), mode="wrap")
         h = jax.lax.conv_general_dilated(
-            h, W, window_strides=(1, 1), padding="VALID",
-            dimension_numbers=("NCHW", "OIHW", "NCHW"))
+            h, W, window_strides=(1, 1), padding="VALID", dimension_numbers=("NCHW", "OIHW", "NCHW")
+        )
         h = h + b[None, :, None, None]
         if i < len(params) - 1:
             h = jax.nn.gelu(h)
@@ -88,13 +90,22 @@ def cnn3d_init(key, width=16, depth=3, n_in=5, n_out=15, dtype=jnp.float64, kind
         last = i == depth - 1
         if kind == "dense":
             scale = 0.0 if last else (2.0 / (cin * 27)) ** 0.5
-            params.append((scale * jax.random.normal(k1, (cout, cin, 3, 3, 3), dtype=dtype),
-                           jnp.zeros((cout,), dtype=dtype)))
+            params.append(
+                (
+                    scale * jax.random.normal(k1, (cout, cin, 3, 3, 3), dtype=dtype),
+                    jnp.zeros((cout,), dtype=dtype),
+                )
+            )
         else:
-            D = jax.random.normal(k1, (cin, 3, 3, 3), dtype=dtype) / 27.0 ** 0.5
+            D = jax.random.normal(k1, (cin, 3, 3, 3), dtype=dtype) / 27.0**0.5
             scale = 0.0 if last else (2.0 / cin) ** 0.5
-            params.append((D, scale * jax.random.normal(k2, (cout, cin), dtype=dtype),
-                           jnp.zeros((cout,), dtype=dtype)))
+            params.append(
+                (
+                    D,
+                    scale * jax.random.normal(k2, (cout, cin), dtype=dtype),
+                    jnp.zeros((cout,), dtype=dtype),
+                )
+            )
     return params
 
 
@@ -104,10 +115,16 @@ def _layer(h, layer):
         return _conv3(h, *layer)
     D, P, b = layer
     X, Y, Z = (s - 2 for s in h.shape[1:])
-    d = sum(D[:, i, j, k, None, None, None] * h[:, i:i + X, j:j + Y, k:k + Z]
-            for i in range(3) for j in range(3) for k in range(3))
-    return jnp.einsum("oc,cxyz->oxyz", P, d,
-                      precision=jax.lax.Precision.HIGHEST) + b[:, None, None, None]
+    d = sum(
+        D[:, i, j, k, None, None, None] * h[:, i : i + X, j : j + Y, k : k + Z]
+        for i in range(3)
+        for j in range(3)
+        for k in range(3)
+    )
+    return (
+        jnp.einsum("oc,cxyz->oxyz", P, d, precision=jax.lax.Precision.HIGHEST)
+        + b[:, None, None, None]
+    )
 
 
 def param_count(params):
@@ -120,8 +137,7 @@ def features3d(U, rho0, c, gamma):
     v = U[1:4] / rho
     p = (gamma - 1.0) * (U[4] - 0.5 * rho * jnp.sum(v * v, axis=0))
     p = jnp.maximum(p, 1.0e-12 * rho0 * c * c)
-    return jnp.concatenate([jnp.log(rho / rho0)[None], v / c,
-                            jnp.log(p / (rho0 * c * c))[None]])
+    return jnp.concatenate([jnp.log(rho / rho0)[None], v / c, jnp.log(p / (rho0 * c * c))[None]])
 
 
 def _conv3(h, W, b):
@@ -130,13 +146,17 @@ def _conv3(h, W, b):
     (MIOpen: "Unsupported DNN data type: tf.float64"); FP64 GEMM it has."""
     cout, cin = W.shape[:2]
     X, Y, Z = (s - 2 for s in h.shape[1:])
-    h3 = jnp.concatenate([h[:, :, :, k:k + Z] for k in range(3)])     # (3 Cin, X+2, Y+2, Z)
+    h3 = jnp.concatenate([h[:, :, :, k : k + Z] for k in range(3)])  # (3 Cin, X+2, Y+2, Z)
     W3 = jnp.transpose(W, (2, 3, 0, 4, 1)).reshape(3, 3, cout, 3 * cin)  # [i, j, o, (k, c)]
     out = b[:, None, None, None]
     for i in range(3):
         for j in range(3):
-            out = out + jnp.einsum("oc,cxyz->oxyz", W3[i, j], h3[:, i:i + X, j:j + Y],
-                                   precision=jax.lax.Precision.HIGHEST)
+            out = out + jnp.einsum(
+                "oc,cxyz->oxyz",
+                W3[i, j],
+                h3[:, i : i + X, j : j + Y],
+                precision=jax.lax.Precision.HIGHEST,
+            )
     return out
 
 
@@ -153,21 +173,26 @@ def correction3d(params, Ug, dt_dx, rho0, c, gamma, amp):
         h = _layer(h, layer)
         if i < len(params) - 1:
             h = jax.nn.gelu(h)
-    o = amp * jnp.tanh(h / amp)                     # halo 1 left: (15, n+2, n+2, n+2)
-    rho = Ug[0, len(params):-len(params), len(params):-len(params),
-             len(params):-len(params)]              # halo 1 as well
+    o = amp * jnp.tanh(h / amp)  # halo 1 left: (15, n+2, n+2, n+2)
+    rho = Ug[
+        0, len(params) : -len(params), len(params) : -len(params), len(params) : -len(params)
+    ]  # halo 1 as well
     n = [s - 2 for s in rho.shape]
-    scale = jnp.asarray([c ** k for k in _FLUX_POW], dtype=Ug.dtype)[:, None, None, None]
+    scale = jnp.asarray([c**k for k in _FLUX_POW], dtype=Ug.dtype)[:, None, None, None]
     dU = jnp.zeros((5,) + tuple(n), dtype=Ug.dtype)
     inner = [slice(1, m + 1) for m in n]
     for d in range(3):
         # faces i+1/2 for i = -1 .. n-1 along d; interior along the others
-        lo = list(inner); lo[d] = slice(0, n[d] + 1)
-        hi = list(inner); hi[d] = slice(1, n[d] + 2)
+        lo = list(inner)
+        lo[d] = slice(0, n[d] + 1)
+        hi = list(inner)
+        hi[d] = slice(1, n[d] + 2)
         rho_f = jnp.minimum(rho[tuple(lo)], rho[tuple(hi)])
         F = rho_f[None] * scale * o[(slice(5 * d, 5 * d + 5),) + tuple(lo)]
-        a = [slice(None)] * 4; a[d + 1] = slice(1, None)
-        b = [slice(None)] * 4; b[d + 1] = slice(0, -1)
+        a = [slice(None)] * 4
+        a[d + 1] = slice(1, None)
+        b = [slice(None)] * 4
+        b[d + 1] = slice(0, -1)
         dU = dU - dt_dx * (F[tuple(a)] - F[tuple(b)])
     return dU
 
@@ -179,6 +204,7 @@ def make_corrector3d(mesh, *, dx, rho0, c, gamma, depth, amp=1.0):
     from jax.sharding import PartitionSpec as P
     from luna.utils.halo_exchange_shardmap import make_halo_shardmap
     from luna.utils.shmap import shard_map
+
     halo = make_halo_shardmap(mesh, 3)
     R = int(depth) + 1
 
@@ -194,16 +220,20 @@ def make_corrector3d(mesh, *, dx, rho0, c, gamma, depth, amp=1.0):
 
 def save_corrector3d(path, params, *, rho0, c, amp):
     import numpy as np
-    arrs = {f"L{i}_{j}": np.asarray(x) for i, layer in enumerate(params)
-            for j, x in enumerate(layer)}
-    np.savez(path, rho0=rho0, c=c, amp=amp, depth=len(params),
-             nparts=len(params[0]), **arrs)
+
+    arrs = {
+        f"L{i}_{j}": np.asarray(x) for i, layer in enumerate(params) for j, x in enumerate(layer)
+    }
+    np.savez(path, rho0=rho0, c=c, amp=amp, depth=len(params), nparts=len(params[0]), **arrs)
 
 
 def load_corrector3d(path):
     """(params, dict(rho0, c, amp)) from save_corrector3d's .npz."""
     import numpy as np
+
     z = np.load(path)
-    params = [tuple(jnp.asarray(z[f"L{i}_{j}"]) for j in range(int(z["nparts"])))
-              for i in range(int(z["depth"]))]
+    params = [
+        tuple(jnp.asarray(z[f"L{i}_{j}"]) for j in range(int(z["nparts"])))
+        for i in range(int(z["depth"]))
+    ]
     return params, {k: float(z[k]) for k in ("rho0", "c", "amp")}

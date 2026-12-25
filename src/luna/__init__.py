@@ -12,23 +12,29 @@ the command line and the run scripts call. Your own initial state:
 costs nothing until one of these is touched, so a config file can import
 `luna.units` without pulling in JAX.
 """
+
 __all__ = ["Config", "run", "launch", "main", "conserved", "__version__"]
 
 
 def __getattr__(name):
     if name == "Config":
         from luna.template_config import Config
+
         return Config
     if name in ("run", "main"):
         import luna.main as m
+
         return getattr(m, name)
     if name == "__version__":
         from importlib.metadata import version
-        return version("luna-hydro")      # the installed distribution's version (pyproject.toml)
+
+        return version("luna-hydro")  # the installed distribution's version (pyproject.toml)
     if name == "conserved":
         from luna.ic_generation.user_ic import conserved
+
         return conserved
     if name == "launch":
         from luna.setup.cli import launch
+
         return launch
     raise AttributeError(f"module 'luna' has no attribute {name!r}")

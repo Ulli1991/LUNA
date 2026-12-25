@@ -55,8 +55,8 @@ def test_get_set_roundtrip_by_tag():
 
 def test_remove_frees_slot_keeps_other_tags_valid():
     s = _star_store()
-    tags = s.add(mass=np.array([1.0, 2.0, 3.0]))   # tags 0,1,2 in slots 0,1,2
-    s.remove(tags[1])                               # free slot 1
+    tags = s.add(mass=np.array([1.0, 2.0, 3.0]))  # tags 0,1,2 in slots 0,1,2
+    s.remove(tags[1])  # free slot 1
     assert s.n_active == 2
     assert s.active_tags().tolist() == [0, 2]
     # Surviving particles keep their data addressable by the same tags.
@@ -115,8 +115,8 @@ def test_no_recompile_across_add_remove_cycles():
             masses_seen.append(float(total_active_mass(s.arrays)))
 
     # Sanity: the kernel actually tracked the changing active mass.
-    assert masses_seen[0] == pytest.approx(1.0)        # one particle, mass 1
-    assert masses_seen[1] == pytest.approx(0.0)        # then removed
+    assert masses_seen[0] == pytest.approx(1.0)  # one particle, mass 1
+    assert masses_seen[1] == pytest.approx(0.0)  # then removed
     # The invariant: ONE compile despite all the add/remove churn.
     assert trace_count["n"] == 1
 
@@ -133,5 +133,4 @@ def test_jit_op_can_update_values_in_place():
         return {**arrays, "velocity": v}
 
     s.update_arrays(kick(s.arrays, jnp.array([1.0, 0.0, 0.0])))
-    np.testing.assert_allclose(s.get("velocity", tags),
-                               np.tile([1.0, 0.0, 0.0], (2, 1)))
+    np.testing.assert_allclose(s.get("velocity", tags), np.tile([1.0, 0.0, 0.0], (2, 1)))

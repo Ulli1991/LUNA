@@ -2,6 +2,7 @@
 (`sink_star_T_max`; Lewis et al. 2023 sec. 3.2, FLASH-Torch). A blocked
 sink's mean_cs is NaN: Torch's make_stars_from_sinks and LUNA's form_stars
 both skip it."""
+
 import os
 
 import numpy as np
@@ -21,12 +22,26 @@ PC = 3.085677581e18
 
 def _worker(T_max):
     cfg = _build_cfg_for_test(
-        test_problem="Sod-Shock-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0, gamma=5.0 / 3.0,
-        ORDER=1, LIMITER=0, GRAVITATIONAL_G=1.0, POISSON_BOUNDARY=0,
-        sink_star_mu=MU, sink_star_T_max=T_max,
-        units=UnitSystem(UnitLength_in_cm=PC, UnitMass_in_g=1.98892e33,
-                         UnitVelocity_in_cm_per_s=1.0e5))
+        test_problem="Sod-Shock-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=0,
+        GRAVITATIONAL_G=1.0,
+        POISSON_BOUNDARY=0,
+        sink_star_mu=MU,
+        sink_star_T_max=T_max,
+        units=UnitSystem(
+            UnitLength_in_cm=PC, UnitMass_in_g=1.98892e33, UnitVelocity_in_cm_per_s=1.0e5
+        ),
+    )
     w = LunaWorker(cfg)
     w.initialize_code()
     w.commit_parameters()
@@ -51,6 +66,7 @@ def _gas(w, T_near, T_far, r_near):
 
 def _sink_cs(w):
     from tests.test_coupling_sink_moments import _inject_sink
+
     _inject_sink(w, [0.5, 0.5, 0.5])
     tags = w.sync_sinks_from_carry()
     w.set_particle_pointers("sink")

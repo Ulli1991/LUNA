@@ -1,4 +1,5 @@
 """3D Sod shock tubes: a thin tube, and the AMR variant on the configured grid."""
+
 import jax.numpy as jnp
 
 from ._grid import local_range
@@ -21,9 +22,9 @@ def sod_shock_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     if x_slice is None and y_slice is None and z_slice is None:
         print("3D Sod Shock Tube Configuration:")
         print(f"  X-direction: Nx={Nx}, Lx={Lx:.6f}, dx={dx:.6f}")
-        print(f"  Y-direction: Ny={Ny}, Ly={Ly:.6f}, dy={Ly/Ny:.6f}")
-        print(f"  Z-direction: Nz={Nz}, Lz={Lz:.6f}, dz={Lz/Nz:.6f}")
-        print(f"  Total cells: {Nx*Ny*Nz:,}")
+        print(f"  Y-direction: Ny={Ny}, Ly={Ly:.6f}, dy={Ly / Ny:.6f}")
+        print(f"  Z-direction: Nz={Nz}, Lz={Lz:.6f}, dz={Lz / Nz:.6f}")
+        print(f"  Total cells: {Nx * Ny * Nz:,}")
 
     x_start, x_end = local_range(Nx, x_slice)
 
@@ -65,6 +66,7 @@ def sod_shock_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
 def sod_shock_3d_amr(cfg, x_slice=None, y_slice=None, z_slice=None):
     """U for a Sod shock along x on the grid as configured (Ny/Nz must fit the AMR blocks)."""
     import jax.numpy as jnp
+
     Nx, Ny, Nz = cfg.Nx, cfg.Ny, cfg.Nz
     Lx, gamma = cfg.Lx, cfg.gamma
     xs, xe = local_range(Nx, x_slice)

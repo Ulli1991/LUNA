@@ -18,6 +18,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """M82-Disk-3D's parameters, cfg.problem."""
+
     M_gas: float = 0.25
     R_scale_kpc: float = 1.6
     R_trunc_kpc: float = 4.5
@@ -60,11 +61,14 @@ def _nfw_potential(R, z, M_200, c):
 def m82_disk_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     """U for the M82-like disk from cfg.problem and the m82_* potential."""
     if not cfg.units.is_enabled:
-        raise ValueError("m82_disk_3d requires cfg.units enabled (its parameters are kpc, 1e10 Msun, K, cm^-3).")
+        raise ValueError(
+            "m82_disk_3d requires cfg.units enabled (its parameters are kpc, 1e10 Msun, K, cm^-3)."
+        )
     from luna.sources.external_gravity import arepo_factors
     from luna.units import arepo_unit_system
+
     A, u = arepo_unit_system(), cfg.units
-    f_len, _ = arepo_factors(u)                    # code length -> kpc; every factor is 1.0 in Arepo units
+    f_len, _ = arepo_factors(u)  # code length -> kpc; every factor is 1.0 in Arepo units
 
     Nx, Ny, Nz = cfg.Nx, cfg.Ny, cfg.Nz
     gamma = cfg.gamma

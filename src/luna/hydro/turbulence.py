@@ -134,8 +134,9 @@ class OUDriver:
         pairs, pair_idx = np.unique(n_np[:, 1:], axis=0, return_inverse=True)
         self.kx = jnp.asarray(k_vec_np[:, 0], dtype=self.dtype)
         self.pair_of_mode = jnp.asarray(np.eye(len(pairs))[pair_idx.ravel()], dtype=self.dtype)
-        self.k_pair = jnp.asarray(2.0 * np.pi * pairs / np.array([self.cfg.Ly, self.cfg.Lz]),
-                                  dtype=self.dtype)
+        self.k_pair = jnp.asarray(
+            2.0 * np.pi * pairs / np.array([self.cfg.Ly, self.cfg.Lz]), dtype=self.dtype
+        )
 
     def init_state(self, key: jax.Array) -> jax.Array:
         """Draw steady-state amplitudes a ~ CN(0, P_k * sigma_k^2)."""
@@ -175,7 +176,9 @@ class OUDriver:
         k1, k2 = jax.random.split(key)
         eta_r = jax.random.normal(k1, (self.n_modes, 3), dtype=jnp.float32)
         eta_i = jax.random.normal(k2, (self.n_modes, 3), dtype=jnp.float32)
-        eta = ((eta_r + 1j * eta_i) / jnp.sqrt(2.0)).astype(b.dtype)   # weak decay/diffuse would keep complex64
+        eta = ((eta_r + 1j * eta_i) / jnp.sqrt(2.0)).astype(
+            b.dtype
+        )  # weak decay/diffuse would keep complex64
         return decay * b + diffuse * eta
 
     def amplitudes(self, b: jax.Array, sigma: jax.Array, zeta) -> jax.Array:
@@ -183,8 +186,9 @@ class OUDriver:
         P = zeta * (jnp.eye(3, dtype=self.dtype) - self.kk) + (1.0 - zeta) * self.kk
         return jnp.einsum("mij,mj->mi", P, b) * sigma[:, None]
 
-    def force_field(self, a: jax.Array, x: jax.Array, y: jax.Array, z: jax.Array,
-                    constrain=None) -> jax.Array:
+    def force_field(
+        self, a: jax.Array, x: jax.Array, y: jax.Array, z: jax.Array, constrain=None
+    ) -> jax.Array:
         """F(x) = 2 Re sum_k a_k exp(ik.x) on the grid x (x) y (x) z of 1D coordinates, shape (3, Nx, Ny, Nz)."""
         hi = jax.lax.Precision.HIGHEST
         pin = constrain or (lambda arr, kind: arr)
@@ -193,20 +197,34 @@ class OUDriver:
         cx, sx = jnp.cos(px), jnp.sin(px)
         S = self.pair_of_mode
         # G_p(x) = sum over the modes of pair p of a_k exp(i kx x), per component c.
-        Gr = (jnp.einsum("mp,mc,mx->cpx", S, ar, cx, precision=hi)
-              - jnp.einsum("mp,mc,mx->cpx", S, ai, sx, precision=hi))
-        Gi = (jnp.einsum("mp,mc,mx->cpx", S, ar, sx, precision=hi)
-              + jnp.einsum("mp,mc,mx->cpx", S, ai, cx, precision=hi))
-        pyz = (self.k_pair[:, 0, None, None] * y[None, :, None]
-               + self.k_pair[:, 1, None, None] * z[None, None, :])
+        Gr = jnp.einsum("mp,mc,mx->cpx", S, ar, cx, precision=hi) - jnp.einsum(
+            "mp,mc,mx->cpx", S, ai, sx, precision=hi
+        )
+        Gi = jnp.einsum("mp,mc,mx->cpx", S, ar, sx, precision=hi) + jnp.einsum(
+            "mp,mc,mx->cpx", S, ai, cx, precision=hi
+        )
+        pyz = (
+            self.k_pair[:, 0, None, None] * y[None, :, None]
+            + self.k_pair[:, 1, None, None] * z[None, None, :]
+        )
         Er, Ei = pin(jnp.cos(pyz), "yz"), pin(jnp.sin(pyz), "yz")
         Gr, Gi = pin(Gr, "x"), pin(Gi, "x")
-        F = 2.0 * (jnp.einsum("cpx,pyz->cxyz", Gr, Er, precision=hi)
-                   - jnp.einsum("cpx,pyz->cxyz", Gi, Ei, precision=hi))
+        F = 2.0 * (
+            jnp.einsum("cpx,pyz->cxyz", Gr, Er, precision=hi)
+            - jnp.einsum("cpx,pyz->cxyz", Gi, Ei, precision=hi)
+        )
         return pin(F, "xyz")
 
-    def apply(self, U: jax.Array, a: jax.Array, dt: float, x: jax.Array, y: jax.Array,
-              z: jax.Array, constrain=None) -> jax.Array:
+    def apply(
+        self,
+        U: jax.Array,
+        a: jax.Array,
+        dt: float,
+        x: jax.Array,
+        y: jax.Array,
+        z: jax.Array,
+        constrain=None,
+    ) -> jax.Array:
         """Add rho F dt to the 3D momentum and the consistent (rho v).F dt + rho|F|^2 dt^2/2 to E."""
         rho = U[0]
         mx, my, mz = U[1], U[2], U[3]

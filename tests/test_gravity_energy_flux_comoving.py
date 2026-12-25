@@ -4,6 +4,7 @@ statement d(E~ + W~) = (ds / 2)(W~0 / s0 + W~1 / s1) hold per step to the Poisso
 1/2 s sum (rho~ - <rho~>) psi dV from LUNA's own psi (the trapezoid of W~ d ln a, Layzer 1963, Irvine 1961). Gated
 on the top-hat (tests/test_cosmo_tophat_collapse.py), the Zel'dovich pancake's adiabatic temperature T a^2 = K
 rho~^(gamma - 1) and gas + dark matter."""
+
 import functools
 from dataclasses import replace
 
@@ -37,7 +38,9 @@ def ledger(cfg, U0, a_end, dm=None, snaps=()):
     kind = run_kind(cfg)
     layout = decomposition(cfg, kind)
     mesh, _ = build_mesh(cfg, layout, kind)
-    physics = assemble(cfg, mesh, kind, layout, Initial(cfg=cfg, U=np.asarray(U0), dm=dm), is_main=False)
+    physics = assemble(
+        cfg, mesh, kind, layout, Initial(cfg=cfg, U=np.asarray(U0), dm=dm), is_main=False
+    )
     grav = physics.gravity
     dV = (cfg.Lx / cfg.Nx) ** 3
     added = [0.0]
@@ -49,17 +52,20 @@ def ledger(cfg, U0, a_end, dm=None, snaps=()):
         def f(*a):
             out = fn(*a)
             U_in, U_out = a[0], out
-            if hasattr(out, "U"):                       # a stage half: (state, h, dt) -> state
+            if hasattr(out, "U"):  # a stage half: (state, h, dt) -> state
                 U_in, U_out = a[0].U, out.U
             added[0] += total_e(U_out) - total_e(U_in)
             return out
+
         return f
+
     physics.projections[:] = [tracked(p) for p in physics.projections]
     for st in physics.stages:
         if st.name == "comoving_energy":
             st.before, st.after = tracked(st.before), tracked(st.after)
-    state = initial_state(Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), physics.hydro.sharding), dm=dm),
-                          physics)
+    state = initial_state(
+        Initial(cfg=cfg, U=jax.device_put(jnp.asarray(U0), physics.hydro.sharding), dm=dm), physics
+    )
     state = grav.init(state)
 
     def parts(state):
@@ -68,7 +74,11 @@ def ledger(cfg, U0, a_end, dm=None, snaps=()):
             return rho, 0.0, None
         d = state.species["dm"]
         act = jnp.asarray(d.active) > 0
-        kdm = 0.5 * float(jnp.sum(jnp.where(act, jnp.asarray(d.mass) * jnp.sum(jnp.asarray(d.p) ** 2, axis=1), 0.0)))
+        kdm = 0.5 * float(
+            jnp.sum(
+                jnp.where(act, jnp.asarray(d.mass) * jnp.sum(jnp.asarray(d.p) ** 2, axis=1), 0.0)
+            )
+        )
         rdm = grav.deposit_of(state, "dm")
         return rho + rdm, kdm, rdm
 
@@ -103,8 +113,16 @@ def ledger(cfg, U0, a_end, dm=None, snaps=()):
         w_prev, s_prev, psi_prev = w, s, state.psi
         if state.t == target and a_t != a_end:
             at[a_t] = np.asarray(state.U)
-    return dict(snaps=at, li=worst, own=worst_own, booked=added[0] / abs(w_prev), moved=moved / abs(w_prev),
-                U=np.asarray(state.U), W=w_prev, steps=int(state.step))
+    return dict(
+        snaps=at,
+        li=worst,
+        own=worst_own,
+        booked=added[0] / abs(w_prev),
+        moved=moved / abs(w_prev),
+        U=np.asarray(state.U),
+        W=w_prev,
+        steps=int(state.step),
+    )
 
 
 def tophat_cfg(N, energy="flux", tol=1e-4, **kw):
@@ -120,7 +138,7 @@ def tophat(N, a_end, energy="flux", tol=1e-4, **kw):
     out = ledger(tophat_cfg(N, energy, tol, **dict(kw)), U0, a_end)
     U = out["U"]
     eth = U[-1] - 0.5 * (U[1] ** 2 + U[2] ** 2 + U[3] ** 2) / U[0]
-    r = np.sqrt((X ** 2).sum(0))
+    r = np.sqrt((X**2).sum(0))
     floor = 1.5 * TH.P0
     out["eth_igm"] = float(eth[r > 2 * TH.R0].mean() / floor)
     core = U[0] > 2.0
@@ -129,16 +147,16 @@ def tophat(N, a_end, energy="flux", tol=1e-4, **kw):
 
 
 def report(tag, o):
-    print(f"MEASURED {tag}: LI per-step max |res|/|W| {o['li']:.3e}, floors+comoving booked/|W| {o['booked']:.3e}, "
-          f"flux_moved/|W| {o['moved']:.3e}, e_th/(1.5 P0) IGM {o['eth_igm']:.4g} core {o['eth_core']:.4g}, "
-          f"steps {o['steps']}")
-
-
+    print(
+        f"MEASURED {tag}: LI per-step max |res|/|W| {o['li']:.3e}, floors+comoving booked/|W| {o['booked']:.3e}, "
+        f"flux_moved/|W| {o['moved']:.3e}, e_th/(1.5 P0) IGM {o['eth_igm']:.4g} core {o['eth_core']:.4g}, "
+        f"steps {o['steps']}"
+    )
 
 
 # ---- CPU: 16^3 to a = 0.03 (the identity is per step; the resolution does not enter) ----------------------------
 CPU_N, CPU_A = 16, 0.03
-CPU_LI = 2.7e-11                 # tol 1e-10: 2.05e-11 (CPU-8, job 31401057)
+CPU_LI = 2.7e-11  # tol 1e-10: 2.05e-11 (CPU-8, job 31401057)
 
 
 def test_comoving_flux_layzer_irvine_per_step():
@@ -159,6 +177,7 @@ def test_comoving_kick_misses_the_flux_bound_gpu():
 def test_comoving_flux_is_explicit_only():
     """'auto' stays 'kick' on a comoving clock (not validated as the default); an explicit 'flux' runs."""
     from luna.setup.gravity_energy import resolve_gravity_energy
+
     cfg = tophat_cfg(CPU_N)
     assert resolve_gravity_energy(replace(cfg, gravity_energy="auto")) == "kick"
     assert resolve_gravity_energy(cfg) == "flux"
@@ -180,6 +199,7 @@ def test_comoving_flux_close_sharded_is_one_device():
     from luna.setup.hydro import build_hydro
     from luna.setup.mesh import DENSE
     from luna.setup.run_kind import GAS
+
     if len(jax.devices()) < 8:
         pytest.skip("needs 8 devices (runs on CPU-8)")
     n = 16
@@ -188,17 +208,25 @@ def test_comoving_flux_close_sharded_is_one_device():
     rng = np.random.default_rng(5)
     host = [rng.standard_normal((n, n, n)) for _ in range(2)]
     out = []
-    for mesh in (Mesh(np.array(jax.devices()[:1]).reshape(1, 1, 1), ("x", "y", "z")),
-                 Mesh(np.array(jax.devices()[:8]).reshape(2, 2, 2), ("x", "y", "z"))):
+    for mesh in (
+        Mesh(np.array(jax.devices()[:1]).reshape(1, 1, 1), ("x", "y", "z")),
+        Mesh(np.array(jax.devices()[:8]).reshape(2, 2, 2), ("x", "y", "z")),
+    ):
         hyd = build_hydro(cfg, mesh, is_main=False)
         b = build_gravity(cfg, mesh, GAS, DENSE, make_clock(cfg), is_main=False).backend
         U1, F = hyd.step_flux(jax.device_put(U, hyd.sharding), 1e-3)
-        psi0, psi1 = (jax.device_put(jnp.asarray(a), NamedSharding(mesh, P("x", "y", "z"))) for a in host)
-        U2, moved = b.close_flux(U1, b.grad(psi1, 2), 2.0, 5e-4, psi0, psi1, 1.0, F, 0.0 * psi0, 1e-3)
+        psi0, psi1 = (
+            jax.device_put(jnp.asarray(a), NamedSharding(mesh, P("x", "y", "z"))) for a in host
+        )
+        U2, moved = b.close_flux(
+            U1, b.grad(psi1, 2), 2.0, 5e-4, psi0, psi1, 1.0, F, 0.0 * psi0, 1e-3
+        )
         out.append((np.asarray(U1), np.asarray(U2), float(moved)))
     assert np.array_equal(out[0][0], out[1][0])
     rel = np.abs(out[0][1] - out[1][1]).max() / np.abs(out[0][1]).max()
-    print(f"MEASURED comoving flux close sharded, limiter moved {out[0][2]:.3g}: max rel diff {rel:.2g}")
+    print(
+        f"MEASURED comoving flux close sharded, limiter moved {out[0][2]:.3g}: max rel diff {rel:.2g}"
+    )
     assert out[0][2] > 0.0 and rel < 1e-14
 
 
@@ -229,14 +257,18 @@ GPU32_LI = {"old": 1.3e-5, "gamma": 2.7e-11}
 def test_comoving_flux_old_potential_misses_gpu(monkeypatch):
     """Teeth: the proper-time face potential (s0 psi0 + s1 psi1)/2 on the comoving run leaves O(ds dpsi) per step."""
     import luna.gravity.backend as backend
+
     real = backend.flux_work_body
 
     def proper_formula(*a, comoving=False, **k):
         return real(*a, **k)
+
     monkeypatch.setattr(backend, "flux_work_body", proper_formula)
     U0, _ = TH.ic(32, TH.tophat())
     o = ledger(tophat_cfg(32, "flux", 1e-10), U0, GPU32_A)
-    print(f"MEASURED tophat flux old Phibar N=32 a={GPU32_A} tol=1e-10 per-step LI |res|/|W| {o['li']:.3e}")
+    print(
+        f"MEASURED tophat flux old Phibar N=32 a={GPU32_A} tol=1e-10 per-step LI |res|/|W| {o['li']:.3e}"
+    )
     check("tophat flux old Phibar N=32 per-step LI |res|/|W|", o["li"], GPU32_LI["old"], lower=True)
 
 
@@ -253,17 +285,41 @@ def pancake_cfg(N, energy, **kw):
     """The pancake of scripts/cosmo/run_pancake.py (a_i 0.3, caustic 1.5, cs 1 % of the peak v~), floor 1e-3 K."""
     from luna.cosmology import Cosmology
     from luna.ic_generation import zeldovich
+
     a_i, a_c, cs_frac = 0.3, 1.5, 1.0e-2
     cs0 = cs_frac * Cosmology(Omega_m=1.0, Omega_L=0.0).dadtau(a_i, 1.0) / (a_c * 2 * np.pi)
-    K = cs0 ** 2 / (5.0 / 3.0)
-    return accuracy_cfg(**{**dict(
-        test_problem="Zeldovich-Pancake", SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0,
-        gamma=5.0 / 3.0, BOUNDARY=0, CosmologicalIntegration=True, cosmo_Omega_m=1.0, cosmo_Omega_L=0.0,
-        cosmo_H0=1.0, a_init=a_i, a_end=1.0, cosmo_p_floor=1e-3 * K, gravity_energy=energy,
-        problem=zeldovich.Params(a_caustic=a_c, cs_frac=cs_frac)), **kw}), K
+    K = cs0**2 / (5.0 / 3.0)
+    return accuracy_cfg(
+        **{
+            **dict(
+                test_problem="Zeldovich-Pancake",
+                SPATIAL_DIMENSION=3,
+                Nx=N,
+                Ny=N,
+                Nz=N,
+                Lx=1.0,
+                Ly=1.0,
+                Lz=1.0,
+                gamma=5.0 / 3.0,
+                BOUNDARY=0,
+                CosmologicalIntegration=True,
+                cosmo_Omega_m=1.0,
+                cosmo_Omega_L=0.0,
+                cosmo_H0=1.0,
+                a_init=a_i,
+                a_end=1.0,
+                cosmo_p_floor=1e-3 * K,
+                gravity_energy=energy,
+                problem=zeldovich.Params(a_caustic=a_c, cs_frac=cs_frac),
+            ),
+            **kw,
+        }
+    ), K
 
 
-A_CROSS = 1.5       # rho~ = 1 / (1 - (a / a_c) cos k q): shell crossing at a = a_caustic (zeldovich.exact)
+A_CROSS = (
+    1.5  # rho~ = 1 / (1 - (a / a_c) cos k q): shell crossing at a = a_caustic (zeldovich.exact)
+)
 
 
 def entropy_error(U, K):
@@ -278,6 +334,7 @@ def pancake(N, energy, a_end=1.0, dm=False, tol=1e-4):
     """(entropy L1 at a_end, max, the ledger dict with 'pre': the entropy (L1, max) at 0.5 A_CROSS); dm: + DM."""
     from luna.ic_generation.ic import initial_conditions
     from luna.setup.state import Particles
+
     kw = dict(run="gas+dm") if dm else {}
     if tol < 1e-6:
         kw.update(gravity_warm_max_cycles=40)
@@ -286,6 +343,7 @@ def pancake(N, energy, a_end=1.0, dm=False, tol=1e-4):
     parts = None
     if dm:
         from scripts.cosmo.run_pancake_coupled import dm_zeldovich_ic
+
         parts = Particles(*dm_zeldovich_ic(cfg))
     o = ledger(cfg, U0, a_end, dm=parts, snaps=(0.5 * A_CROSS,))
     if 0.5 * A_CROSS in o["snaps"]:
@@ -295,8 +353,14 @@ def pancake(N, energy, a_end=1.0, dm=False, tol=1e-4):
 
 # L1 at a = 0.75 (A100, job 31406590): kick 275, 75.3, 19.3; flux 1246, 408, 38.3 at 16, 32, 64 (a = 1: kick 926,
 # 266, 71; flux 3745, 976, 225). Both converge; flux heats the cold flow 2-5x more (e_th ~ 2e-4 of K~)
-PANCAKE = {("kick", 16): 360.0, ("kick", 32): 98.0, ("kick", 64): 25.0,
-           ("flux", 16): 1620.0, ("flux", 32): 530.0, ("flux", 64): 50.0}
+PANCAKE = {
+    ("kick", 16): 360.0,
+    ("kick", 32): 98.0,
+    ("kick", 64): 25.0,
+    ("flux", 16): 1620.0,
+    ("flux", 32): 530.0,
+    ("flux", 64): 50.0,
+}
 
 
 @gpu_only
@@ -307,16 +371,24 @@ def test_pancake_adiabatic_temperature_gpu():
         for n in (16, 32, 64):
             l1, mx, o = pancake(n, e, 1.0)
             pre = o["pre"]
-            print(f"MEASURED pancake {e} N={n} a={0.5 * A_CROSS:g} |T a^2 / K rho~^(2/3) - 1| L1 {pre[0]:.3e} max "
-                  f"{pre[1]:.3e}; a=1 L1 {l1:.3e} max {mx:.3e}; LI per-step {o['li']:.3e}, moved/|W| {o['moved']:.3e}, "
-                  f"floor booked/|W| {o['booked']:.3e}")
+            print(
+                f"MEASURED pancake {e} N={n} a={0.5 * A_CROSS:g} |T a^2 / K rho~^(2/3) - 1| L1 {pre[0]:.3e} max "
+                f"{pre[1]:.3e}; a=1 L1 {l1:.3e} max {mx:.3e}; LI per-step {o['li']:.3e}, moved/|W| {o['moved']:.3e}, "
+                f"floor booked/|W| {o['booked']:.3e}"
+            )
     for e in ("kick", "flux"):
         for n in (16, 32, 64):
-            check(f"pancake {e} N={n} a={0.5 * A_CROSS:g} entropy L1", pancake(n, e, 1.0)[2]["pre"][0], PANCAKE[e, n])
+            check(
+                f"pancake {e} N={n} a={0.5 * A_CROSS:g} entropy L1",
+                pancake(n, e, 1.0)[2]["pre"][0],
+                PANCAKE[e, n],
+            )
 
 
 # ---- gas + dark matter: the gas part exact, the particles keep their own budget (as tests/test_gravity_energy_flux)
-GASDM_BOUND = 2.1e-11         # tol 1e-10: 1.64e-11, kick 3.17e-3, particles' own 3.8e-4 (A100, job 31404544)
+GASDM_BOUND = (
+    2.1e-11  # tol 1e-10: 1.64e-11, kick 3.17e-3, particles' own 3.8e-4 (A100, job 31404544)
+)
 
 
 @gpu_only
@@ -325,7 +397,9 @@ def test_gas_dm_comoving_flux_gpu():
     own budget (sum dK_dm + sum drho_dm Phibar dV) closes to the solve; the kick misses it."""
     _, _, o = pancake(32, "flux", 0.6, dm=True, tol=1e-10)
     _, _, k = pancake(32, "kick", 0.6, dm=True, tol=1e-10)
-    print(f"MEASURED gas+dm pancake N=32 flux LI-own {o['li']:.3e} (own {o['own']:.3e}), "
-          f"kick LI-own {k['li']:.3e} (own {k['own']:.3e})")
+    print(
+        f"MEASURED gas+dm pancake N=32 flux LI-own {o['li']:.3e} (own {o['own']:.3e}), "
+        f"kick LI-own {k['li']:.3e} (own {k['own']:.3e})"
+    )
     check("gas+dm comoving flux N=32 |LI res - particles' own| / |W|", o["li"], GASDM_BOUND)
     assert k["li"] > 100 * GASDM_BOUND

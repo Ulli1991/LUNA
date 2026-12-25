@@ -2,6 +2,7 @@
 
 Use these instead of eager jnp.sum/max on sharded arrays; see docs/RUNNING.md (Multi-process rules).
 """
+
 from functools import partial
 
 import jax
@@ -16,8 +17,10 @@ _JOIN = {"sum": jax.lax.psum, "max": jax.lax.pmax, "min": jax.lax.pmin}
 
 
 def _mesh_key(mesh):
-    return (tuple(sorted((k, int(v)) for k, v in mesh.shape.items())),
-            tuple(str(d) for d in mesh.devices.flat))
+    return (
+        tuple(sorted((k, int(v)) for k, v in mesh.shape.items())),
+        tuple(str(d) for d in mesh.devices.flat),
+    )
 
 
 def _build(mesh, spec, op):

@@ -30,9 +30,9 @@ def _units():
         "time": gus.time,
         "length": gus.length,
         "speed": gus.speed,
-        "area": gus.length ** 2,
-        "rate": gus.time ** -1,
-        "photon_energy": gus.mass * gus.length ** 2 * gus.time ** -2,
+        "area": gus.length**2,
+        "rate": gus.time**-1,
+        "photon_energy": gus.mass * gus.length**2 * gus.time**-2,
         "mass_rate": gus.mass / gus.time,
     }
 
@@ -56,23 +56,33 @@ class LunaImplementation:
         return 0
 
     # Config fields that must be ints (set_config_value marshals float64).
-    _INT_PARAMS = {"Nx", "Ny", "Nz", "SPATIAL_DIMENSION", "ORDER", "LIMITER",
-                   "BOUNDARY", "POISSON_BOUNDARY"}
+    _INT_PARAMS = {
+        "Nx",
+        "Ny",
+        "Nz",
+        "SPATIAL_DIMENSION",
+        "ORDER",
+        "LIMITER",
+        "BOUNDARY",
+        "POISSON_BOUNDARY",
+    }
 
     def initialize_code(self):
         from luna.template_config import Config
-        kwargs = {k: (int(v) if k in self._INT_PARAMS else v)
-                  for k, v in self._params.items()}
+
+        kwargs = {k: (int(v) if k in self._INT_PARAMS else v) for k, v in self._params.items()}
         kwargs.update(self._strings)
         from luna.setup.cli import apply
         from luna.setup.user_config import check_names, translate
-        kwargs = translate(kwargs)          # old flat keys (cloud_*, ...), for one release
+
+        kwargs = translate(kwargs)  # old flat keys (cloud_*, ...), for one release
         check_names([k for k in kwargs if not k.startswith("problem.")])
         # $LUNA_CONFIG: a config file loaded as main.py would; values set
         # through set_config_value/string override it.
         base = os.environ.get("LUNA_CONFIG")
         if base:
             from luna.setup.cli import load_config
+
             # A named config means LUNA owns the problem, so build its ICs.
             return self._boot(apply(load_config(base), kwargs), build_ic=True)
         # The orchestrator fills the grid, but `assemble` still builds ICs and
@@ -83,6 +93,7 @@ class LunaImplementation:
 
     def _boot(self, cfg, build_ic=False):
         from amuse_luna.worker import LunaWorker
+
         self._worker = LunaWorker(cfg)
         return self._worker.initialize_code(build_ic=build_ic)
 
@@ -135,24 +146,24 @@ class LunaImplementation:
         _, mx, my, mz, en = self._worker.get_grid_state(i, j, k)
         return self._worker.set_grid_state(i, j, k, rho, mx, my, mz, en)
 
-    def get_grid_momentum_density(self, i, j, k, index_of_grid,
-                                  rhovx, rhovy, rhovz, number_of_points):
+    def get_grid_momentum_density(
+        self, i, j, k, index_of_grid, rhovx, rhovy, rhovz, number_of_points
+    ):
         _, mx, my, mz, _ = self._worker.get_grid_state(i, j, k)
         rhovx.value, rhovy.value, rhovz.value = mx, my, mz
         return 0
 
-    def set_grid_momentum_density(self, i, j, k, rhovx, rhovy, rhovz,
-                                  index_of_grid, number_of_points):
+    def set_grid_momentum_density(
+        self, i, j, k, rhovx, rhovy, rhovz, index_of_grid, number_of_points
+    ):
         rho, _, _, _, en = self._worker.get_grid_state(i, j, k)
         return self._worker.set_grid_state(i, j, k, rho, rhovx, rhovy, rhovz, en)
 
-    def get_grid_energy_density(self, i, j, k, index_of_grid, en,
-                                number_of_points):
+    def get_grid_energy_density(self, i, j, k, index_of_grid, en, number_of_points):
         en.value = self._worker.get_grid_state(i, j, k)[4]
         return 0
 
-    def set_grid_energy_density(self, i, j, k, en, index_of_grid,
-                                number_of_points):
+    def set_grid_energy_density(self, i, j, k, en, index_of_grid, number_of_points):
         rho, mx, my, mz, _ = self._worker.get_grid_state(i, j, k)
         return self._worker.set_grid_state(i, j, k, rho, mx, my, mz, en)
 
@@ -308,24 +319,41 @@ class LunaImplementation:
         mean_cs.value = self._worker.get_sink_mean_cs(tag)
         return 0
 
-    def form_stars(self, sink_rad, min_imf_mass, max_imf_mass, sample_imf_mass,
-                   sample_imf_bins, sum_small, m_small, n_formed):
+    def form_stars(
+        self,
+        sink_rad,
+        min_imf_mass,
+        max_imf_mass,
+        sample_imf_mass,
+        sample_imf_bins,
+        sum_small,
+        m_small,
+        n_formed,
+    ):
         n_formed.value = self._worker.form_stars(
-            sink_rad, min_imf_mass, max_imf_mass, sample_imf_mass,
-            int(sample_imf_bins), bool(sum_small), m_small)
+            sink_rad,
+            min_imf_mass,
+            max_imf_mass,
+            sample_imf_mass,
+            int(sample_imf_bins),
+            bool(sum_small),
+            m_small,
+        )
         return 0
 
     def get_sink_state(self, tag, mass, x, y, z, vx, vy, vz, mean_cs, n):
-        (mass.value, x.value, y.value, z.value, vx.value, vy.value, vz.value,
-         mean_cs.value) = self._worker.get_sink_state(tag)
+        (mass.value, x.value, y.value, z.value, vx.value, vy.value, vz.value, mean_cs.value) = (
+            self._worker.get_sink_state(tag)
+        )
         return 0
 
     # -- photoionisation: the stars Torch owns, driving LUNA's M1 -----------
     def set_ionizing_sources(self, x, y, z, rate, active, n):
         self._worker.set_ionizing_sources(
-            np.stack([np.atleast_1d(x), np.atleast_1d(y),
-                      np.atleast_1d(z)], axis=1),
-            np.atleast_1d(rate), np.atleast_1d(active))
+            np.stack([np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z)], axis=1),
+            np.atleast_1d(rate),
+            np.atleast_1d(active),
+        )
         return 0
 
     def get_ionizing_photon_rate(self, rate):
@@ -835,8 +863,7 @@ class Luna(InCodeComponentImplementation):
     # -- shapes Torch expects: (n, 3), or a flat (3,) for one tag, as FLASH.
     def _three_vector(self, columns):
         x, y, z = columns
-        out = np.stack([np.atleast_1d(c.value_in(c.unit)) for c in (x, y, z)],
-                       axis=1) | x.unit
+        out = np.stack([np.atleast_1d(c.value_in(c.unit)) for c in (x, y, z)], axis=1) | x.unit
         return out.flatten() if not hasattr(x.number, "__len__") else out
 
     def get_particle_position(self, tags):
@@ -865,79 +892,279 @@ class Luna(InCodeComponentImplementation):
 
         # -- time and the run's control values -------------------------------
         handler.add_method("evolve_model", (time,), (err,))
-        handler.add_method("get_time", (), (time, err,))
-        handler.add_method("get_timestep", (), (time, err,))
-        handler.add_method("get_end_time", (), (time, err,))
-        handler.add_method("get_current_step", (), (nounit, err,))
-        handler.add_method("get_max_num_steps", (), (nounit, err,))
+        handler.add_method(
+            "get_time",
+            (),
+            (
+                time,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_timestep",
+            (),
+            (
+                time,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_end_time",
+            (),
+            (
+                time,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_current_step",
+            (),
+            (
+                nounit,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_max_num_steps",
+            (),
+            (
+                nounit,
+                err,
+            ),
+        )
 
         # -- the grid ---------------------------------------------------------
-        handler.add_method("get_position_of_index",
-                           (index, index, index, index),
-                           (length, length, length, err,))
-        handler.add_method("get_index_of_position", (length, length, length),
-                           (index, index, index, err,))
-        handler.add_method("get_grid_state", (index, index, index, index),
-                           (density, momentum, momentum, momentum, energy, err,))
-        handler.add_method("set_grid_state",
-                           (index, index, index, index,
-                            density, momentum, momentum, momentum, energy),
-                           (err,))
-        handler.add_method("get_grid_density", (index, index, index, index),
-                           (density, err,))
-        handler.add_method("get_grid_momentum_density",
-                           (index, index, index, index),
-                           (momentum, momentum, momentum, err,))
-        handler.add_method("get_grid_energy_density",
-                           (index, index, index, index), (energy, err,))
+        handler.add_method(
+            "get_position_of_index",
+            (index, index, index, index),
+            (
+                length,
+                length,
+                length,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_index_of_position",
+            (length, length, length),
+            (
+                index,
+                index,
+                index,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_grid_state",
+            (index, index, index, index),
+            (
+                density,
+                momentum,
+                momentum,
+                momentum,
+                energy,
+                err,
+            ),
+        )
+        handler.add_method(
+            "set_grid_state",
+            (index, index, index, index, density, momentum, momentum, momentum, energy),
+            (err,),
+        )
+        handler.add_method(
+            "get_grid_density",
+            (index, index, index, index),
+            (
+                density,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_grid_momentum_density",
+            (index, index, index, index),
+            (
+                momentum,
+                momentum,
+                momentum,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_grid_energy_density",
+            (index, index, index, index),
+            (
+                energy,
+                err,
+            ),
+        )
 
         # -- gravity ----------------------------------------------------------
-        handler.add_method("get_gravity_at_point",
-                           (length, length, length, length),
-                           (acc, acc, acc, err,))
-        handler.add_method("get_potential_at_point",
-                           (length, length, length, length), (potential, err,))
+        handler.add_method(
+            "get_gravity_at_point",
+            (length, length, length, length),
+            (
+                acc,
+                acc,
+                acc,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_potential_at_point",
+            (length, length, length, length),
+            (
+                potential,
+                err,
+            ),
+        )
         handler.add_method("get_gravity_gas_on_particles", (time, nounit), (err,))
         handler.add_method("get_gravity_particles_on_gas", (time, nounit), (err,))
 
         # -- particles ---------------------------------------------------------
         handler.add_method("set_particle_pointers", (nounit,), (err,))
-        handler.add_method("get_number_of_particles", (), (nounit, err,))
-        handler.add_method("add_particles", (length, length, length),
-                           (nounit, err,))
+        handler.add_method(
+            "get_number_of_particles",
+            (),
+            (
+                nounit,
+                err,
+            ),
+        )
+        handler.add_method(
+            "add_particles",
+            (length, length, length),
+            (
+                nounit,
+                err,
+            ),
+        )
         handler.add_method("remove_particles", (nounit,), (err,))
-        handler.add_method("new_particle", (length, length, length),
-                           (nounit, err,))
+        handler.add_method(
+            "new_particle",
+            (length, length, length),
+            (
+                nounit,
+                err,
+            ),
+        )
         handler.add_method("delete_particle", (nounit,), (err,))
-        handler.add_method("get_particle_position_array", (index,),
-                           (length, length, length, err,))
-        handler.add_method("set_particle_position",
-                           (index, length, length, length), (err,))
-        handler.add_method("get_particle_velocity_array", (index,),
-                           (speed, speed, speed, err,))
-        handler.add_method("set_particle_velocity",
-                           (index, speed, speed, speed), (err,))
-        handler.add_method("get_particle_mass", (index,), (mass, err,))
+        handler.add_method(
+            "get_particle_position_array",
+            (index,),
+            (
+                length,
+                length,
+                length,
+                err,
+            ),
+        )
+        handler.add_method("set_particle_position", (index, length, length, length), (err,))
+        handler.add_method(
+            "get_particle_velocity_array",
+            (index,),
+            (
+                speed,
+                speed,
+                speed,
+                err,
+            ),
+        )
+        handler.add_method("set_particle_velocity", (index, speed, speed, speed), (err,))
+        handler.add_method(
+            "get_particle_mass",
+            (index,),
+            (
+                mass,
+                err,
+            ),
+        )
         handler.add_method("set_particle_mass", (index, mass), (err,))
-        handler.add_method("get_particle_tags", (index,), (nounit, err,))
-        handler.add_method("get_new_tags", (index,), (nounit, err,))
-        handler.add_method("get_number_of_new_tags", (), (nounit, err,))
-        handler.add_method("get_sink_mean_cs", (index,), (speed, err,))
-        handler.add_method("form_stars", (length, mass, mass, mass, nounit, nounit, mass),
-                           (nounit, err,))
-        handler.add_method("get_sink_state", (index,),
-                           (mass, length, length, length, speed, speed, speed, speed, err,))
-        handler.add_method("set_ionizing_sources",
-                           (length, length, length, u["rate"], nounit), (err,))
-        handler.add_method("get_ionizing_photon_rate", (), (u["rate"], err,))
-        handler.add_method("energy_injection",
-                           (gus.energy, nounit, mass, length, length, length),
-                           (time, err,))
+        handler.add_method(
+            "get_particle_tags",
+            (index,),
+            (
+                nounit,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_new_tags",
+            (index,),
+            (
+                nounit,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_number_of_new_tags",
+            (),
+            (
+                nounit,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_sink_mean_cs",
+            (index,),
+            (
+                speed,
+                err,
+            ),
+        )
+        handler.add_method(
+            "form_stars",
+            (length, mass, mass, mass, nounit, nounit, mass),
+            (
+                nounit,
+                err,
+            ),
+        )
+        handler.add_method(
+            "get_sink_state",
+            (index,),
+            (
+                mass,
+                length,
+                length,
+                length,
+                speed,
+                speed,
+                speed,
+                speed,
+                err,
+            ),
+        )
+        handler.add_method(
+            "set_ionizing_sources", (length, length, length, u["rate"], nounit), (err,)
+        )
+        handler.add_method(
+            "get_ionizing_photon_rate",
+            (),
+            (
+                u["rate"],
+                err,
+            ),
+        )
+        handler.add_method(
+            "energy_injection",
+            (gus.energy, nounit, mass, length, length, length),
+            (
+                time,
+                err,
+            ),
+        )
 
         # everything torch_se parks between steps
         for attr, unit in PARKED_ATTRS.items():
             q = nounit if unit is None else u[unit]
-            handler.add_method("get_particle_" + attr, (index,), (q, err,))
+            handler.add_method(
+                "get_particle_" + attr,
+                (index,),
+                (
+                    q,
+                    err,
+                ),
+            )
             handler.add_method("set_particle_" + attr, (index, q), (err,))
 
 
@@ -946,12 +1173,14 @@ def _parked_impl(attr, reading):
     """In-worker get_/set_ forwarder for `attr`, built with exec so its parameter is named `attr`."""
     verb = "get" if reading else "set"
     name = "{}_particle_{}".format(verb, attr)
-    body = ("value.value = getattr(self._worker, name)(tag)\n        return 0"
-            if reading else
-            "return getattr(self._worker, name)(tag, value)")
-    src = ("def {name}(self, tag, {attr}, n):\n"
-           "        value = {attr}\n"
-           "        {body}\n").format(name=name, attr=attr, body=body)
+    body = (
+        "value.value = getattr(self._worker, name)(tag)\n        return 0"
+        if reading
+        else "return getattr(self._worker, name)(tag, value)"
+    )
+    src = ("def {name}(self, tag, {attr}, n):\n        value = {attr}\n        {body}\n").format(
+        name=name, attr=attr, body=body
+    )
     ns = {"name": name}
     exec(src, ns)
     return ns[name]
@@ -966,8 +1195,7 @@ def _parked_legacy(attr, reading):
         f = LegacyFunctionSpecification()
         f.must_handle_array = True
         f.addParameter("tag", dtype="int32", direction=f.IN)
-        f.addParameter(attr, dtype="float64",
-                       direction=f.OUT if reading else f.IN)
+        f.addParameter(attr, dtype="float64", direction=f.OUT if reading else f.IN)
         f.addParameter("n", dtype="int32", direction=f.LENGTH)
         f.result_type = "int32"
         return f
@@ -995,6 +1223,7 @@ def _nodelay_connections():
         return
     import socket
     from amuse.rfi import python_code
+
     plain = python_code.socket.create_connection
 
     def create_connection(*args, **kwargs):
@@ -1011,7 +1240,7 @@ def _nodelay_connections():
 
 try:
     _nodelay_connections()
-except Exception:                       # pragma: no cover - the worker still runs, slowly
+except Exception:  # pragma: no cover - the worker still runs, slowly
     pass
 
 
@@ -1034,9 +1263,12 @@ def _timed(name, fn):
             n_t[1] += time.perf_counter() - t0
             if name == "evolve_model":
                 top = sorted(CALL_TIMES.items(), key=lambda kv: -kv[1][1])[:8]
-                print("LUNA calls: " + "  ".join(f"{k} {n}x {t:.3f}s" for k, (n, t) in top),
-                      flush=True)
+                print(
+                    "LUNA calls: " + "  ".join(f"{k} {n}x {t:.3f}s" for k, (n, t) in top),
+                    flush=True,
+                )
                 CALL_TIMES.clear()
+
     return wrapper
 
 

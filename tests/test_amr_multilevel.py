@@ -33,19 +33,18 @@ def _face_bands(blk, g, bs):
     """The axis-aligned ghost bands + interior that the per-axis hydro actually
     reads (excludes corners). blk: (n_vars, bs+2g, bs+2g)."""
     return {
-        "interior": blk[:, g:g + bs, g:g + bs],
-        "-x": blk[:, 0:g, g:g + bs],
-        "+x": blk[:, g + bs:g + 2 * bs, g:g + bs][:, :g],
-        "-y": blk[:, g:g + bs, 0:g],
-        "+y": blk[:, g:g + bs, g + bs:g + 2 * bs][:, :, :g],
+        "interior": blk[:, g : g + bs, g : g + bs],
+        "-x": blk[:, 0:g, g : g + bs],
+        "+x": blk[:, g + bs : g + 2 * bs, g : g + bs][:, :g],
+        "-y": blk[:, g : g + bs, 0:g],
+        "+y": blk[:, g : g + bs, g + bs : g + 2 * bs][:, :, :g],
     }
 
 
 def test_sparse_coarse_fill_matches_dense():
     """Sparse gather (from ghosted coarse blocks) reproduces the dense-parent
     fill on the face ghost bands for an interior L0->L1 block."""
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(24, 24), block_shape=(8, 8),
-                    max_levels=2)
+    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(24, 24), block_shape=(8, 8), max_levels=2)
     g, bs = cfg.n_ghost, cfg.block_shape[0]
     W = smooth_W(cfg)
 
@@ -96,8 +95,7 @@ def test_driver_kh_runs_and_refines():
     shape. Reflux is on (the default): composite mass, energy, momentum to round-off."""
     from luna.amr import driver
 
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(32, 32), block_shape=(8, 8),
-                    max_levels=2)
+    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(32, 32), block_shape=(8, 8), max_levels=2)
     U0 = _kh_ic(cfg, GAMMA)
     levels = driver.build_hierarchy(U0, cfg, thresholds=[0.05, 0.05], capacities=[128, 256])
     assert int(levels[1].n_active) > 0, "level 1 should refine on the shear layers"
@@ -114,7 +112,7 @@ def test_driver_kh_runs_and_refines():
         assert bool(jnp.all(jnp.isfinite(lvl.data[: int(lvl.n_active)])))
 
     img = driver.composite_to_dense(levels, cfg)
-    assert img.shape == (4, 128, 128)                     # finest = 32 * 2**2
+    assert img.shape == (4, 128, 128)  # finest = 32 * 2**2
     check_conserved("amr kh 3 levels sync 5 steps composite", C0, img)
 
 
@@ -122,10 +120,12 @@ def _replace_base(h, U_new, cfg, periodic=True):
     """Swap a hierarchy's level-0 data for a new uniform field (keeps the rest);
     used to simulate the solution evolving between regrids."""
     from luna.amr import driver
+
     base = build_base_level(U_new, cfg)
     nbrs = find_face_neighbors(base.coords, base.n_active, 0, cfg, periodic=periodic)
-    L0 = driver.Level(base.data, base.coords, nbrs,
-                      -jnp.ones(base.data.shape[0], jnp.int32), base.n_active)
+    L0 = driver.Level(
+        base.data, base.coords, nbrs, -jnp.ones(base.data.shape[0], jnp.int32), base.n_active
+    )
     return (L0,) + tuple(h[1:])
 
 
@@ -134,14 +134,23 @@ def test_regrid_adds_and_removes_refinement():
     de-refines where the flow is smooth again, conserving mass."""
     from luna.amr import driver
 
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(32, 32), block_shape=(8, 8),
-                    max_levels=1)
-    feat = _kh_ic(cfg, GAMMA)                                   # sharp shear interfaces
+    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(32, 32), block_shape=(8, 8), max_levels=1)
+    feat = _kh_ic(cfg, GAMMA)  # sharp shear interfaces
     nx, ny = cfg.base_grid
     y = (np.arange(ny) + 0.5) / ny
-    smooth = prim_to_cons(jnp.asarray(np.stack([
-        1.5 + 0.05 * np.sin(2 * np.pi * y)[None, :] * np.ones((nx, 1)),
-        np.zeros((nx, ny)), np.zeros((nx, ny)), 2.5 * np.ones((nx, ny))])), GAMMA)
+    smooth = prim_to_cons(
+        jnp.asarray(
+            np.stack(
+                [
+                    1.5 + 0.05 * np.sin(2 * np.pi * y)[None, :] * np.ones((nx, 1)),
+                    np.zeros((nx, ny)),
+                    np.zeros((nx, ny)),
+                    2.5 * np.ones((nx, ny)),
+                ]
+            )
+        ),
+        GAMMA,
+    )
 
     thr = [0.1]
     # smooth start -> nothing to refine
@@ -169,6 +178,7 @@ def test_regrid_adds_and_removes_refinement():
 def test_subcycle_single_level_matches_sync():
     """With no refinement (max_levels=0) subcycling reduces to the plain step."""
     from luna.amr import driver
+
     cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(16, 16), block_shape=(8, 8), max_levels=0)
     U = _kh_ic(cfg, GAMMA)
     h = driver.build_hierarchy(U, cfg, thresholds=[])
@@ -185,6 +195,7 @@ def test_subcycle_multilevel_runs_and_conserves():
     which is exactly the work saved on the coarse levels. Runs finite; reflux is on
     (the default): composite mass, energy, momentum to round-off."""
     from luna.amr import driver
+
     cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(32, 32), block_shape=(8, 8), max_levels=2)
     U = _kh_ic(cfg, GAMMA)
     h = driver.build_hierarchy(U, cfg, thresholds=[0.05, 0.05])
@@ -192,24 +203,25 @@ def test_subcycle_multilevel_runs_and_conserves():
 
     dt_sync = float(driver.compute_dt(h, cfg, gamma=GAMMA, CFL=0.8))
     dt_base = float(driver.compute_dt_subcycle(h, cfg, gamma=GAMMA, CFL=0.8))
-    assert abs(dt_base / dt_sync - cfg.refinement_ratio ** cfg.max_levels) < 0.2
+    assert abs(dt_base / dt_sync - cfg.refinement_ratio**cfg.max_levels) < 0.2
 
     step = jax.jit(lambda s, d: driver.advance_subcycle(s, d, cfg, gamma=GAMMA))
     C0 = np.asarray(driver.composite_to_dense(h, cfg))
     for _ in range(8):
         h = step(h, dt_base)
     assert all(bool(jnp.all(jnp.isfinite(l.data[: int(l.n_active)]))) for l in h)
-    check_conserved("amr kh 3 levels subcycle 8 steps composite", C0, driver.composite_to_dense(h, cfg))
+    check_conserved(
+        "amr kh 3 levels subcycle 8 steps composite", C0, driver.composite_to_dense(h, cfg)
+    )
 
 
 def test_find_parent_slots():
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(24, 24), block_shape=(8, 8),
-                    max_levels=2)
+    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(24, 24), block_shape=(8, 8), max_levels=2)
     W = smooth_W(cfg)
     coarse = build_base_level(W, cfg)
-    flags = jnp.zeros(coarse.coords.shape[0], bool).at[4].set(True)   # block (1,1)
+    flags = jnp.zeros(coarse.coords.shape[0], bool).at[4].set(True)  # block (1,1)
     cc, _cd, na = build_children(coarse.coords, coarse.data, flags, level=0, cfg=cfg, max_parents=2)
     pslots = find_parent_slots(cc, coarse.coords, coarse.n_active, cfg)
     # every active child (coords // 2 == (1,1)) must resolve to coarse slot of (1,1).
     parent_slot = int(jnp.argmax(jnp.all(coarse.coords == jnp.array([1, 1]), axis=1)))
-    assert bool(jnp.all(pslots[:int(na)] == parent_slot))
+    assert bool(jnp.all(pslots[: int(na)] == parent_slot))

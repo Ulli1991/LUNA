@@ -1,6 +1,7 @@
 """Cost of carrying passive scalars through the Pallas hydro step: n_scalars = 0 vs 3, one GPU.
-    python tools/chem_coupled/bench_scalars.py --n 512 [--reps 10]
+python tools/chem_coupled/bench_scalars.py --n 512 [--reps 10]
 """
+
 import argparse
 import time
 
@@ -33,16 +34,40 @@ def main():
         X, Y, Z = jnp.meshgrid(x, x, x, indexing="ij")
         k = 2 * jnp.pi
         rho = 1.0 + 0.5 * jnp.sin(k * X) * jnp.cos(k * Y)
-        W = jnp.stack([rho, 0.3 * jnp.sin(k * Y), 0.3 * jnp.sin(k * Z), 0.3 * jnp.sin(k * X),
-                       1.0 + 0.1 * jnp.cos(k * Z)])
+        W = jnp.stack(
+            [
+                rho,
+                0.3 * jnp.sin(k * Y),
+                0.3 * jnp.sin(k * Z),
+                0.3 * jnp.sin(k * X),
+                1.0 + 0.1 * jnp.cos(k * Z),
+            ]
+        )
         U = prim_to_cons(W, 5.0 / 3.0)
         return U, jnp.stack([rho * 0.1, rho * 1e-3, rho * 1e-5])
+
     U, S = (jax.device_put(v, sh) for v in ic())
     dt = 0.2 * dx
     mk = lambda ns: create_muscl_hancock_modular_step(  # noqa: E731
-        make_halo_shardmap(mesh, 3), 5.0 / 3.0, 1, 0, dx, dx, dx, 1 / dx, 1 / dx, 1 / dx, 0, 3,
-        0.4, riemann_solver="hllc", use_shardmap=True, mesh=mesh, kernel="pallas",
-        n_scalars=ns)[1]
+        make_halo_shardmap(mesh, 3),
+        5.0 / 3.0,
+        1,
+        0,
+        dx,
+        dx,
+        dx,
+        1 / dx,
+        1 / dx,
+        1 / dx,
+        0,
+        3,
+        0.4,
+        riemann_solver="hllc",
+        use_shardmap=True,
+        mesh=mesh,
+        kernel="pallas",
+        n_scalars=ns,
+    )[1]
     for ns, call in ((0, lambda f: f(U, dt)), (3, lambda f: f(U, S, dt))):
         f = mk(ns)
         jax.block_until_ready(call(f))
@@ -52,8 +77,11 @@ def main():
             jax.block_until_ready(call(f))
             w.append(time.perf_counter() - t0)
         w = np.array(w) * 1e3
-        print(f"{n}^3 n_scalars={ns}: min {w.min():.2f} ms, median {np.median(w):.2f} ms "
-              f"({w.min() * 1e6 / n**3:.2f} ns/cell)", flush=True)
+        print(
+            f"{n}^3 n_scalars={ns}: min {w.min():.2f} ms, median {np.median(w):.2f} ms "
+            f"({w.min() * 1e6 / n**3:.2f} ns/cell)",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

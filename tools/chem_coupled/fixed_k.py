@@ -1,6 +1,7 @@
 """Fixed-structure network-5 solve on a saved state: k Rodas3 substeps per cell, no rejection, no while loop.
 
-    python tools/chem_coupled/fixed_k.py --run DIR --state ckpt_step1273 --what refs|fixed|grad --out DIR"""
+python tools/chem_coupled/fixed_k.py --run DIR --state ckpt_step1273 --what refs|fixed|grad --out DIR"""
+
 import argparse
 import contextlib
 import functools
@@ -22,17 +23,19 @@ from luna.chemistry import tables as tb  # noqa: E402
 from luna.sources import chemistry as ch  # noqa: E402
 from tools.chem_coupled import speedups as sp  # noqa: E402
 
-CH = 2 ** 20
+CH = 2**20
 DUST_ITERS = 4
 NAMES = ("x_H2", "x_H+", "x_CO", "e")
-NET = networks.NET5._replace(rhs=functools.partial(rates_net5.rhs, lvg=False),
-                       converge=(("dust_rtol", 1e-2),))
-NET_REF = networks.NET5                      # the run's network: dust converged to 1e-12
+NET = networks.NET5._replace(
+    rhs=functools.partial(rates_net5.rhs, lvg=False), converge=(("dust_rtol", 1e-2),)
+)
+NET_REF = networks.NET5  # the run's network: dust converged to 1e-12
 REF8 = ig.Options(rtol=1e-8, atol=tuple(1e-4 * a for a in networks.NET5.atol))
 
 
-def dust_fixed(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex=0.84, h2_form_kin=0.12,
-               rtol=1e-2):
+def dust_fixed(
+    n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex=0.84, h2_form_kin=0.12, rtol=1e-2
+):
     """cooling.dust_temperature with DUST_ITERS masked Newton iterations in place of the while loop."""
     ch7 = cooling.interp_rows({7: cooling.chem_rows()[7]}, temp)[7] * dgr
     cl14 = cooling.interp_rows({14: cooling.cool_rows()[14]}, temp)[14]
@@ -54,8 +57,11 @@ def dust_fixed(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex=0.84, h2
         rdust_rat = dfa / fa - 2e-2 * stick / jnp.sqrt(td + temp)
         dust_h2_heat = rdust * x_hi * n_h**2 * h2_form_dust * 4.48 * cooling.EV
         f_nr = isrf_heat - dust_cool + gas_dust + jnp.where(rdust == 0.0, 0.0, dust_h2_heat)
-        df_nr = (-(6.0 * dust_cool / td) - cl14 * n_h**2
-                 + jnp.where(rdust == 0.0, 0.0, dust_h2_heat * rdust_rat))
+        df_nr = (
+            -(6.0 * dust_cool / td)
+            - cl14 * n_h**2
+            + jnp.where(rdust == 0.0, 0.0, dust_h2_heat * rdust_rat)
+        )
         new = td - f_nr / df_nr
         new = jnp.where(new != new, cooling.TMIN, new)
         return jnp.clip(new, cooling.TMIN, 1.5e3)
@@ -107,8 +113,10 @@ def fixed_cell(k, y0, p, dt, net=NET):
 def chunked(f, *args):
     """lax.map of f over 2^20-cell chunks of flat per-cell arrays."""
     n = jax.tree_util.tree_leaves(args)[0].shape[0]
-    out = jax.lax.map(lambda a: f(*a), jax.tree_util.tree_map(
-        lambda a: a.reshape((n // CH, CH) + a.shape[1:]), args))
+    out = jax.lax.map(
+        lambda a: f(*a),
+        jax.tree_util.tree_map(lambda a: a.reshape((n // CH, CH) + a.shape[1:]), args),
+    )
     return jax.tree_util.tree_map(lambda a: a.reshape((n,) + a.shape[2:]), out)
 
 
@@ -121,10 +129,18 @@ def load_cells(run, state):
         y0, n_h, cols, _, _ = ch.cell_inputs(U, S, c)
         f = lambda a: a.reshape(-1)  # noqa: E731
         return y0.reshape(-1, 4), f(n_h), tuple(f(x) for x in cols)
+
     y0, n_h, cols = inputs(jnp.asarray(U), jnp.asarray(arr["S"]))
     del U
-    return c, meta["dt"] * c.t_s, y0, n_h, cols, jnp.asarray(arr["tdust"]).reshape(-1), \
-        jnp.asarray(arr["h"]).reshape(-1)
+    return (
+        c,
+        meta["dt"] * c.t_s,
+        y0,
+        n_h,
+        cols,
+        jnp.asarray(arr["tdust"]).reshape(-1),
+        jnp.asarray(arr["h"]).reshape(-1),
+    )
 
 
 def timed(f, *args, reps=5):
@@ -148,9 +164,11 @@ def errors(y, ref, mask=None):
         d = np.abs(a - b)
         big = np.abs(b) > atol[j]
         rel = d[big] / np.abs(b[big])
-        out[k] = dict(max=float(rel.max()) if rel.size else 0.0,
-                      p99=float(np.percentile(rel, 99)) if rel.size else 0.0,
-                      n_out_rtol=int(np.sum(d > 1e-4 * np.abs(b) + atol[j])))
+        out[k] = dict(
+            max=float(rel.max()) if rel.size else 0.0,
+            p99=float(np.percentile(rel, 99)) if rel.size else 0.0,
+            n_out_rtol=int(np.sum(d > 1e-4 * np.abs(b) + atol[j])),
+        )
     return out
 
 
@@ -173,19 +191,30 @@ def main():
         json.dump(res, open(res_f, "w"), indent=1)
 
     if a.what == "refs":
-        rec = np.concatenate([np.asarray(n_h)[:, None]] + [np.asarray(v)[:, None] for v in cols]
-                             + [np.asarray(y0), np.asarray(td0)[:, None], np.full((n, 1), dt)], 1)
+        rec = np.concatenate(
+            [np.asarray(n_h)[:, None]]
+            + [np.asarray(v)[:, None] for v in cols]
+            + [np.asarray(y0), np.asarray(td0)[:, None], np.full((n, 1), dt)],
+            1,
+        )
         rec.astype(np.float64).tofile(os.path.join(d, "dvode_in.bin"))
         del rec
         for name, opt, rt in (("ref_ad", ig.Options(), 1e-2), ("ref8", REF8, 1e-12)):
             c.dust_rtol = rt
-            f = jax.jit(lambda y0, n_h, cols, td0, h0, opt=opt: ch.integrate_cells(
-                c, y0, n_h, cols, td0, h0, dt, opt=opt))
+            f = jax.jit(
+                lambda y0, n_h, cols, td0, h0, opt=opt: ch.integrate_cells(
+                    c, y0, n_h, cols, td0, h0, dt, opt=opt
+                )
+            )
             t0 = time.perf_counter()
             r = jax.block_until_ready(f(y0, n_h, cols, td0, h0))
             att = np.asarray(r[3]) + np.asarray(r[4])
-            res[name] = dict(s=time.perf_counter() - t0, mean_attempts=float(att.mean()),
-                             max_attempts=int(att.max()), failed=int(np.asarray(r[5]).sum()))
+            res[name] = dict(
+                s=time.perf_counter() - t0,
+                mean_attempts=float(att.mean()),
+                max_attempts=int(att.max()),
+                failed=int(np.asarray(r[5]).sum()),
+            )
             np.save(os.path.join(d, f"{name}.npy"), np.asarray(r[0]))
             np.save(os.path.join(d, f"{name}_att.npy"), att.astype(np.int32))
             print(name, res[name], flush=True)
@@ -193,8 +222,9 @@ def main():
             del r
         ad, r8 = np.load(os.path.join(d, "ref_ad.npy")), np.load(os.path.join(d, "ref8.npy"))
         hard = np.load(os.path.join(d, "ref_ad_att.npy")) > 1
-        res["adaptive_vs_ref8"] = dict(all=errors(ad, r8), hard=errors(ad, r8, hard),
-                                       n_hard=int(hard.sum()))
+        res["adaptive_vs_ref8"] = dict(
+            all=errors(ad, r8), hard=errors(ad, r8, hard), n_hard=int(hard.sum())
+        )
         print(json.dumps(res["adaptive_vs_ref8"], indent=1), flush=True)
         save()
         return
@@ -216,23 +246,37 @@ def main():
         for k in (int(v) for v in a.ks.split(",")):
             with fixed_dust():
                 cell = jax.vmap(lambda y, p, k=k: fixed_cell(k, y, p, dt))
-                f = jax.jit(lambda y0, n_h, cols, td0: chunked(
-                    lambda y, nh, c0, c1, c2, td: cell(y, p_all(nh, (c0, c1, c2), td)),
-                    y0, n_h, *cols, td0))
+                f = jax.jit(
+                    lambda y0, n_h, cols, td0: chunked(
+                        lambda y, nh, c0, c1, c2, td: cell(y, p_all(nh, (c0, c1, c2), td)),
+                        y0,
+                        n_h,
+                        *cols,
+                        td0,
+                    )
+                )
                 out, t_med, w = timed(f, y0, n_h, cols, td0)
             y, td, emax, bad = (np.asarray(v) for v in out)
             np.save(os.path.join(d, f"fixed_k{k}.npy"), y)
             np.save(os.path.join(d, f"fixed_k{k}_err.npy"), emax)
             em = emax
-            r = dict(ms=1e3 * t_med, ms_all=[1e3 * x for x in w], ns_per_cell=1e9 * t_med / n,
-                     invalid=int(bad.sum()), nonfinite=int((~np.isfinite(y)).any(1).sum()),
-                     err_pct={q: float(np.percentile(em, q)) for q in (50, 90, 99, 99.9, 99.99)},
-                     err_max=float(em.max()),
-                     frac_err_gt={str(t): float(np.mean(em > t)) for t in (0.1, 1, 10, 100)},
-                     err_hard_pct={q: float(np.percentile(em[hard], q)) for q in (50, 90, 99)},
-                     vs_adaptive=dict(all=errors(y, ad), hard=errors(y, ad, hard)),
-                     vs_ref8=dict(all=errors(y, r8), hard=errors(y, r8, hard),
-                                  err_gt1=errors(y, r8, em > 1) if (em > 1).any() else None))
+            r = dict(
+                ms=1e3 * t_med,
+                ms_all=[1e3 * x for x in w],
+                ns_per_cell=1e9 * t_med / n,
+                invalid=int(bad.sum()),
+                nonfinite=int((~np.isfinite(y)).any(1).sum()),
+                err_pct={q: float(np.percentile(em, q)) for q in (50, 90, 99, 99.9, 99.99)},
+                err_max=float(em.max()),
+                frac_err_gt={str(t): float(np.mean(em > t)) for t in (0.1, 1, 10, 100)},
+                err_hard_pct={q: float(np.percentile(em[hard], q)) for q in (50, 90, 99)},
+                vs_adaptive=dict(all=errors(y, ad), hard=errors(y, ad, hard)),
+                vs_ref8=dict(
+                    all=errors(y, r8),
+                    hard=errors(y, r8, hard),
+                    err_gt1=errors(y, r8, em > 1) if (em > 1).any() else None,
+                ),
+            )
             res[f"k{k}"] = r
             print(f"k={k}", json.dumps(r, indent=1), flush=True)
             save()
@@ -247,17 +291,28 @@ def main():
             two = jax.vmap(lambda y, p: fixed_cell(k2, y, p, dt))
 
             def first(y0, n_h, cols, td0):
-                y, td, e, bad = chunked(lambda y, nh, c0, c1, c2, t: one(y, p_all(nh, (c0, c1, c2), t)),
-                                        y0, n_h, *cols, td0)
+                y, td, e, bad = chunked(
+                    lambda y, nh, c0, c1, c2, t: one(y, p_all(nh, (c0, c1, c2), t)),
+                    y0,
+                    n_h,
+                    *cols,
+                    td0,
+                )
                 return y, td, (e > thr) | bad
 
             def hybrid(y0, n_h, cols, td0, cap):
                 y, td, flag = first(y0, n_h, cols, td0)
                 idx = jnp.nonzero(flag, size=cap, fill_value=n)[0]
                 g = lambda v: v[jnp.minimum(idx, n - 1)]  # noqa: E731
-                y2, td2, _, _ = chunked(lambda yy, nh, c0, c1, c2, t: two(yy, p_all(nh, (c0, c1, c2), t)),
-                                        g(y0), g(n_h), *(g(v) for v in cols), g(td0))
+                y2, td2, _, _ = chunked(
+                    lambda yy, nh, c0, c1, c2, t: two(yy, p_all(nh, (c0, c1, c2), t)),
+                    g(y0),
+                    g(n_h),
+                    *(g(v) for v in cols),
+                    g(td0),
+                )
                 return y.at[idx].set(y2, mode="drop"), td.at[idx].set(td2, mode="drop"), flag
+
             nflag = int(jnp.sum(jax.jit(first)(y0, n_h, cols, td0)[2]))
             cap = max(CH, -(-nflag // CH) * CH)
             f = jax.jit(hybrid, static_argnums=4)
@@ -270,9 +325,14 @@ def main():
             yk2 = np.load(os.path.join(d, f"fixed_k{k2}.npy"), mmap_mode="r")
             fl = np.asarray(out[2])
             ok = bool(np.array_equal(y, np.where(fl[:, None], yk2, yk1)))
-        res[f"hybrid_{k1}_{k2}_{thr:g}"] = dict(ms=1e3 * t_med, ms_all=[1e3 * x for x in w],
-                                                ms_first_pass=1e3 * t1, flagged=nflag, cap=cap,
-                                                equals_offline_composite=ok)
+        res[f"hybrid_{k1}_{k2}_{thr:g}"] = dict(
+            ms=1e3 * t_med,
+            ms_all=[1e3 * x for x in w],
+            ms_first_pass=1e3 * t1,
+            flagged=nflag,
+            cap=cap,
+            equals_offline_composite=ok,
+        )
         print(res, flush=True)
         save()
         return
@@ -280,21 +340,26 @@ def main():
     if a.what == "grad":
         hard = np.load(os.path.join(d, "ref_ad_att.npy")) > 1
         rng = np.random.default_rng(3)
-        sel = np.concatenate([rng.choice(np.nonzero(hard)[0], 8, replace=False),
-                              rng.choice(n, 8, replace=False)])
+        sel = np.concatenate(
+            [rng.choice(np.nonzero(hard)[0], 8, replace=False), rng.choice(n, 8, replace=False)]
+        )
         ys, nhs = jnp.asarray(np.asarray(y0)[sel]), jnp.asarray(np.asarray(n_h)[sel])
         cs = tuple(jnp.asarray(np.asarray(v)[sel]) for v in cols)
         tds = jnp.asarray(np.asarray(td0)[sel])
         wts = jnp.asarray(rng.normal(size=(sel.size, 4)))
         for k in (int(v) for v in a.ks.split(",")):
+
             def F(y, zeta, k=k):
                 p = p_all(nhs, cs, tds)._replace(zeta=zeta)
                 yk = jax.vmap(lambda yy, pp: fixed_cell(k, yy, pp, dt)[0])(y, p)
                 return jnp.sum(wts * jnp.log(jnp.maximum(yk, 1e-300)) * (yk > 0))
+
             with fixed_dust():
                 Fj = jax.jit(F)
-                gy, gz = (np.asarray(g) for g in jax.jit(jax.grad(F, argnums=(0, 1)))(
-                    ys, jnp.full(sel.size, c.zeta)))
+                gy, gz = (
+                    np.asarray(g)
+                    for g in jax.jit(jax.grad(F, argnums=(0, 1)))(ys, jnp.full(sel.size, c.zeta))
+                )
                 z0 = np.full(sel.size, c.zeta)
                 worst = []
                 for i in range(sel.size):
@@ -302,19 +367,26 @@ def main():
                     fd = np.zeros(5)
                     for j in range(5):
                         eps = 1e-5
-                        yp, ym, zp, zm = (np.asarray(ys).copy(), np.asarray(ys).copy(),
-                                          z0.copy(), z0.copy())
+                        yp, ym, zp, zm = (
+                            np.asarray(ys).copy(),
+                            np.asarray(ys).copy(),
+                            z0.copy(),
+                            z0.copy(),
+                        )
                         if j < 4:
                             yp[i, j] *= 1 + eps
                             ym[i, j] *= 1 - eps
                         else:
                             zp[i] *= 1 + eps
                             zm[i] *= 1 - eps
-                        fd[j] = float(Fj(jnp.asarray(yp), jnp.asarray(zp))
-                                      - Fj(jnp.asarray(ym), jnp.asarray(zm))) / (2 * eps)
+                        fd[j] = float(
+                            Fj(jnp.asarray(yp), jnp.asarray(zp))
+                            - Fj(jnp.asarray(ym), jnp.asarray(zm))
+                        ) / (2 * eps)
                     worst.append(float(np.max(np.abs(ad - fd)) / max(np.max(np.abs(ad)), 1e-300)))
-            res[f"grad_k{k}"] = dict(max_rel=float(max(worst)), median_rel=float(np.median(worst)),
-                                     per_cell=worst)
+            res[f"grad_k{k}"] = dict(
+                max_rel=float(max(worst)), median_rel=float(np.median(worst)), per_cell=worst
+            )
             print(f"grad k={k}", res[f"grad_k{k}"], flush=True)
             save()
 

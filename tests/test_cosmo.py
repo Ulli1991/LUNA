@@ -9,6 +9,7 @@ a few seconds on a CPU.
 """
 
 import pytest
+
 pytestmark = pytest.mark.slow
 
 import numpy as np
@@ -18,6 +19,7 @@ def _zeldovich(a, N, a_c, H0=1.0):
     """Exact super-comoving (rho~, v~) for the pancake at scale factor a on N cells of [0, 1]."""
     from luna.cosmology import Cosmology
     from luna.ic_generation.zeldovich import exact
+
     x = (np.arange(N) + 0.5) / N
     rho, v = exact(a, x, 1.0, a_c, Cosmology(Omega_m=1.0, Omega_L=0.0), H0)
     return np.asarray(rho), np.asarray(v)
@@ -36,16 +38,32 @@ def test_zeldovich_pancake_through_main():
     cs0 = cs_frac * Cosmology(Omega_m=1.0, Omega_L=0.0).dadtau(a_i, 1.0) / (a_c * k)
     cfg = replace(
         Config(),
-        test_problem="Zeldovich-Pancake", SPATIAL_DIMENSION=3,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0,
-        gamma=5.0 / 3.0, BOUNDARY=0, ORDER=1, LIMITER=1,
-        riemann_solver="hllc", SELF_GRAVITY=False,
+        test_problem="Zeldovich-Pancake",
+        SPATIAL_DIMENSION=3,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=5.0 / 3.0,
+        BOUNDARY=0,
+        ORDER=1,
+        LIMITER=1,
+        riemann_solver="hllc",
+        SELF_GRAVITY=False,
         CosmologicalIntegration=True,
-        cosmo_Omega_m=1.0, cosmo_Omega_L=0.0, cosmo_H0=1.0,
-        a_init=a_i, a_end=a_end, dloga_max=0.02, cosmo_p_floor=cs0 ** 2 / (5.0 / 3.0),
+        cosmo_Omega_m=1.0,
+        cosmo_Omega_L=0.0,
+        cosmo_H0=1.0,
+        a_init=a_i,
+        a_end=a_end,
+        dloga_max=0.02,
+        cosmo_p_floor=cs0**2 / (5.0 / 3.0),
         problem=zeldovich.Params(a_caustic=a_c, cs_frac=cs_frac),
-        PLOT_AFTER_SIM=False, clear_output_dir=True,
-        write_snapshots=True,                    # exercise the final snapshot at a_end
+        PLOT_AFTER_SIM=False,
+        clear_output_dir=True,
+        write_snapshots=True,  # exercise the final snapshot at a_end
         output_dir="/tmp/luna_test_zeldovich",
     )
 
@@ -58,12 +76,16 @@ def test_zeldovich_pancake_through_main():
     # budget here: the comoving source terms and the pressure floor change it.
     from luna.ic_generation.ic import initial_conditions
     from tests._helpers import check
+
     U0 = np.asarray(initial_conditions(cfg))
     check("zeldovich |dM|/M", abs(U[0].sum() / U0[0].sum() - 1.0), 1e-13)
-    check("zeldovich max_d |sum rho v~_d| / sum |rho v~|",
-          max(abs(float(U[d].sum() - U0[d].sum())) for d in (1, 2, 3)) / float(np.abs(U[1:4]).sum()), 1e-12)
+    check(
+        "zeldovich max_d |sum rho v~_d| / sum |rho v~|",
+        max(abs(float(U[d].sum() - U0[d].sum())) for d in (1, 2, 3)) / float(np.abs(U[1:4]).sum()),
+        1e-12,
+    )
 
-    rho_num = U[0, :, 0, 0]                 # uniform in y,z -> any x-line
+    rho_num = U[0, :, 0, 0]  # uniform in y,z -> any x-line
     v_num = U[1, :, 0, 0] / U[0, :, 0, 0]
     rho_ana, v_ana = _zeldovich(a, N, a_c)
     l1_rho = np.mean(np.abs(rho_num - rho_ana)) / np.mean(rho_ana)
@@ -77,6 +99,7 @@ def test_zeldovich_pancake_through_main():
     import json
     import os
     import h5py
+
     files = glob.glob(os.path.join(cfg.output_dir, "**", "*.hdf5"), recursive=True)
     assert files, "no final snapshot written by the comoving run"
     with h5py.File(files[0], "r") as f:

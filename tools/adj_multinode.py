@@ -21,6 +21,7 @@ gravity. The state gets fixed broadband perturbations of rho, v and p
 Extra `Field=value` pairs go to the Config. Launch recipe and numbers:
 docs/AUTODIFF.md, "Across nodes".
 """
+
 import os
 import sys
 import time
@@ -30,14 +31,25 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-TOL = 1.0e-11          # round-off in FP64; the CPU-mesh tests use the same bound
+TOL = 1.0e-11  # round-off in FP64; the CPU-mesh tests use the same bound
 
 
 def _args(argv):
     kv = dict(a.split("=", 1) for a in argv if "=" in a)
-    p = dict(problem="jeans", nx="64", n_steps="10", mesh="1,1,1", calls="3",
-             ops="fwd,jvp,vjp", reps="2", out="", ref="", amp="0.05", ou="1",
-             state="generic")
+    p = dict(
+        problem="jeans",
+        nx="64",
+        n_steps="10",
+        mesh="1,1,1",
+        calls="3",
+        ops="fwd,jvp,vjp",
+        reps="2",
+        out="",
+        ref="",
+        amp="0.05",
+        ou="1",
+        state="generic",
+    )
     for k in list(kv):
         if k in p:
             p[k] = kv.pop(k)
@@ -48,16 +60,22 @@ def _config(p, extra):
     from dataclasses import replace
     from luna.setup.cli import apply, overrides
     from scripts.examples.autodiff.ic_inversion_run import config
+
     nx = int(p["nx"])
     base = "jeans" if p["problem"] == "hydro" else p["problem"]
     cfg = config(base, nx=nx, n_steps=int(p["n_steps"]))
-    cfg = replace(cfg, LIMITER=0, enable_x64=True,
-                  MESH_SHAPE=tuple(int(m) for m in p["mesh"].split(",")),
-                  write_snapshots=False, enable_diagnostics=False,
-                  enable_checkpointing=False)
+    cfg = replace(
+        cfg,
+        LIMITER=0,
+        enable_x64=True,
+        MESH_SHAPE=tuple(int(m) for m in p["mesh"].split(",")),
+        write_snapshots=False,
+        enable_diagnostics=False,
+        enable_checkpointing=False,
+    )
     if p["problem"] == "hydro":
         cfg = replace(cfg, SELF_GRAVITY=False)
-    if p["ou"] == "0":                       # cooling without the OU driving
+    if p["ou"] == "0":  # cooling without the OU driving
         cfg = replace(cfg, ou_config=None)
     return apply(cfg, overrides(extra))
 
@@ -66,9 +84,16 @@ def _perturbation(shape, amp, seed=1):
     """A fixed broadband log-density field, numpy, the same on every process."""
     rng = np.random.default_rng(seed)
     f = np.fft.rfftn(rng.standard_normal(shape))
-    k = np.sqrt(sum(np.meshgrid(*[np.fft.fftfreq(n) ** 2 for n in shape[:-1]],
-                                np.fft.rfftfreq(shape[-1]) ** 2, indexing="ij")))
-    f *= np.exp(-(k / 0.25) ** 2)                 # smooth at the grid scale
+    k = np.sqrt(
+        sum(
+            np.meshgrid(
+                *[np.fft.fftfreq(n) ** 2 for n in shape[:-1]],
+                np.fft.rfftfreq(shape[-1]) ** 2,
+                indexing="ij",
+            )
+        )
+    )
+    f *= np.exp(-((k / 0.25) ** 2))  # smooth at the grid scale
     d = np.fft.irfftn(f, s=shape, axes=(0, 1, 2))
     return amp * d / d.std()
 
@@ -82,6 +107,7 @@ def build(p, extra):
     from luna.setup.mesh import build_mesh, decomposition
     from luna.setup.run_kind import run_kind
     from luna.autodiff.rollout import build_simulate
+
     cfg = resolve(_config(p, extra))
     kind = run_kind(cfg)
     layout = decomposition(cfg, kind)
@@ -95,7 +121,7 @@ def build(p, extra):
     # is a static contact mode: the rollout would not move.
     amp, g = float(p["amp"]), float(cfg.gamma)
     d = np.stack([_perturbation(U.shape[1:], amp, seed=1 + i) for i in range(5)])
-    if p["state"] == "flat":                 # rho alone (the first runs' state)
+    if p["state"] == "flat":  # rho alone (the first runs' state)
         d[1:] = 0.0
     dS = jax.make_array_from_callback(d.shape, U.sharding, lambda idx: d[idx])
 
@@ -103,11 +129,13 @@ def build(p, extra):
         jnp = jax.numpy
         rho = U[0]
         v = U[1:4] / rho
-        pr = (g - 1.0) * (U[4] - 0.5 * rho * jnp.sum(v ** 2, axis=0))
+        pr = (g - 1.0) * (U[4] - 0.5 * rho * jnp.sum(v**2, axis=0))
         cs = jnp.sqrt(g * pr / rho)
         rho, pr, v = rho * jnp.exp(d[0]), pr * jnp.exp(d[4]), v + d[1:4] * cs
-        return jnp.concatenate([rho[None], rho * v,
-                                (pr / (g - 1.0) + 0.5 * rho * jnp.sum(v ** 2, axis=0))[None]])
+        return jnp.concatenate(
+            [rho[None], rho * v, (pr / (g - 1.0) + 0.5 * rho * jnp.sum(v**2, axis=0))[None]]
+        )
+
     U0 = jax.jit(generic, out_shardings=U.sharding)(U, dS)
     simulate, _, _, _, theta = build_simulate(init, cfg, physics, False)
     return cfg, (lambda U: simulate(theta, U)), U0
@@ -115,6 +143,7 @@ def build(p, extra):
 
 def _host_array(a, sharding):
     import jax
+
     return jax.make_array_from_callback(a.shape, sharding, lambda idx: a[idx])
 
 
@@ -122,12 +151,14 @@ def _gather(x):
     """A (sharded, maybe multi-process) array as one numpy array everywhere."""
     import jax
     from jax.sharding import NamedSharding, PartitionSpec as P
+
     rep = NamedSharding(x.sharding.mesh, P())
     return np.asarray(jax.jit(lambda a: a, out_shardings=rep)(x))
 
 
 def _peak():
     import jax
+
     try:
         return int((jax.local_devices()[0].memory_stats() or {}).get("peak_bytes_in_use", -1))
     except Exception:
@@ -137,12 +168,14 @@ def _peak():
 def _all_peaks():
     """Every device's high-water mark, in GiB (a collective)."""
     from jax.experimental import multihost_utils
+
     v = multihost_utils.process_allgather(np.array([_peak()], np.int64))
-    return [x / 2 ** 30 for x in np.ravel(v)]
+    return [x / 2**30 for x in np.ravel(v)]
 
 
 def _say(*a):
     import jax
+
     if jax.process_index() == 0:
         print(*a, flush=True)
 
@@ -159,6 +192,7 @@ def _vectors(U0, seed):
 
 def _fsum_dot(a, b):
     import math
+
     return math.fsum((np.asarray(a) * np.asarray(b)).ravel())
 
 
@@ -186,18 +220,26 @@ def _programs(f):
 
 # --------------------------------------------------------------------------
 
+
 def probe(p, extra):
     import jax
+
     cfg, f, U0 = build(p, extra)
     fwd, jvp, vjp, grad, _ = _programs(f)
     v, w = _vectors(U0, 3)
-    progs = {"fwd": lambda: fwd(U0), "jvp": lambda: jvp(U0, v),
-             "vjp": lambda: vjp(U0, w), "grad": lambda: grad(U0)}
-    _say(f"PROBE problem={p['problem']} nx={cfg.Nx} steps={p['n_steps']} "
-         f"mesh={cfg.MESH_SHAPE} devices={jax.device_count()} "
-         f"processes={jax.process_count()} jax={jax.__version__} "
-         f"HLB={os.environ.get('HIP_LAUNCH_BLOCKING')} "
-         f"XLA_FLAGS={os.environ.get('XLA_FLAGS')!r}")
+    progs = {
+        "fwd": lambda: fwd(U0),
+        "jvp": lambda: jvp(U0, v),
+        "vjp": lambda: vjp(U0, w),
+        "grad": lambda: grad(U0),
+    }
+    _say(
+        f"PROBE problem={p['problem']} nx={cfg.Nx} steps={p['n_steps']} "
+        f"mesh={cfg.MESH_SHAPE} devices={jax.device_count()} "
+        f"processes={jax.process_count()} jax={jax.__version__} "
+        f"HLB={os.environ.get('HIP_LAUNCH_BLOCKING')} "
+        f"XLA_FLAGS={os.environ.get('XLA_FLAGS')!r}"
+    )
     ops = [o for o in p["ops"].split(",") if _forward_mode(p) or o != "jvp"]
     for op in ops:
         for k in range(int(p["calls"])):
@@ -215,6 +257,7 @@ def collective(p, extra):
     import jax.numpy as jnp
     from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
     from luna.utils.shmap import shard_map
+
     n = jax.device_count()
     mesh = Mesh(np.array(jax.devices()), ("x",))
     perm = [(i, (i + 1) % n) for i in range(n)]
@@ -224,10 +267,11 @@ def collective(p, extra):
         return b + jax.lax.psum(jnp.sum(a), "x")
 
     f = jax.jit(shard_map(body, mesh=mesh, in_specs=P("x"), out_specs=P("x")))
-    a = jax.jit(lambda: jnp.ones((n * 2 ** 20,)),
-                out_shardings=NamedSharding(mesh, P("x")))()
-    _say(f"COLL devices={n} processes={jax.process_count()} "
-         f"HLB={os.environ.get('HIP_LAUNCH_BLOCKING')}")
+    a = jax.jit(lambda: jnp.ones((n * 2**20,)), out_shardings=NamedSharding(mesh, P("x")))()
+    _say(
+        f"COLL devices={n} processes={jax.process_count()} "
+        f"HLB={os.environ.get('HIP_LAUNCH_BLOCKING')}"
+    )
     for k in range(int(p["calls"])):
         _say(f"  start coll call {k}")
         t0 = time.perf_counter()
@@ -238,12 +282,17 @@ def collective(p, extra):
 
 def ref(p, extra):
     import jax
+
     cfg, f, U0 = build(p, extra)
     fwd, jvp, vjp, grad, _ = _programs(f)
     v, w = _vectors(U0, 3)
     _, g = grad(U0)
-    out = dict(U0=np.asarray(U0), UT=np.asarray(jax.jit(f)(U0)), grad=np.asarray(g),
-               JTw=np.asarray(vjp(U0, w)))
+    out = dict(
+        U0=np.asarray(U0),
+        UT=np.asarray(jax.jit(f)(U0)),
+        grad=np.asarray(g),
+        JTw=np.asarray(vjp(U0, w)),
+    )
     if _forward_mode(p):
         out["Jv"] = np.asarray(jvp(U0, v))
     np.savez(p["out"], **out)
@@ -259,6 +308,7 @@ def check(p, extra):
     PASS/FAIL line. The identities are summed on the device (sharded)."""
     import jax
     import jax.numpy as jnp
+
     cfg, f, U0 = build(p, extra)
     fwd, jvp, vjp, grad, mass = _programs(f)
     v, w = _vectors(U0, 3)
@@ -279,9 +329,11 @@ def check(p, extra):
     t = time.perf_counter() - t0
     ok = True
     if jax.process_index() == 0:
-        print(f"CHECK problem={p['problem']} nx={cfg.Nx} steps={p['n_steps']} "
-              f"mesh={cfg.MESH_SHAPE} devices={jax.device_count()} "
-              f"processes={jax.process_count()} jax={jax.__version__} ({t:.1f} s)")
+        print(
+            f"CHECK problem={p['problem']} nx={cfg.Nx} steps={p['n_steps']} "
+            f"mesh={cfg.MESH_SHAPE} devices={jax.device_count()} "
+            f"processes={jax.process_count()} jax={jax.__version__} ({t:.1f} s)"
+        )
         print(f"  max |d(mass)/dU - (1,0,0,0,0)| = {res['mass']:.2e}")
         if "Jv" in arrays:
             # <Jv,w> vs <v,J^T w> is judged with exactly rounded sums (fsum on
@@ -292,9 +344,11 @@ def check(p, extra):
             lx, rx = _fsum_dot(host["Jv"], wh), _fsum_dot(vh, host["JTw"])
             res["transpose"] = abs(lx - rx) / max(abs(lx), abs(rx))
             cond = float(np.sum(np.abs(host["Jv"] * wh)) / abs(lx))
-            print(f"  <Jv,w>={lx:.15e}  <v,J^T w>={rx:.15e}  rel {res['transpose']:.2e}"
-                  f"  (exact sums; condition {cond:.1e}; device vdot: rel "
-                  f"{abs(lhs - rhs) / max(abs(lhs), abs(rhs)):.2e})")
+            print(
+                f"  <Jv,w>={lx:.15e}  <v,J^T w>={rx:.15e}  rel {res['transpose']:.2e}"
+                f"  (exact sums; condition {cond:.1e}; device vdot: rel "
+                f"{abs(lhs - rhs) / max(abs(lhs), abs(rhs)):.2e})"
+            )
             if p["ref"] and "Jv" in np.load(p["ref"]):
                 r = np.load(p["ref"])
                 l1, r1 = _fsum_dot(r["Jv"], wh), _fsum_dot(vh, r["JTw"])
@@ -304,28 +358,35 @@ def check(p, extra):
             res["U0 vs 1 device"] = _rel(host["U0"], r["U0"])
             for k in (k for k in ("UT", "grad", "Jv", "JTw") if k in arrays):
                 res[f"{k} vs 1 device"] = _rel(host[k], r[k])
-                print(f"  {k:4s} N devices vs 1: max|diff|/max|ref| = {res[f'{k} vs 1 device']:.2e}")
+                print(
+                    f"  {k:4s} N devices vs 1: max|diff|/max|ref| = {res[f'{k} vs 1 device']:.2e}"
+                )
         bad = {k: x for k, x in res.items() if not x < TOL}
         ok = not bad
-        print(("CHECK PASS" if ok else f"CHECK FAIL {bad}")
-              + f" (tolerance {TOL:.0e}, all: "
-              + ", ".join(f"{k}={x:.2e}" for k, x in res.items()) + ")", flush=True)
+        print(
+            ("CHECK PASS" if ok else f"CHECK FAIL {bad}")
+            + f" (tolerance {TOL:.0e}, all: "
+            + ", ".join(f"{k}={x:.2e}" for k, x in res.items())
+            + ")",
+            flush=True,
+        )
     return ok
 
 
 def bench(p, extra):
     import jax
     import statistics
+
     cfg, f, U0 = build(p, extra)
     fwd, jvp, vjp, grad, _ = _programs(f)
     key = jax.random.PRNGKey(3)
-    v = jax.jit(lambda k: jax.random.normal(k, U0.shape, U0.dtype),
-                out_shardings=U0.sharding)(key)
-    progs = {"fwd": lambda: fwd(U0), "jvp": lambda: jvp(U0, v),
-             "grad": lambda: grad(U0)}
-    _say(f"BENCH problem={p['problem']} nx={cfg.Nx} steps={p['n_steps']} "
-         f"mesh={cfg.MESH_SHAPE} devices={jax.device_count()} "
-         f"processes={jax.process_count()} jax={jax.__version__}")
+    v = jax.jit(lambda k: jax.random.normal(k, U0.shape, U0.dtype), out_shardings=U0.sharding)(key)
+    progs = {"fwd": lambda: fwd(U0), "jvp": lambda: jvp(U0, v), "grad": lambda: grad(U0)}
+    _say(
+        f"BENCH problem={p['problem']} nx={cfg.Nx} steps={p['n_steps']} "
+        f"mesh={cfg.MESH_SHAPE} devices={jax.device_count()} "
+        f"processes={jax.process_count()} jax={jax.__version__}"
+    )
     times = {}
     for op in p["ops"].split(","):
         t0 = time.perf_counter()
@@ -338,8 +399,10 @@ def bench(p, extra):
             ts.append(time.perf_counter() - t0)
         times[op] = statistics.median(ts)
         pk = _all_peaks()
-        _say(f"  {op:4s} {times[op]:.3f} s (first call {c:.1f} s, reps {['%.3f' % t for t in ts]}) "
-             f"peak GiB so far max {max(pk):.1f} per device {['%.1f' % g for g in pk]}")
+        _say(
+            f"  {op:4s} {times[op]:.3f} s (first call {c:.1f} s, reps {['%.3f' % t for t in ts]}) "
+            f"peak GiB so far max {max(pk):.1f} per device {['%.1f' % g for g in pk]}"
+        )
     if "fwd" in times:
         for op in ("jvp", "grad"):
             if op in times:
@@ -351,15 +414,18 @@ def main(argv):
     mode = argv[0]
     p, extra = _args(argv[1:])
     import jax
+
     if mode in ("probe", "check", "bench", "coll"):
         if os.environ.get("JAX_PLATFORMS", "").startswith("cpu"):
             # CPU processes need a cross-process collective library
             jax.config.update("jax_cpu_collectives_implementation", "gloo")
         from luna.setup.jax_init import initialize_jax_distributed
+
         initialize_jax_distributed(enable_x64=True)
     jax.config.update("jax_enable_x64", True)
-    ok = {"probe": probe, "ref": ref, "check": check, "bench": bench,
-          "coll": collective}[mode](p, extra)
+    ok = {"probe": probe, "ref": ref, "check": check, "bench": bench, "coll": collective}[mode](
+        p, extra
+    )
     return 0 if ok in (None, True) else 1
 
 

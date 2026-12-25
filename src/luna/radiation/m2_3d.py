@@ -3,6 +3,7 @@
 psi(n) = exp(a0 + a.n + n.B.n), eight multipliers per cell by damped Newton.
 See docs/RADIATION.md.
 """
+
 import functools
 
 import jax
@@ -17,10 +18,14 @@ def _quadrature(nt=_NT, npp=_NP):
     """Return sphere nodes n (3, Q) and weights w (Q,)."""
     mu, wmu = np.polynomial.legendre.leggauss(nt)
     phi = (np.arange(npp) + 0.5) * 2.0 * np.pi / npp
-    st = np.sqrt(1.0 - mu ** 2)
-    n = np.stack([np.outer(st, np.cos(phi)).ravel(),
-                  np.outer(st, np.sin(phi)).ravel(),
-                  np.outer(mu, np.ones(npp)).ravel()])
+    st = np.sqrt(1.0 - mu**2)
+    n = np.stack(
+        [
+            np.outer(st, np.cos(phi)).ravel(),
+            np.outer(st, np.sin(phi)).ravel(),
+            np.outer(mu, np.ones(npp)).ravel(),
+        ]
+    )
     w = np.outer(wmu, np.full(npp, 2.0 * np.pi / npp)).ravel()
     return n, w
 
@@ -33,12 +38,10 @@ def basis(n):
     """Return the eight basis functions v_k(n) the multipliers act on; n: (3, Q)."""
     x, y, z = n[0], n[1], n[2]
     xp = np if isinstance(n, np.ndarray) else jnp
-    return xp.stack([x, y, z,
-                     x * x - y * y, 3.0 * z * z - 1.0,
-                     x * y, x * z, y * z])
+    return xp.stack([x, y, z, x * x - y * y, 3.0 * z * z - 1.0, x * y, x * z, y * z])
 
 
-_V = basis(_N)                                   # (8, Q)
+_V = basis(_N)  # (8, Q)
 
 
 def normalised_moments(a):
@@ -58,15 +61,13 @@ EPS = 1.0e-300
 
 def pack(m0, m1, m2):
     """Pack m0 (...), m1 (3, ...), m2 (3, 3, ...) into the (10, ...) state."""
-    return jnp.concatenate([m0[None], m1,
-                            jnp.stack([m2[i, j] for i, j in _SYM])])
+    return jnp.concatenate([m0[None], m1, jnp.stack([m2[i, j] for i, j in _SYM])])
 
 
 def tensor(U):
     """Return the symmetric second moment as (3, 3, ...)."""
     c = {(i, j): U[4 + k] for k, (i, j) in enumerate(_SYM)}
-    return jnp.stack([jnp.stack([c[(min(i, j), max(i, j))] for j in range(3)])
-                      for i in range(3)])
+    return jnp.stack([jnp.stack([c[(min(i, j), max(i, j))] for j in range(3)]) for i in range(3)])
 
 
 def density_scale(c):
@@ -106,6 +107,7 @@ _BACKTRACK = np.array([1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125])
 
 def solve_multipliers(u, iters=40):
     """Damped Newton on the convex potential, from the isotropic start."""
+
     def body(a, _):
         r = _residual(a, u)
         J = jax.jacfwd(_residual)(a, u)
@@ -130,8 +132,8 @@ def third_moment(U, iters=40, chunk=0):
     `chunk`: solve in blocks via lax.map (works around a ROCm segfault on large programs).
     """
     m0 = jnp.maximum(U[0], 1e-300)
-    u = targets(U)                                        # (8, ...)
-    flat = u.reshape(8, -1).T                             # (N, 8)
+    u = targets(U)  # (8, ...)
+    flat = u.reshape(8, -1).T  # (N, 8)
     solve = jax.vmap(lambda p: closure_one(p, iters))
     if chunk and flat.shape[0] > chunk:
         n = flat.shape[0]
@@ -140,7 +142,7 @@ def third_moment(U, iters=40, chunk=0):
         blocks = padded.reshape(-1, chunk, 8)
         q = jax.lax.map(solve, blocks).reshape(-1, 3, 3, 3)[:n]
     else:
-        q = solve(flat)                                   # (N, 3, 3, 3)
+        q = solve(flat)  # (N, 3, 3, 3)
     q = jnp.moveaxis(q, 0, 3).reshape(3, 3, 3, *m0.shape)
     return q * m0
 
@@ -150,10 +152,10 @@ def realizable(U):
     m0 = jnp.maximum(U[0], 0.0)
     safe = jnp.maximum(m0, EPS)
     m1 = U[1:4]
-    n1 = jnp.sqrt(jnp.sum(m1 ** 2, axis=0) + EPS) / safe
+    n1 = jnp.sqrt(jnp.sum(m1**2, axis=0) + EPS) / safe
     m1 = m1 * jnp.minimum(1.0, 1.0 / jnp.maximum(n1, EPS))
 
-    T = jnp.moveaxis(tensor(U) / safe, (0, 1), (-2, -1))     # (..., 3, 3)
+    T = jnp.moveaxis(tensor(U) / safe, (0, 1), (-2, -1))  # (..., 3, 3)
     T = 0.5 * (T + jnp.swapaxes(T, -1, -2))
     P = _clip_spectrum(jax.lax.stop_gradient(T))
     # stopped correction: eigh's gradient is NaN at degenerate (isotropic) cells
@@ -175,18 +177,16 @@ def flux(U, d, chat, closure_fn=None):
     m2 = tensor(U)
     m3 = (third_moment if closure_fn is None else closure_fn)(U)
 
-    return chat * jnp.concatenate([
-        U[1 + d][None], m2[d],
-        jnp.stack([m3[d, i, j] for i, j in _SYM])])
+    return chat * jnp.concatenate(
+        [U[1 + d][None], m2[d], jnp.stack([m3[d, i, j] for i, j in _SYM])]
+    )
 
 
 def _minmod(a, b):
-    return jnp.where(a * b > 0, jnp.sign(a) * jnp.minimum(jnp.abs(a),
-                                                          jnp.abs(b)), 0.0)
+    return jnp.where(a * b > 0, jnp.sign(a) * jnp.minimum(jnp.abs(a), jnp.abs(b)), 0.0)
 
 
-def axis_update(U, d, dt, dx, *, chat, boundary=1, closure_fn=None,
-                diffusion=1.0):
+def axis_update(U, d, dt, dx, *, chat, boundary=1, closure_fn=None, diffusion=1.0):
     """Return -dt/dx times the minmod-MUSCL GLF flux difference along axis d."""
     ax = 1 + d
     mode = "wrap" if boundary == 0 else "edge"
@@ -194,43 +194,37 @@ def axis_update(U, d, dt, dx, *, chat, boundary=1, closure_fn=None,
     C = jnp.pad(U, pad, mode=mode)
 
     def sl(a, b):
-        return tuple(slice(None) if k != ax else
-                     slice(a, b if b != 0 else None) for k in range(4))
+        return tuple(slice(None) if k != ax else slice(a, b if b != 0 else None) for k in range(4))
 
     s = _minmod(C[sl(1, -1)] - C[sl(0, -2)], C[sl(2, 0)] - C[sl(1, -1)])
     Uc = C[sl(1, -1)]
     L, R = (Uc + 0.5 * s)[sl(0, -1)], (Uc - 0.5 * s)[sl(1, 0)]
-    face = (0.5 * (flux(L, d, chat, closure_fn) + flux(R, d, chat, closure_fn))
-            - 0.5 * diffusion * chat * (R - L))
+    face = 0.5 * (
+        flux(L, d, chat, closure_fn) + flux(R, d, chat, closure_fn)
+    ) - 0.5 * diffusion * chat * (R - L)
     tr = tuple(slice(None) if k != ax else slice(1, None) for k in range(4))
     tl = tuple(slice(None) if k != ax else slice(0, -1) for k in range(4))
     return -dt / dx * (face[tr] - face[tl])
 
 
-def transport_step(U, dt, dx, *, chat, boundary=1, closure_fn=None,
-                   diffusion=1.0):
+def transport_step(U, dt, dx, *, chat, boundary=1, closure_fn=None, diffusion=1.0):
     """One unsplit minmod-MUSCL + GLF step over the three axes."""
-    kw = dict(chat=chat, boundary=boundary, closure_fn=closure_fn,
-              diffusion=diffusion)
+    kw = dict(chat=chat, boundary=boundary, closure_fn=closure_fn, diffusion=diffusion)
     return U + sum(axis_update(U, d, dt, dx, **kw) for d in range(3))
 
 
 def step(U, dt, dx, *, chat, boundary=1, closure_fn=None, diffusion=1.0):
     """One SSP-RK2 step, projected to the realizable set; `diffusion` scales the LF dissipation."""
-    kw = dict(chat=chat, boundary=boundary, closure_fn=closure_fn,
-              diffusion=diffusion)
+    kw = dict(chat=chat, boundary=boundary, closure_fn=closure_fn, diffusion=diffusion)
     U1 = transport_step(U, dt, dx, **kw)
     U1 = 0.5 * (U + transport_step(U1, dt, dx, **kw))
     return realizable(U1)
 
 
-def make_split_step(dt, dx, *, chat, boundary=1, closure_fn=None,
-                    diffusion=1.0):
+def make_split_step(dt, dx, *, chat, boundary=1, closure_fn=None, diffusion=1.0):
     """Return `step` as a function of U with each axis jitted separately (ROCm segfault workaround)."""
-    kw = dict(chat=chat, boundary=boundary, closure_fn=closure_fn,
-              diffusion=diffusion)
-    upd = [jax.jit(functools.partial(axis_update, d=d, dt=dt, dx=dx, **kw))
-           for d in range(3)]
+    kw = dict(chat=chat, boundary=boundary, closure_fn=closure_fn, diffusion=diffusion)
+    upd = [jax.jit(functools.partial(axis_update, d=d, dt=dt, dx=dx, **kw)) for d in range(3)]
     fin = jax.jit(realizable)
 
     def transport(U):
@@ -247,8 +241,7 @@ def beam(E, direction):
     u = jnp.asarray(direction, dtype=jnp.float64)
     u = u / jnp.linalg.norm(u)
     m1 = jnp.stack([E * u[i] for i in range(3)])
-    m2 = jnp.stack([jnp.stack([E * u[i] * u[j] for j in range(3)])
-                    for i in range(3)])
+    m2 = jnp.stack([jnp.stack([E * u[i] * u[j] for j in range(3)]) for i in range(3)])
     return pack(E, m1, m2)
 
 

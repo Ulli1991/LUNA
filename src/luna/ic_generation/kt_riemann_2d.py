@@ -6,6 +6,7 @@ Four constant states in the quadrants of (0, 1)^2 split at x = y = 1/2 (KT02 eq.
 Run with BOUNDARY=1 (zero-gradient): the walls see supersonic inflow (diode BOUNDARY=4 is wrong there).
 No exact 2D solution; the strips along the walls and the wall fluxes are exact 1D (tools/kt_riemann.py).
 """
+
 from dataclasses import dataclass
 
 import jax.numpy as jnp
@@ -16,18 +17,27 @@ GAMMA = 1.4
 T_END = 0.3
 # {config: {quadrant: (rho, u, v, p)}}, all printed digits
 STATES = {
-    3: {1: (1.5, 0.0, 0.0, 1.5), 2: (0.5323, 1.206, 0.0, 0.3),
-        3: (0.138, 1.206, 1.206, 0.029), 4: (0.5323, 0.0, 1.206, 0.3)},
-    6: {1: (1.0, 0.75, -0.5, 1.0), 2: (2.0, 0.75, 0.5, 1.0),
-        3: (1.0, -0.75, 0.5, 1.0), 4: (3.0, -0.75, -0.5, 1.0)},
+    3: {
+        1: (1.5, 0.0, 0.0, 1.5),
+        2: (0.5323, 1.206, 0.0, 0.3),
+        3: (0.138, 1.206, 1.206, 0.029),
+        4: (0.5323, 0.0, 1.206, 0.3),
+    },
+    6: {
+        1: (1.0, 0.75, -0.5, 1.0),
+        2: (2.0, 0.75, 0.5, 1.0),
+        3: (1.0, -0.75, 0.5, 1.0),
+        4: (3.0, -0.75, -0.5, 1.0),
+    },
 }
 
 
 @dataclass(frozen=True)
 class Params:
     """KT-Riemann-2D's parameters, cfg.problem."""
-    config: int = 3                  # 3 | 6
-    xc: float = 0.5                  # quadrant split, on a cell face
+
+    config: int = 3  # 3 | 6
+    xc: float = 0.5  # quadrant split, on a cell face
     yc: float = 0.5
 
 
@@ -35,8 +45,10 @@ def _face(c, n, length, name):
     """Index of the face at c; refuses a split inside a cell."""
     k = c * n / length
     if abs(k - round(k)) > 1e-9 or not 0 < round(k) < n:
-        raise ValueError(f"KT-Riemann-2D: {name}={c} is not an interior cell face of {n} cells on [0, {length}]"
-                         " (the jumps must lie on faces: even N for the split at 1/2)")
+        raise ValueError(
+            f"KT-Riemann-2D: {name}={c} is not an interior cell face of {n} cells on [0, {length}]"
+            " (the jumps must lie on faces: even N for the split at 1/2)"
+        )
     return int(round(k))
 
 

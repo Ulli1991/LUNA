@@ -8,11 +8,12 @@ spherical runner are described in [STELLAR_1D.md](STELLAR_1D.md).
 
 ```python
 import jax
+
 jax.config.update("jax_enable_x64", True)
 from luna.eos.helmholtz import load_table, evaluate_checked
 
 table = load_table("/path/to/helm_table.dat")
-state = evaluate_checked(table, rho=1e6, temperature=1e9, mean_mass=4., mean_charge=2.)
+state = evaluate_checked(table, rho=1e6, temperature=1e9, mean_mass=4.0, mean_charge=2.0)
 ```
 
 `mean_mass = 1 / sum(X_i/A_i)`, `mean_charge = mean_mass * sum(X_i Z_i/A_i)`,
@@ -83,8 +84,9 @@ Coulomb branch join. No stellar or detonation calculation is justified by the st
 ```python
 from luna.eos.inversion import temperature_from_energy_checked
 
-result = temperature_from_energy_checked(table, rho=1e6, energy=state.energy,
-                                         mean_mass=4., mean_charge=2.)
+result = temperature_from_energy_checked(
+    table, rho=1e6, energy=state.energy, mean_mass=4.0, mean_charge=2.0
+)
 print(result.temperature)
 ```
 

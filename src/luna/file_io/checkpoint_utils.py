@@ -1,4 +1,5 @@
 """Checkpoint housekeeping: rotation, config-compatibility checks and run provenance."""
+
 import os
 import glob
 import json
@@ -23,15 +24,21 @@ def code_revision():
     """The full git commit of the running code, '-dirty' if tracked files differ from it; without git
     the CODE_REVISION file a deployment wrote next to the code; an installed wheel gives its version."""
     if not os.path.isfile(os.path.join(_REPO_ROOT, "..", "..", "pyproject.toml")):
-        rev = _revision_file()           # not a source checkout: never ask git of whatever repo encloses it
+        rev = _revision_file()  # not a source checkout: never ask git of whatever repo encloses it
         return rev if rev != "unknown" else _installed_version()
     try:
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=_REPO_ROOT,
-                              capture_output=True, text=True, timeout=10).stdout.strip()
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=_REPO_ROOT, capture_output=True, text=True, timeout=10
+        ).stdout.strip()
         if not head:
             return _revision_file()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=_REPO_ROOT,
-                               capture_output=True, text=True, timeout=30).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout.strip()
         return head + ("-dirty" if dirty else "")
     except Exception:
         return _revision_file()
@@ -48,6 +55,7 @@ def _revision_file():
 
 def _installed_version():
     from importlib.metadata import PackageNotFoundError, version
+
     try:
         return "luna-hydro " + version("luna-hydro")
     except PackageNotFoundError:
@@ -70,16 +78,19 @@ def write_run_json(out_dir, cfg, is_main_process=True, extra=None):
         return None
     try:
         import jax
+
         jax_ver, nproc = jax.__version__, jax.process_count()
     except Exception:
         jax_ver, nproc = "unknown", 1
-    rec = {"config": json.loads(config_json(cfg)),
-           "git_revision": _git_revision(),
-           "argv": sys.argv,
-           "hostname": socket.gethostname(),
-           "jax_version": jax_ver,
-           "process_count": int(nproc),
-           "started": datetime.datetime.now().isoformat(timespec="seconds")}
+    rec = {
+        "config": json.loads(config_json(cfg)),
+        "git_revision": _git_revision(),
+        "argv": sys.argv,
+        "hostname": socket.gethostname(),
+        "jax_version": jax_ver,
+        "process_count": int(nproc),
+        "started": datetime.datetime.now().isoformat(timespec="seconds"),
+    }
     if extra:
         rec.update(extra)
     os.makedirs(out_dir, exist_ok=True)
@@ -159,6 +170,7 @@ def _shard_context(U_sharded, cfg, mesh, per_process=False):
 def manage_checkpoints(checkpoint_dir, max_checkpoints):
     """Delete all but the newest max_checkpoints steps (every process file of a step; <= 0 keeps all)."""
     import re
+
     if max_checkpoints <= 0:
         return
 
@@ -169,7 +181,7 @@ def manage_checkpoints(checkpoint_dir, max_checkpoints):
         if m:
             by_step.setdefault(int(m.group(1)), []).append(fn)
     steps = sorted(by_step)
-    for st in steps[:max(len(steps) - max_checkpoints, 0)]:
+    for st in steps[: max(len(steps) - max_checkpoints, 0)]:
         for fn in by_step[st]:
             os.remove(fn)
             print(f"  Deleted old checkpoint: {os.path.basename(fn)}")
@@ -203,11 +215,13 @@ def validate_checkpoint_compatibility(checkpoint_data, cfg):
         )
 
     if abs(physics["gamma"] - cfg.gamma) > 1e-10:
-        raise ValueError(f"gamma mismatch: checkpoint has {physics['gamma']}, "
-                         f"config has {cfg.gamma}")
+        raise ValueError(
+            f"gamma mismatch: checkpoint has {physics['gamma']}, config has {cfg.gamma}"
+        )
     if "BOUNDARY" in grid and grid["BOUNDARY"] != cfg.BOUNDARY:
-        raise ValueError(f"BOUNDARY mismatch: checkpoint has {grid['BOUNDARY']}, "
-                         f"config has {cfg.BOUNDARY}")
+        raise ValueError(
+            f"BOUNDARY mismatch: checkpoint has {grid['BOUNDARY']}, config has {cfg.BOUNDARY}"
+        )
 
     print("✓ Checkpoint compatibility validated")
 
@@ -215,4 +229,5 @@ def validate_checkpoint_compatibility(checkpoint_data, cfg):
 def checkpoint_dir(cfg):
     """Return cfg.checkpoint_dir, or "<output_dir>/checkpoints" by default."""
     import os
+
     return cfg.checkpoint_dir or os.path.join(cfg.output_dir, "checkpoints")

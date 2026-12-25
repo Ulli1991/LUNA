@@ -11,8 +11,13 @@ from luna.amr import blocks as B
 
 
 def _cfg(ndim, base=32, blk=8, ghost=2):
-    return AMRConfig(ndim=ndim, box=(1.0,) * ndim, base_grid=(base,) * ndim,
-                     block_shape=(blk,) * ndim, n_ghost=ghost)
+    return AMRConfig(
+        ndim=ndim,
+        box=(1.0,) * ndim,
+        base_grid=(base,) * ndim,
+        block_shape=(blk,) * ndim,
+        n_ghost=ghost,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -56,7 +61,7 @@ def test_build_base_level(ndim):
     n_blocks = int(np.prod(cfg.base_blocks))
     assert lvl.data.shape == (n_blocks + 1, 5) + cfg.block_shape
     assert int(lvl.n_active) == n_blocks
-    assert np.all(np.isnan(np.asarray(lvl.data[-1])))         # NaN sentinel
+    assert np.all(np.isnan(np.asarray(lvl.data[-1])))  # NaN sentinel
     assert np.asarray(lvl.coords[-1]).tolist() == [-1] * ndim
 
 
@@ -83,7 +88,7 @@ def test_match_and_preserve(ndim):
     merged = np.asarray(B.preserve_unaltered(new_data, jnp.asarray(old_slot), old_data))
     np.testing.assert_allclose(merged[0], np.asarray(old_data[1]))  # B kept
     np.testing.assert_allclose(merged[1], np.asarray(old_data[2]))  # C kept
-    np.testing.assert_allclose(merged[2], [0.0, 0.0])               # D fresh
+    np.testing.assert_allclose(merged[2], [0.0, 0.0])  # D fresh
 
 
 # --------------------------------------------------------------------------
@@ -93,11 +98,13 @@ def test_cross_block_dilate_2d():
     cfg = _cfg(2, base=64, blk=4, ghost=2)  # n_blocks_per_dim(0) = (16,16)
     nan_slot = 2
     # A=slot0, B=slot1 (B is A's +x neighbour); sentinel=2.
-    neighbors = jnp.array([
-        [1, nan_slot, nan_slot, nan_slot],  # A: +x=B
-        [nan_slot, 0, nan_slot, nan_slot],  # B: -x=A
-        [nan_slot, nan_slot, nan_slot, nan_slot],
-    ])
+    neighbors = jnp.array(
+        [
+            [1, nan_slot, nan_slot, nan_slot],  # A: +x=B
+            [nan_slot, 0, nan_slot, nan_slot],  # B: -x=A
+            [nan_slot, nan_slot, nan_slot, nan_slot],
+        ]
+    )
     gm = jnp.zeros((3, 4, 4))
     gm = gm.at[1, 0, 2].set(1.0)  # block B, its -x-face cell (x=0), y=2
     out = np.asarray(B.cross_block_dilate(gm, neighbors, cfg, buffer=1))

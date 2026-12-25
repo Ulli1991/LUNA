@@ -1,6 +1,7 @@
 """Generate src/luna/chemistry/generated/net5_p{npix}.py and net5_core.py (one pixel, no LVG, per-component
 lists: the fused kernel's input): network-5 f and its exact Jacobian as straight-line JAX.
     PYTHONPATH=src python tools/chem_sympy/gen_net5.py [--npix 1,12] [--stats out.json]   (SymPy only)"""
+
 import argparse
 import json
 import os
@@ -15,8 +16,15 @@ from model_net5 import Model, Opaque, Slope  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "src", "luna", "chemistry", "generated")
-SHORT = {"tg": "tg", "chem_t": "ct", "cool_t": "kt", "cool_f": "cf", "co": "co", "opac": "op",
-         "dust": "du"}
+SHORT = {
+    "tg": "tg",
+    "chem_t": "ct",
+    "cool_t": "kt",
+    "cool_f": "cf",
+    "co": "co",
+    "opac": "op",
+    "dust": "du",
+}
 
 
 class JaxPrinter(PythonCodePrinter):
@@ -131,6 +139,7 @@ def tree_size(exprs):
         s = 1 + sum(size(a) for a in e.args)
         memo[e] = s
         return s
+
     return sum(size(e) for e in exprs)
 
 
@@ -150,8 +159,9 @@ def plan(exprs):
         k = (c.group, c.args)
         if k not in inst:
             cnt = sum(1 for g, _ in inst if g == c.group)
-            inst[k] = dict(group=c.group, args=c.args, name=f"{SHORT[c.group]}{cnt}", vals=set(),
-                           slopes=set())
+            inst[k] = dict(
+                group=c.group, args=c.args, name=f"{SHORT[c.group]}{cnt}", vals=set(), slopes=set()
+            )
         d = inst[k]
         if isinstance(c, Slope):
             d["slopes"].add(c.key)
@@ -160,7 +170,7 @@ def plan(exprs):
             d["vals"].add(c.key)
             names[c] = sp.Symbol(f"{d['name']}_{c.key}", real=True)
     for d in inst.values():
-        if d["group"] in ("tg", "co"):       # these return every value at once
+        if d["group"] in ("tg", "co"):  # these return every value at once
             d["vals"] |= {k[0] for k in d["slopes"]}
         d["args_sub"] = [a.xreplace(names) for a in d["args"]]
     own = {d["name"]: d for d in inst.values()}
@@ -204,17 +214,22 @@ def emit_lookup(d, lines, core=False):
         lines.append(f"    _r = lk.h2_opacity({a[0]}, {a[1]}, {need})")
         lines.append(f"    {nm}_v, {nm}_v_d0, {nm}_v_d1 = _r" if need else f"    {nm}_v = _r")
     elif g == "dust":
-        lines.append(f"    {nm}_td = lk.dust_td(n, {a[0]}, {a[1]}, chi, g0_dust, dgr, tdust_in, "
-                     "h2_form_ex, h2_form_kin, dust_rtol" + (", dust_iters)" if core else ")"))
+        lines.append(
+            f"    {nm}_td = lk.dust_td(n, {a[0]}, {a[1]}, chi, g0_dust, dgr, tdust_in, "
+            "h2_form_ex, h2_form_kin, dust_rtol" + (", dust_iters)" if core else ")")
+        )
     else:
         raise ValueError(g)
 
 
 def prologue(m, fname, doc):
-    lines = [f"def {fname}(y, p):", f'    """{doc}"""',
-             "    y = jnp.asarray(y, jnp.float64)",
-             "    p = Params(*[jnp.asarray(v, jnp.float64) for v in p])",
-             "    y0, y1, y2, y3 = y[..., 0], y[..., 1], y[..., 2], y[..., 3]"]
+    lines = [
+        f"def {fname}(y, p):",
+        f'    """{doc}"""',
+        "    y = jnp.asarray(y, jnp.float64)",
+        "    p = Params(*[jnp.asarray(v, jnp.float64) for v in p])",
+        "    y0, y1, y2, y3 = y[..., 0], y[..., 1], y[..., 2], y[..., 3]",
+    ]
     src = dict(n="n_h", tdust_in="tdust")
     lines += [f"    {k} = p.{src.get(k, k)}" for k in m.PARAMS]
     lines.append("    dust_rtol = p.dust_rtol")
@@ -244,12 +259,14 @@ def epilogue_core(r, jac, lines):
     lines.append(f"    f = [{', '.join(w[:4])}]")
     k = 4
     if jac:
-        rows = [f"[{', '.join(w[4 + 4 * i:8 + 4 * i])}]" for i in range(4)]
+        rows = [f"[{', '.join(w[4 + 4 * i : 8 + 4 * i])}]" for i in range(4)]
         lines.append(f"    J = [{', '.join(rows)}]")
         k = 20
     a = [e.replace(" + jnp.zeros_like(y0)", " + _z") for e in r[k:]]
-    lines.append(f"    aux = {{'T': {a[0]}, 'gamma': {a[1]}, 'tdust': {a[2]}, "
-                 f"'invalid': bad | ({a[3]} <= 0.0)}}")
+    lines.append(
+        f"    aux = {{'T': {a[0]}, 'gamma': {a[1]}, 'tdust': {a[2]}, "
+        f"'invalid': bad | ({a[3]} <= 0.0)}}"
+    )
     lines.append("    return (f, J, aux)" if jac else "    return (f, aux)")
 
 
@@ -275,10 +292,17 @@ def emit(m, fname, doc, jac, core=False):
         lines.append(f"    {s} = {code(e)}")
     z = "jnp.zeros_like(y0)"
     r = [f"({code(e)}) + {z}" for e in red]
-    stats = dict(cse_temporaries=len(reps), cse_ops=int(ops), tree_nodes_without_cse=int(swell),
-                 lookups={d["name"]: dict(group=d["group"], values=len(d["vals"]),
-                                          slopes=len(d["slopes"])) for d in order},
-                 diff_s=t_diff, cse_s=t_cse)
+    stats = dict(
+        cse_temporaries=len(reps),
+        cse_ops=int(ops),
+        tree_nodes_without_cse=int(swell),
+        lookups={
+            d["name"]: dict(group=d["group"], values=len(d["vals"]), slopes=len(d["slopes"]))
+            for d in order
+        },
+        diff_s=t_diff,
+        cse_s=t_cse,
+    )
     if core:
         epilogue_core(r, jac, lines)
         return lines, dict(stats, lines=len(lines))
@@ -286,11 +310,15 @@ def emit(m, fname, doc, jac, core=False):
     lines.append(f"    f = jnp.where(bad[..., None], 0.0, jnp.stack([{', '.join(r[:4])}], -1))")
     k = 4
     if jac:
-        rows = [f"jnp.stack([{', '.join(r[4 + 4 * i:8 + 4 * i])}], -1)" for i in range(4)]
-        lines.append(f"    J = jnp.where(bad[..., None, None], 0.0, jnp.stack([{', '.join(rows)}], -2))")
+        rows = [f"jnp.stack([{', '.join(r[4 + 4 * i : 8 + 4 * i])}], -1)" for i in range(4)]
+        lines.append(
+            f"    J = jnp.where(bad[..., None, None], 0.0, jnp.stack([{', '.join(rows)}], -2))"
+        )
         k = 20
-    lines.append(f"    aux = {{'T': {r[k]}, 'gamma': {r[k + 1]}, 'tdust': {r[k + 2]}, "
-                 f"'invalid': bad | ({r[k + 3]} <= 0.0)}}")
+    lines.append(
+        f"    aux = {{'T': {r[k]}, 'gamma': {r[k + 1]}, 'tdust': {r[k + 2]}, "
+        f"'invalid': bad | ({r[k + 3]} <= 0.0)}}"
+    )
     lines.append("    return (f, J, aux)" if jac else "    return (f, aux)")
     return lines, dict(stats, lines=len(lines))
 
@@ -323,8 +351,10 @@ def generate_core():
         m = Model(1, dust, lvg=False)
         for jac in (False, True):
             fname = f"{'rhs_and_jac' if jac else 'rhs'}_{dust}"
-            doc = (f"{'(f, J, aux)' if jac else '(f, aux)'} of network 5 without LVG, T_dust "
-                   f"{'solved' if dust == 'implicit' else 'held at q.tdust'}, as lists.")
+            doc = (
+                f"{'(f, J, aux)' if jac else '(f, aux)'} of network 5 without LVG, T_dust "
+                f"{'solved' if dust == 'implicit' else 'held at q.tdust'}, as lists."
+            )
             lines, st = emit(m, fname, doc, jac, core=True)
             stats[fname] = st
             body += [""] + [""] + lines
@@ -345,8 +375,10 @@ def generate(npix):
         t_build = time.perf_counter() - t0
         for jac in (False, True):
             fname = f"{'rhs_and_jac' if jac else 'rhs'}_{dust}"
-            doc = (f"{'(f, J, aux)' if jac else '(f, aux)'} of network 5, T_dust "
-                   f"{'solved, implicit derivative' if dust == 'implicit' else 'held at p.tdust'}.")
+            doc = (
+                f"{'(f, J, aux)' if jac else '(f, aux)'} of network 5, T_dust "
+                f"{'solved, implicit derivative' if dust == 'implicit' else 'held at p.tdust'}."
+            )
             t1 = time.perf_counter()
             lines, st = emit(m, fname, doc, jac)
             st.update(build_s=t_build, total_s=time.perf_counter() - t1 + t_build)

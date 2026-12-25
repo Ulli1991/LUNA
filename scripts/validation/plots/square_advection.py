@@ -7,6 +7,7 @@ t in {0, 0.25, 0.5, 0.75, 1.0}.
 
 Saves figures/square_advection.{pdf,png}.
 """
+
 import matplotlib.pyplot as plt
 
 from luna.utils.figstyle import apply_style
@@ -20,7 +21,7 @@ from luna.template_config import Config
 from luna.setup.cli import launch
 
 
-LABEL_FS = 11   # in-panel image annotations only (axis labels inherit rcParams)
+LABEL_FS = 11  # in-panel image annotations only (axis labels inherit rcParams)
 
 NX = 1024
 T_END = 1.0
@@ -33,12 +34,14 @@ def main():
     overrides = dict(
         test_problem="Square-Advected",
         SPATIAL_DIMENSION=2,
-        BOUNDARY=0,            # periodic
-        Nx=NX, Ny=NX,
-        Lx=1.0, Ly=1.0,
+        BOUNDARY=0,  # periodic
+        Nx=NX,
+        Ny=NX,
+        Lx=1.0,
+        Ly=1.0,
         t_end=T_END,
-        ORDER=1,               # PLM
-        LIMITER=1,             # MonCen
+        ORDER=1,  # PLM
+        LIMITER=1,  # MonCen
         PLOT_AFTER_SIM=False,
         time_bet_snaps=0.25,
         output_dir=OUTDIR,
@@ -48,7 +51,8 @@ def main():
     launch(replace(Config(), **overrides))
 
     fig, axes = plt.subplots(
-        1, len(SNAPSHOT_TIMES),
+        1,
+        len(SNAPSHOT_TIMES),
         figsize=(2.5 * len(SNAPSHOT_TIMES), 2.8),
         squeeze=False,
     )
@@ -56,13 +60,26 @@ def main():
     for c, t in enumerate(SNAPSHOT_TIMES):
         ax = axes[0, c]
         snap = read_snapshot(find_snapshot_at_time(OUTDIR, t, tol=0.02))
-        ax.imshow(snap["rho"].T, origin="lower",
-                  extent=(0, snap["Lx"], 0, snap["Ly"]),
-                  vmin=VMIN, vmax=VMAX, cmap="magma",
-                  interpolation="nearest", aspect="equal")
-        ax.text(0.05, 0.92, f"t = {t}", transform=ax.transAxes, fontsize=LABEL_FS,
-                color="white", fontweight="bold",
-                bbox=dict(facecolor="black", alpha=0.4, edgecolor="none", pad=1.5))
+        ax.imshow(
+            snap["rho"].T,
+            origin="lower",
+            extent=(0, snap["Lx"], 0, snap["Ly"]),
+            vmin=VMIN,
+            vmax=VMAX,
+            cmap="magma",
+            interpolation="nearest",
+            aspect="equal",
+        )
+        ax.text(
+            0.05,
+            0.92,
+            f"t = {t}",
+            transform=ax.transAxes,
+            fontsize=LABEL_FS,
+            color="white",
+            fontweight="bold",
+            bbox=dict(facecolor="black", alpha=0.4, edgecolor="none", pad=1.5),
+        )
         ax.grid(False)
         if c > 0:
             ax.set_yticklabels([])

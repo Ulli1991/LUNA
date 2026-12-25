@@ -4,6 +4,7 @@ central_diff(f, x, h): central-difference Jacobian (2n evals).
 horizon_scan(...): AD vs FD gradient per integration horizon -- shows where
 chaos / limiter kinks eat the signal. Uses forward-mode (small parameter
 vectors); swap to jax.grad for large ones."""
+
 from __future__ import annotations
 
 import numpy as np

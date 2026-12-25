@@ -1,4 +1,5 @@
 """The stiff integrator driving network 17: the 288 DVODE one-zone trajectories."""
+
 import pytest
 
 
@@ -22,8 +23,10 @@ def test_trajectories_match_dvode(reference):
     assert not res["failed"].any()
     rows, eq = val.table(names, cp, res["got"], ref, keep, steady, fixed)
     for q, (worst, med, case, k, st) in rows.items():
-        print(f"{q}: max {worst:.2e} (median {med:.1e}) at {case} output {k}; off runaways "
-              f"{st:.2e}; eq {eq[q]:.2e}")
+        print(
+            f"{q}: max {worst:.2e} (median {med:.1e}) at {case} output {k}; off runaways "
+            f"{st:.2e}; eq {eq[q]:.2e}"
+        )
     for q in val.QTY:
         assert rows[q][4] < TARGET, q
         assert eq[q] < EQ_TARGET, q

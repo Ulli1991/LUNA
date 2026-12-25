@@ -3,6 +3,7 @@ gradients and cost per cell.
 
     python tools/chem_eos/validate_newton.py [--cells 1e7] [--a079 energy-table-abhe0079.txt]
 """
+
 import argparse
 import time
 
@@ -40,7 +41,7 @@ def convergence(n, seed=0):
     """Max |G| and step after N_NEWTON + 1 steps over random (x, ekn, a), atomic edges included."""
     rng = np.random.default_rng(seed)
     ekn = 10 ** rng.uniform(-3, 8, n)
-    x = rng.uniform(0, 0.5, n) * rng.choice([1.0, 1e-3, 1e-9, 0.0], n, p=[.7, .1, .1, .1])
+    x = rng.uniform(0, 0.5, n) * rng.choice([1.0, 1e-3, 1e-9, 0.0], n, p=[0.7, 0.1, 0.1, 0.1])
     a = rng.choice([0.1, 0.079, 0.0], n)
     t, _ = jax.jit(thermo.temperature_gamma_newton)(x, ekn, a)
     t = np.asarray(t)
@@ -48,15 +49,25 @@ def convergence(n, seed=0):
     phi, _ = thermo.eh2_over_t(lnt)
     ekn_back = (x * np.asarray(phi) * t + 1.5 * (1 + a - 2 * x) * t) / (1 + a - x)
     r = np.abs(ekn_back / ekn - 1)
-    print(f"convergence over {n:.0e} random states: max |ekn(T)/ekn - 1| = {r.max():.1e}, "
-          f"median {np.median(r):.1e}")
+    print(
+        f"convergence over {n:.0e} random states: max |ekn(T)/ekn - 1| = {r.max():.1e}, "
+        f"median {np.median(r):.1e}"
+    )
     return r.max()
 
 
 def gradients():
     """jax.grad of T and gamma in (ekn, x, a) against central differences."""
-    pts = [(37.3, 0.31, 0.079), (512.7, 0.05, 0.1), (3.3e3, 0.45, 0.079), (2.4e4, 0.2, 0.1),
-           (0.7, 0.3, 0.079), (6e4, 0.1, 0.079), (18.2, 1e-4, 0.1), (9.1e3, 0.5, 0.079)]
+    pts = [
+        (37.3, 0.31, 0.079),
+        (512.7, 0.05, 0.1),
+        (3.3e3, 0.45, 0.079),
+        (2.4e4, 0.2, 0.1),
+        (0.7, 0.3, 0.079),
+        (6e4, 0.1, 0.079),
+        (18.2, 1e-4, 0.1),
+        (9.1e3, 0.5, 0.079),
+    ]
     worst = 0.0
     for i in (0, 1):
         f = lambda e, x, a: thermo.temperature_gamma_newton(x, e, a)[i]  # noqa: E731
@@ -75,8 +86,10 @@ def gradients():
             scale = np.abs(fd * np.array([e, x, a])).max()
             err = np.abs((ad - fd) * np.array([e, x, a])).max() / scale
             worst = max(worst, err)
-            print(f"  {'T' if i == 0 else 'gamma'} at ekn={e}, x={x}, a={a}: AD {ad} FD {fd} "
-                  f"err {err:.1e}")
+            print(
+                f"  {'T' if i == 0 else 'gamma'} at ekn={e}, x={x}, a={a}: AD {ad} FD {fd} "
+                f"err {err:.1e}"
+            )
     print(f"gradients vs central differences: worst {worst:.1e}")
     return worst
 
@@ -87,8 +100,10 @@ def cost(n, reps=20):
     x = jnp.asarray(rng.uniform(0, 0.5, n))
     ekn = jnp.asarray(10 ** rng.uniform(0, 4.7, n))
     out = {}
-    for name, fn in (("table", lambda x, e: thermo.temperature_gamma_table(x, e)),
-                     ("newton", lambda x, e: thermo.temperature_gamma_newton(x, e, 0.079))):
+    for name, fn in (
+        ("table", lambda x, e: thermo.temperature_gamma_table(x, e)),
+        ("newton", lambda x, e: thermo.temperature_gamma_newton(x, e, 0.079)),
+    ):
         f = jax.jit(fn)
         jax.block_until_ready(f(x, ekn))
         best = np.inf
@@ -109,7 +124,9 @@ def main():
     a = ap.parse_args()
     _, temp, gamma = tb.energy_table()
     on_grid(temp.ravel(), gamma.ravel(), 0.1, "newton vs Glover's table on its grid")
-    tl, gl = thermo.temperature_gamma_table(np.repeat(XS, 50000), np.tile(np.arange(1.0, 50001.0), 5))
+    tl, gl = thermo.temperature_gamma_table(
+        np.repeat(XS, 50000), np.tile(np.arange(1.0, 50001.0), 5)
+    )
     where = lambda k: f"k={k}"  # noqa: E731
     print("table lookup vs the table itself (x on the blocks):")
     stats("T", tl, temp.ravel(), where)
@@ -117,7 +134,9 @@ def main():
     on_grid(t79[:, 1], t79[:, 2], 0.079, "newton vs the exact rescale to He/H = 0.079")
     print("table lookup (He/H = 0.1) vs the He/H = 0.079 rescale:")
     stats("T", temp.ravel(), t79[:, 1], lambda k: f"x={XS[k // 50000]:.1f}, ekn={k % 50000 + 1}")
-    stats("gamma", gamma.ravel(), t79[:, 2], lambda k: f"x={XS[k // 50000]:.1f}, ekn={k % 50000 + 1}")
+    stats(
+        "gamma", gamma.ravel(), t79[:, 2], lambda k: f"x={XS[k // 50000]:.1f}, ekn={k % 50000 + 1}"
+    )
     convergence(int(a.cells))
     gradients()
     cost(int(a.cells))

@@ -22,12 +22,15 @@ import pytest
 import jax.numpy as jnp
 
 
-
-from luna.amr import driver                                            # noqa: E402
-from luna.amr.config import AMRConfig                                  # noqa: E402
-from luna.amr.halo import (fill_ghost_from_coarse, fill_ghost_from_coarse_sparse,  # noqa: E402
-                      fill_ghost_physical, fill_ghost_same_level,
-                      fill_level_ghosts)
+from luna.amr import driver  # noqa: E402
+from luna.amr.config import AMRConfig  # noqa: E402
+from luna.amr.halo import (
+    fill_ghost_from_coarse,
+    fill_ghost_from_coarse_sparse,  # noqa: E402
+    fill_ghost_physical,
+    fill_ghost_same_level,
+    fill_level_ghosts,
+)
 
 N, BOX = 32, 1.0
 
@@ -43,12 +46,14 @@ def _sine_U(n):
 
 @pytest.fixture(scope="module")
 def hier():
-    # thresholds is ONE entry per level (driver.py:415 indexes thresholds[L]),
+    # thresholds is ONE entry per level (driver.py:448 indexes thresholds[L]),
     # so max_levels=1 + one low threshold gives the two levels this needs.
-    cfg = AMRConfig(ndim=3, box=(BOX,) * 3, base_grid=(N,) * 3,
-                    block_shape=(16,) * 3, max_levels=1, boundary=0)
-    h = driver.build_hierarchy(_sine_U(N), cfg, thresholds=[1e-9],
-                               criterion="density", periodic=True)
+    cfg = AMRConfig(
+        ndim=3, box=(BOX,) * 3, base_grid=(N,) * 3, block_shape=(16,) * 3, max_levels=1, boundary=0
+    )
+    h = driver.build_hierarchy(
+        _sine_U(N), cfg, thresholds=[1e-9], criterion="density", periodic=True
+    )
     if len(h) < 2:
         pytest.skip("hierarchy did not refine; nothing to compare")
     return h, cfg
@@ -80,11 +85,9 @@ def test_subcycled_variant_is_bitwise(hier):
     parent = fill_ghost_same_level(_field(h[0]), h[0].neighbors, cfg)
     want = fill_ghost_same_level(f, lvl.neighbors, cfg)
     want = fill_ghost_physical(want, f, cfg, coords=lvl.coords, level=1)
-    want = fill_ghost_from_coarse_sparse(want, lvl.coords, lvl.parent_slots,
-                                         parent, cfg)
+    want = fill_ghost_from_coarse_sparse(want, lvl.coords, lvl.parent_slots, parent, cfg)
     want = fill_ghost_physical(want, f, cfg)
-    got = fill_level_ghosts(f, lvl, cfg, level=1, parent=parent,
-                            physical_first=True)
+    got = fill_level_ghosts(f, lvl, cfg, level=1, parent=parent, physical_first=True)
     assert np.array_equal(np.asarray(want), np.asarray(got), equal_nan=True)
 
 
@@ -96,8 +99,9 @@ def test_subcycled_still_differs_from_hydro_in_interp(hier):
     f = _field(lvl)
     parent = fill_ghost_same_level(_field(h[0]), h[0].neighbors, cfg)
     sub = fill_level_ghosts(f, lvl, cfg, level=1, parent=parent, physical_first=True)
-    hyd = fill_level_ghosts(f, lvl, cfg, level=1, parent=parent,
-                            interp="linear", physical_first=True)
+    hyd = fill_level_ghosts(
+        f, lvl, cfg, level=1, parent=parent, interp="linear", physical_first=True
+    )
     assert not np.array_equal(np.asarray(sub), np.asarray(hyd), equal_nan=True)
 
 
@@ -109,11 +113,13 @@ def test_hydro_variant_is_bitwise(hier):
     parent = fill_ghost_same_level(_field(h[0]), h[0].neighbors, cfg)
     want = fill_ghost_same_level(f, lvl.neighbors, cfg)
     want = fill_ghost_physical(want, f, cfg, coords=lvl.coords, level=1)
-    want = fill_ghost_from_coarse_sparse(want, lvl.coords, lvl.parent_slots,
-                                         parent, cfg, interp="linear")
+    want = fill_ghost_from_coarse_sparse(
+        want, lvl.coords, lvl.parent_slots, parent, cfg, interp="linear"
+    )
     want = fill_ghost_physical(want, f, cfg)
-    got = fill_level_ghosts(f, lvl, cfg, level=1, parent=parent,
-                            interp="linear", physical_first=True)
+    got = fill_level_ghosts(
+        f, lvl, cfg, level=1, parent=parent, interp="linear", physical_first=True
+    )
     assert np.array_equal(np.asarray(want), np.asarray(got), equal_nan=True)
 
 
@@ -131,8 +137,9 @@ def test_dense_parent_variant_is_bitwise(hier):
     want = fill_ghost_physical(want, f, cfg, coords=lvl.coords, level=1)
     want = fill_ghost_from_coarse(want, lvl.coords, W0, 1, cfg, boundary=cfg.boundary)
     want = fill_ghost_physical(want, f, cfg)
-    got = fill_level_ghosts(f, lvl, cfg, level=1, parent_dense=W0,
-                            boundary=cfg.boundary, physical_first=True)
+    got = fill_level_ghosts(
+        f, lvl, cfg, level=1, parent_dense=W0, boundary=cfg.boundary, physical_first=True
+    )
     assert np.array_equal(np.asarray(want), np.asarray(got), equal_nan=True)
 
 
@@ -143,6 +150,7 @@ def test_subcycled_and_hydro_variants_really_differ(hier):
     f = _field(lvl)
     parent = fill_ghost_same_level(_field(h[0]), h[0].neighbors, cfg)
     sub = fill_level_ghosts(f, lvl, cfg, level=1, parent=parent)
-    hyd = fill_level_ghosts(f, lvl, cfg, level=1, parent=parent,
-                            interp="linear", physical_first=True)
+    hyd = fill_level_ghosts(
+        f, lvl, cfg, level=1, parent=parent, interp="linear", physical_first=True
+    )
     assert not np.array_equal(np.asarray(sub), np.asarray(hyd), equal_nan=True)

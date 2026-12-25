@@ -11,6 +11,7 @@ below are built around flows whose answer is known in advance, because a
 running sum is exactly the kind of thing that looks plausible while being
 wrong by a factor of the timestep.
 """
+
 import os
 import sys
 
@@ -19,9 +20,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import jax.numpy as jnp                                       # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.species.sinks import Sinks, accreted_gas_moments     # noqa: E402
+from luna.species.sinks import Sinks, accreted_gas_moments  # noqa: E402
 
 pytestmark = pytest.mark.fast
 
@@ -37,17 +38,34 @@ def _sinks(n_max=2, r_acc=0.25, rho_sink=0.25):
     off too -- which is how these tests first failed. It is kept below the gas
     density here; creation cannot fire anyway because the tests call
     `_accrete` directly, not `_accrete_and_create`."""
-    return Sinks(N3=(N, N, N), box3=(BOX, BOX, BOX), G=1.0, boundary=1,
-                 n_max=n_max, softening=0.0, accretion_radius=r_acc,
-                 creation_density=rho_sink, creation_separation=0.0,
-                 create_frac=0.0, gamma=GAMMA, is_main=False)
+    return Sinks(
+        N3=(N, N, N),
+        box3=(BOX, BOX, BOX),
+        G=1.0,
+        boundary=1,
+        n_max=n_max,
+        softening=0.0,
+        accretion_radius=r_acc,
+        creation_density=rho_sink,
+        creation_separation=0.0,
+        create_frac=0.0,
+        gamma=GAMMA,
+        is_main=False,
+    )
 
 
 def _uniform(rho=1.0, vx=0.0, vy=0.0, vz=0.0, P=1.0):
     ones = jnp.ones((N, N, N))
-    ke = 0.5 * rho * (vx ** 2 + vy ** 2 + vz ** 2)
-    return jnp.stack([rho * ones, rho * vx * ones, rho * vy * ones,
-                      rho * vz * ones, (P / (GAMMA - 1.0) + ke) * ones])
+    ke = 0.5 * rho * (vx**2 + vy**2 + vz**2)
+    return jnp.stack(
+        [
+            rho * ones,
+            rho * vx * ones,
+            rho * vy * ones,
+            rho * vz * ones,
+            (P / (GAMMA - 1.0) + ke) * ones,
+        ]
+    )
 
 
 def _one_sink(pos=(0.5, 0.5, 0.5)):
@@ -82,11 +100,9 @@ def test_the_mean_velocity_is_the_flow_it_ate():
     mom = out[5]
 
     m = accreted_gas_moments((out[1], out[2], out[3], out[4], mom))
-    np.testing.assert_allclose(m["mean_velocity"][0], [0.3, -0.2, 0.0],
-                               rtol=0, atol=1e-10)
+    np.testing.assert_allclose(m["mean_velocity"][0], [0.3, -0.2, 0.0], rtol=0, atol=1e-10)
     # sigma^2 = <v^2> - <v>^2, and a uniform flow has none
-    np.testing.assert_allclose(m["var_velocity"][0], [0.0, 0.0, 0.0],
-                               rtol=0, atol=1e-10)
+    np.testing.assert_allclose(m["var_velocity"][0], [0.0, 0.0, 0.0], rtol=0, atol=1e-10)
 
 
 def test_the_sound_speed_is_the_gas_it_ate():
@@ -112,15 +128,14 @@ def test_solid_body_rotation_gives_the_angular_momentum_it_should():
     X, Y, Z = jnp.meshgrid(ax, ax, ax, indexing="ij")
     vx, vy = -omega * (Y - c), omega * (X - c)
     rho = jnp.ones((N, N, N))
-    ke = 0.5 * rho * (vx ** 2 + vy ** 2)
-    U = jnp.stack([rho, rho * vx, rho * vy, jnp.zeros_like(rho),
-                   1.0 / (GAMMA - 1.0) + ke])
+    ke = 0.5 * rho * (vx**2 + vy**2)
+    U = jnp.stack([rho, rho * vx, rho * vy, jnp.zeros_like(rho), 1.0 / (GAMMA - 1.0) + ke])
 
     pos, vel, mass, active = _one_sink((c, c, c))
     out = sk._accrete(U, pos, vel, mass, active, sk.zero_moments())
     m = accreted_gas_moments((out[1], out[2], out[3], out[4], out[5]))
     L = m["angular_momentum"][0]
-    assert L[2] > 0.0                                  # along +z, with omega
+    assert L[2] > 0.0  # along +z, with omega
     assert abs(L[0]) < 1e-10 and abs(L[1]) < 1e-10
 
 
@@ -142,7 +157,7 @@ def test_the_sums_accumulate_across_steps():
     mom = sk.zero_moments()
     total = 0.0
     for _ in range(2):
-        U = _uniform(rho=1.0)                     # fresh gas each time
+        U = _uniform(rho=1.0)  # fresh gas each time
         out = sk._accrete(U, pos, vel, mass, active, mom)
         _, pos, vel, mass, active, mom = out
         total = float(mom["macc"][0])

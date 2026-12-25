@@ -32,17 +32,17 @@ CIC deposit is ≈ 1/3. Reported precision sensitivity: deposit gains only **1.1
 V-cycle gains **1.8×**.
 
 **Correction — the 1.17× did not measure what it appeared to measure.** In
-`luna/gravity/particle_mesh_blocks.py:188-206` the `dtype` argument casts *only* the weights and the
+`luna/gravity/particle_mesh_blocks.py:192-214` the `dtype` argument casts *only* the weights and the
 grid, and does so *after* the position arithmetic:
 
 ```python
-f  = [pos_l[:, a] / dx - 0.5 for a in range(3)]   # native dtype (FP64)
+f = [pos_l[:, a] / dx - 0.5 for a in range(3)]  # native dtype (FP64)
 i0 = [jnp.floor(f[a]).astype(jnp.int32) for a in range(3)]
-t  = [f[a] - i0[a] for a in range(3)]             # still FP64
+t = [f[a] - i0[a] for a in range(3)]  # still FP64
 ...
 if dtype is not None:
     w = w.astype(dtype)
-    t = [q.astype(dtype) for q in t]              # cast happens HERE
+    t = [q.astype(dtype) for q in t]  # cast happens HERE
 ```
 
 So in the "FP32 deposit" the 134M × 3 × 8 B = 3.2 GB of position traffic stayed FP64. **[V-src]**
@@ -50,7 +50,7 @@ The 1.17× is what that experiment should produce; it is not evidence about atom
 structure appears in `particle_mesh.py` and `particle_mesh_shardmap.py`.
 
 A second structural point: all three deposit paths issue **eight separate `.at[].add()` calls**,
-one per CIC corner (`particle_mesh_blocks.py:209-216`). That is eight XLA scatter ops, so the
+one per CIC corner (`particle_mesh_blocks.py:217-221`). That is eight XLA scatter ops, so the
 position array is read from HBM eight times and the index/weight arithmetic is recomputed eight
 times. **[V-src]**
 
@@ -58,7 +58,7 @@ Both facts are actionable independently of any precision change (§9, R1/R2).
 
 **What is nonetheless true:** the deposit *is* contention-sensitive. LUNA's own comment records a
 26× swing (2.6 s → ~0.1 s at 512³) from degenerate padding all landing on eight addresses
-(`particle_mesh_blocks.py:194-203`) **[V-src]**, and this survey measured a 3.5× swing from
+(`particle_mesh_blocks.py:200-210`) **[V-src]**, and this survey measured a 3.5× swing from
 particle ordering alone (§8).
 
 ---
@@ -271,23 +271,23 @@ Note GADGET-4's PM **grid** is `fft_real` = `float` or `double` per `DOUBLEPRECI
 The arithmetic is a direct transcription. With `B = 32`, `N = 2^m` cells per dimension:
 
 ```python
-SHIFT   = 32 - m                      # e.g. 32 - 9 = 23 for N = 512
-INTCELL = np.uint32(1) << SHIFT       # 2^23
-INV     = np.float32(1.0 / float(INTCELL))
+SHIFT = 32 - m  # e.g. 32 - 9 = 23 for N = 512
+INTCELL = np.uint32(1) << SHIFT  # 2^23
+INV = np.float32(1.0 / float(INTCELL))
 
 # box -> integer, once, at IC time (do this in float64)
 ipos = jnp.mod(jnp.rint(pos_f64 / box * 2.0**32), 2.0**32).astype(jnp.uint32)
 
 # cell index and sub-cell offset, per axis
-cell = (ipos >> jnp.uint32(SHIFT)).astype(jnp.int32)          # exact, in [0, N)
-t    = (ipos &  jnp.uint32(INTCELL - 1)).astype(jnp.float32) * INV   # in [0,1)
+cell = (ipos >> jnp.uint32(SHIFT)).astype(jnp.int32)  # exact, in [0, N)
+t = (ipos & jnp.uint32(INTCELL - 1)).astype(jnp.float32) * INV  # in [0,1)
 
 # drift: float displacement -> integer increment -> unsigned add (wraps for free)
 delta = jnp.rint(disp_f64 * (2.0**32 / box)).astype(jnp.int32)
-ipos  = (ipos + delta.astype(jnp.uint32))          # uint32 wraparound == periodic wrap
+ipos = ipos + delta.astype(jnp.uint32)  # uint32 wraparound == periodic wrap
 
 # minimum-image difference between two particles, exact:
-d_int = (ipos_a - ipos_b).view(jnp.int32)          # or .astype after bit-reinterpret
+d_int = (ipos_a - ipos_b).view(jnp.int32)  # or .astype after bit-reinterpret
 d_phys = d_int.astype(jnp.float64) * (box / 2.0**32)
 ```
 
@@ -312,7 +312,7 @@ Storage: uint32 positions are **12 B/particle vs 24 B for FP64** — at 134M par
 
 ## 4. Mixed-precision multigrid — the theory LUNA's `mixed` mode already relies on
 
-LUNA's `LUNA_MG_MIXED=1` path (`luna/gravity/poisson_multigrid.py:468-492`) computes the FP64 residual
+LUNA's `LUNA_MG_MIXED=1` path (`luna/gravity/poisson_multigrid.py:627-669`) computes the FP64 residual
 of the carried potential, runs an FP32 V-cycle on the correction, and accumulates in FP64. That is
 textbook iterative refinement, and it has a precise theory.
 
@@ -746,7 +746,7 @@ The proposal was: colour the 8 CIC corners and do 8 conflict-free passes.
 **In 3D CIC each particle writes 8 *distinct* addresses, so a particle never conflicts with itself.**
 All contention is *inter-particle, same-cell*. Colouring by stencil corner removes a conflict class
 that does not exist. **LUNA's code already does the 8-pass corner split**
-(`particle_mesh_blocks.py:209-216`) and the atomics remain — that is direct empirical refutation.
+(`particle_mesh_blocks.py:217-221`) and the atomics remain — that is direct empirical refutation.
 
 What the literature actually colours is **particle bins/clusters**, not stencil corners — e.g.
 PIConGPU's `StridedCachedSupercells`, a checkerboard over supercells enabling a non-atomic flush,
@@ -1152,7 +1152,7 @@ whether it targets the **atomics/scatter-bound** deposit or the **bandwidth-boun
 **VERIFIED-IN-LITERATURE (standard) · [speed] [bytes] · difficulty: LOW · targets: both**
 
 Cast `pos_l` to the working dtype *before* computing `f`, `i0`, `t`
-(`particle_mesh_blocks.py:188-206`), and compute indices/weights once rather than eight times.
+(`particle_mesh_blocks.py:192-214`), and compute indices/weights once rather than eight times.
 Currently the FP32 path still streams 3.2 GB of FP64 positions per deposit and recomputes the index
 arithmetic 8×.
 
@@ -1180,7 +1180,7 @@ if (description.scatter->indices_are_sorted() &&
 }
 ```
 
-LUNA already sorts: `resort_blocks` (`particle_mesh_blocks.py:306-330`) does a stable argsort on the
+LUNA already sorts: `resort_blocks` (`particle_mesh_blocks.py:327-349`) does a stable argsort on the
 row-major ghosted cell key `((idx0*(nloc1+2) + idx1)*(nloc2+2) + idx2)`. **Grep confirms
 `indices_are_sorted` appears nowhere in the repo** — the eight deposits at `:215` use the defaults
 `indices_are_sorted=False, unique_indices=False` **[V-src]**.
@@ -1267,7 +1267,7 @@ unnecessary.**"*
 grid-side atomic contention — and AoS fixes it without any sort.
 
 **Where LUNA already stands, honestly assessed.** Positions are `(N,3)`
-(`particle_mesh_blocks.py:188` slices `pos_l[:, a]`), so the three coordinates already share a
+(`particle_mesh_blocks.py:192` slices `pos_l[:, a]`), so the three coordinates already share a
 cacheline — LUNA is in the good case for the dominant read. The remaining SoA-ness is across
 *attributes*: `pos`, `p`, `mass`, `active` are four separate arrays, so the deposit streams three
 independent buffers. **[V-src]** Folding `mass`/`active` into the position record would be the AoS
@@ -1277,7 +1277,7 @@ data model** — this is not the 6× that Taichi's table advertises for LUNA's s
 **The cheaper, unambiguous half — delayed reordering.** Gao et al. 2018 **[V-paper]**: *"for a
 high-resolution simulation, the reordering itself can be the bottleneck"*, so they physically permute
 only *positions* and use permutation maps for everything else. LUNA's `resort_blocks`
-(`particle_mesh_blocks.py:330`) gathers **all four arrays** every time it runs
+(`particle_mesh_blocks.py:350`) gathers **all four arrays** every time it runs
 (`pos_l[order], p_l[order], mass_l[order], act_l[order]`) **[V-src]**. If the sort cadence from R2
 turns out to matter, permuting fewer arrays per resort is the direct way to make each one cheaper.
 
@@ -1396,13 +1396,15 @@ and working precision, **not** on the solve precision; Göddeke et al. 2007/2011
 reproduces double-precision answers even at κ ~ 10¹⁵.
 
 The implementation matches the reference algorithm exactly
-(`luna/gravity/poisson_multigrid.py:481-491`) **[V-src]**:
+(`luna/gravity/poisson_multigrid.py:658-668`) **[V-src]**:
 
 ```python
 def _dc(_, ph):
     r = (rhs_local - laplacian_7pt(ph, dx, halo_fn)).astype(jnp.float32)  # FP64 residual, cast
-    e = vcycle(jnp.zeros_like(r), r, dx, halo_fn, ...)                    # ONE FP32 V-cycle
-    return ph + e                                                         # FP64 update
+    e = vcycle(jnp.zeros_like(r), r, dx, halo_fn, ...)  # ONE FP32 V-cycle
+    return ph + e  # FP64 update
+
+
 phi_local = jax.lax.fori_loop(0, n_cyc, _dc, phi_local)
 ```
 
@@ -1686,7 +1688,7 @@ come only from production-scale runs:
    this: `jnp.array(position / cell_size, dtype=i32)` returned an index equal to `cells_per_side` when
    the position was a hair under `box`, **silently dropping pairs**; the fix was an integer `jnp.mod`.
    LUNA's `i0 = jnp.floor(f[a]).astype(jnp.int32)` followed by `jnp.clip`
-   (`particle_mesh_blocks.py:190,193`) is the same code shape, and **a clip silently relocates a
+   (`particle_mesh_blocks.py:196,193`) is the same code shape, and **a clip silently relocates a
    particle rather than erroring**. Confirm the clip is covering the boundary case rather than masking
    a wrap that should have happened. Note that R4's integer positions make this class of bug
    impossible by construction — the cell index is a bit-slice and cannot go out of range.

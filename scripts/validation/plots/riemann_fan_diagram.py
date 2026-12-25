@@ -9,74 +9,93 @@ approximate Riemann solvers, for the MUSCL-Hancock section.
 
 No data dependency. Writes figures/riemann_fan_hll_hllc.png.
 """
+
 from scripts.validation.plots._plotkit import mpl, save
 
 plt = mpl(style=False)
 from matplotlib.patches import Polygon, FancyArrowPatch
 
-UL = "#cfe3f7"     # left state U_L  (blue)
-UR = "#f4cccc"     # right state U_R (red)
-USL = "#bcd6f2"    # star-left  U*_L
-USR = "#f7d9b0"    # star-right U*_R
-UHLL = "#d9e8d2"   # HLL single star state U*
+UL = "#cfe3f7"  # left state U_L  (blue)
+UR = "#f4cccc"  # right state U_R (red)
+USL = "#bcd6f2"  # star-left  U*_L
+USR = "#f7d9b0"  # star-right U*_R
+UHLL = "#d9e8d2"  # HLL single star state U*
 
 # wave endpoints at t = 1 (x positions); origin is the interface at t = 0
 XL, XR, XM = -0.62, 0.80, 0.13
 
 
 def _poly(ax, pts, color):
-    ax.add_patch(Polygon(pts, closed=True, facecolor=color, edgecolor="none",
-                         zorder=1))
+    ax.add_patch(Polygon(pts, closed=True, facecolor=color, edgecolor="none", zorder=1))
 
 
 def _wave(ax, x_top, label, lx, color="black", lw=2.0, dashed=False):
-    ax.plot([0, x_top], [0, 1], color=color, lw=lw,
-            ls="--" if dashed else "-", zorder=3)
+    ax.plot([0, x_top], [0, 1], color=color, lw=lw, ls="--" if dashed else "-", zorder=3)
     ax.text(lx, 1.04, label, ha="center", va="bottom", fontsize=10, color=color)
 
 
 def _axes(ax):
-    ax.add_patch(FancyArrowPatch((-1, 0), (1.02, 0), arrowstyle="-|>",
-                                 mutation_scale=12, color="0.4", lw=1.1, zorder=4))
-    ax.add_patch(FancyArrowPatch((0, 0), (0, 1.12), arrowstyle="-|>",
-                                 mutation_scale=12, color="0.4", lw=1.1, zorder=4))
+    ax.add_patch(
+        FancyArrowPatch(
+            (-1, 0), (1.02, 0), arrowstyle="-|>", mutation_scale=12, color="0.4", lw=1.1, zorder=4
+        )
+    )
+    ax.add_patch(
+        FancyArrowPatch(
+            (0, 0), (0, 1.12), arrowstyle="-|>", mutation_scale=12, color="0.4", lw=1.1, zorder=4
+        )
+    )
     ax.text(1.04, -0.07, "$x$", fontsize=11, color="0.3")
     ax.text(-0.08, 1.12, "$t$", fontsize=11, color="0.3")
 
 
 def panel_hll(ax):
-    ax.set_xlim(-1, 1.12); ax.set_ylim(-0.26, 1.22); ax.axis("off")
-    _poly(ax, [(-1, 0), (0, 0), (XL, 1), (-1, 1)], UL)           # U_L
-    _poly(ax, [(0, 0), (XL, 1), (XR, 1)], UHLL)                  # U*
-    _poly(ax, [(0, 0), (XR, 1), (1, 1), (1, 0)], UR)            # U_R
+    ax.set_xlim(-1, 1.12)
+    ax.set_ylim(-0.26, 1.22)
+    ax.axis("off")
+    _poly(ax, [(-1, 0), (0, 0), (XL, 1), (-1, 1)], UL)  # U_L
+    _poly(ax, [(0, 0), (XL, 1), (XR, 1)], UHLL)  # U*
+    _poly(ax, [(0, 0), (XR, 1), (1, 1), (1, 0)], UR)  # U_R
     _axes(ax)
     _wave(ax, XL, "$S_L$", XL - 0.05)
     _wave(ax, XR, "$S_R$", XR + 0.05)
     ax.text(-0.55, 0.45, "$U_L$", fontsize=12, ha="center")
     ax.text(0.07, 0.62, "$U^{*}$", fontsize=13, ha="center", fontweight="bold")
     ax.text(0.62, 0.45, "$U_R$", fontsize=12, ha="center")
-    ax.text(0.06, -0.16, "(a) HLL: two waves, one star state $U^{*}$",
-            ha="center", fontsize=10, fontweight="bold")
+    ax.text(
+        0.06,
+        -0.16,
+        "(a) HLL: two waves, one star state $U^{*}$",
+        ha="center",
+        fontsize=10,
+        fontweight="bold",
+    )
 
 
 def panel_hllc(ax):
-    ax.set_xlim(-1, 1.12); ax.set_ylim(-0.26, 1.22); ax.axis("off")
-    _poly(ax, [(-1, 0), (0, 0), (XL, 1), (-1, 1)], UL)           # U_L
-    _poly(ax, [(0, 0), (XL, 1), (XM, 1)], USL)                   # U*_L
-    _poly(ax, [(0, 0), (XM, 1), (XR, 1)], USR)                   # U*_R
-    _poly(ax, [(0, 0), (XR, 1), (1, 1), (1, 0)], UR)           # U_R
+    ax.set_xlim(-1, 1.12)
+    ax.set_ylim(-0.26, 1.22)
+    ax.axis("off")
+    _poly(ax, [(-1, 0), (0, 0), (XL, 1), (-1, 1)], UL)  # U_L
+    _poly(ax, [(0, 0), (XL, 1), (XM, 1)], USL)  # U*_L
+    _poly(ax, [(0, 0), (XM, 1), (XR, 1)], USR)  # U*_R
+    _poly(ax, [(0, 0), (XR, 1), (1, 1), (1, 0)], UR)  # U_R
     _axes(ax)
     _wave(ax, XL, "$S_L$", XL - 0.05)
     _wave(ax, XM, "$S_M$ (contact)", XM + 0.02, color="#6a3d9a", dashed=True)
     _wave(ax, XR, "$S_R$", XR + 0.05)
     ax.text(-0.55, 0.45, "$U_L$", fontsize=12, ha="center")
-    ax.text(-0.24, 0.66, "$U^{*}_{L}$", fontsize=12, ha="center",
-            fontweight="bold")
-    ax.text(0.44, 0.62, "$U^{*}_{R}$", fontsize=12, ha="center",
-            fontweight="bold")
+    ax.text(-0.24, 0.66, "$U^{*}_{L}$", fontsize=12, ha="center", fontweight="bold")
+    ax.text(0.44, 0.62, "$U^{*}_{R}$", fontsize=12, ha="center", fontweight="bold")
     ax.text(0.66, 0.45, "$U_R$", fontsize=12, ha="center")
-    ax.text(0.06, -0.16, "(b) HLLC: three waves, contact $S_M$ resolved",
-            ha="center", fontsize=10, fontweight="bold")
+    ax.text(
+        0.06,
+        -0.16,
+        "(b) HLLC: three waves, contact $S_M$ resolved",
+        ha="center",
+        fontsize=10,
+        fontweight="bold",
+    )
 
 
 def main():

@@ -1,7 +1,8 @@
 """Pack Fortran one-zone trajectories (run_grid.py output) into the compact test format (numpy only).
 
-    python tools/chem_integrator/pack_reference.py <net5_trajectories.npz> [out.npz]
+python tools/chem_integrator/pack_reference.py <net5_trajectories.npz> [out.npz]
 """
+
 import os
 import sys
 
@@ -16,8 +17,13 @@ def packed(d):
     names = d["case_names"]
     cols = list(d["columns"])
     traj = np.stack([d["traj_" + n] for n in names])
-    return dict(case_names=names, case_params=d["case_params"], t=traj[0, :, 0],
-                y0=traj[:, 0, 1:5], ref=traj[:, :, [cols.index(c) for c in QTY]].astype(np.float32))
+    return dict(
+        case_names=names,
+        case_params=d["case_params"],
+        t=traj[0, :, 0],
+        y0=traj[:, 0, 1:5],
+        ref=traj[:, :, [cols.index(c) for c in QTY]].astype(np.float32),
+    )
 
 
 def main():

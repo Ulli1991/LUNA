@@ -1,6 +1,7 @@
 """Existing network-5 RHS (+ jacfwd) against the SymPy-generated f (+ J) on every cell of a saved 512^3 state.
-    python tools/chem_sympy/bench_sympy.py --cells DIR --what check,time,prof --out DIR [--only a,b]
+python tools/chem_sympy/bench_sympy.py --cells DIR --what check,time,prof --out DIR [--only a,b]
 """
+
 import argparse
 import contextlib
 import json
@@ -16,7 +17,7 @@ jax.config.update("jax_enable_x64", True)
 from luna.chemistry import cooling, rates_net5  # noqa: E402
 from luna.chemistry import generated as gen  # noqa: E402
 
-CH = 2 ** 20                              # cells per chunk, as the run
+CH = 2**20  # cells per chunk, as the run
 REPS = 5
 ATOL = np.array([1e-7, 1e-12, 1e-14, 0.0])
 
@@ -55,13 +56,16 @@ def region(label):
 def chunked(f, *args):
     """lax.map of f over 2^20-cell chunks of flat per-cell arrays."""
     n = jax.tree_util.tree_leaves(args)[0].shape[0]
-    out = jax.lax.map(lambda a: f(*a), jax.tree_util.tree_map(
-        lambda a: a.reshape((n // CH, CH) + a.shape[1:]), args))
+    out = jax.lax.map(
+        lambda a: f(*a),
+        jax.tree_util.tree_map(lambda a: a.reshape((n // CH, CH) + a.shape[1:]), args),
+    )
     return jax.tree_util.tree_map(lambda a: a.reshape((n,) + a.shape[2:]), out)
 
 
-def dust_frozen(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex=0.84, h2_form_kin=0.12,
-                rtol=1e-2):
+def dust_frozen(
+    n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex=0.84, h2_form_kin=0.12, rtol=1e-2
+):
     """cooling.dust_temperature with no Newton: T_dust is the value passed in."""
     ch7 = cooling.interp_rows({7: cooling.chem_rows()[7]}, temp)[7] * dgr
     active = (dgr > 1e-8) & (temp < 1e5)
@@ -71,6 +75,7 @@ def dust_frozen(n_h, temp, x_hi, chi, g0_dust, dgr, tdust_in, h2_form_ex=0.84, h
         fa = 1.0 / (1.0 + 1e4 * jnp.exp(-6e2 / td))
         stick = 1.0 / (1.0 + 0.4 * (temp2 + td * 1e-2) ** 0.5 + 0.2 * temp2 + 0.08 * temp2**2.0)
         return fa, stick, ch7 * fa * stick
+
     td = jnp.where(active, tdust_in, 10.0)
     return cooling._finish(td, td * 0.0 < 1.0, active, temp, x_hi, n_h, rates)
 
@@ -91,9 +96,19 @@ def params(meta, n_h, cols, td, rtol):
     """Network-5 Params per cell as the coupled stage builds them (one pixel holding the local column)."""
     z = 0.0 * n_h
     base = rates_net5.Params(
-        n_h=n_h, n_h_col=cols[0][:, None], n_h2_col=cols[1][:, None], n_co_col=cols[2][:, None],
-        g0=meta["g0"], g0_dust=meta["g0"], zeta=meta["zeta"], dgr=1.0, abundc=meta["abundc"],
-        abundo=meta["abundo"], tdust=td, dust_rtol=rtol)
+        n_h=n_h,
+        n_h_col=cols[0][:, None],
+        n_h2_col=cols[1][:, None],
+        n_co_col=cols[2][:, None],
+        g0=meta["g0"],
+        g0_dust=meta["g0"],
+        zeta=meta["zeta"],
+        dgr=1.0,
+        abundc=meta["abundc"],
+        abundo=meta["abundo"],
+        tdust=td,
+        dust_rtol=rtol,
+    )
     return rates_net5.Params(*[v if jnp.ndim(v) else z + v for v in base])
 
 
@@ -110,6 +125,7 @@ def variants(meta):
         def f(y, nh, c0, c1, c2, td):
             ydot, aux = jax.vmap(rates_net5.rhs)(y, params(meta, nh, (c0, c1, c2), td, rt[dust]))
             return ydot, aux["tdust"]
+
         return f
 
     def ex_jac(dust):
@@ -120,22 +136,27 @@ def variants(meta):
                 def fa(z):
                     fz, aux = rates_net5.rhs(z, pp)
                     return fz, (fz, aux)
+
                 J, (fz, aux) = jax.jacfwd(fa, has_aux=True)(yy)
                 return fz, aux["tdust"], J
+
             fz, tdo, J = jax.vmap(one)(y, p)
             return fz, tdo, jsum(J)
+
         return f
 
     def g_rhs(dust):
         def f(y, nh, c0, c1, c2, td):
             ydot, aux = gen.rhs(y, params(meta, nh, (c0, c1, c2), td, rt[dust]), dust)
             return ydot, aux["tdust"]
+
         return f
 
     def g_jac(dust):
         def f(y, nh, c0, c1, c2, td):
             ydot, J, aux = gen.rhs_and_jac(y, params(meta, nh, (c0, c1, c2), td, rt[dust]), dust)
             return ydot, aux["tdust"], jsum(J)
+
         return f
 
     out = {}
@@ -168,29 +189,43 @@ def do_check(meta, args, res, n_chunks=8):
     idx = np.linspace(0, n // CH - 1, n_chunks).astype(int)
     out = {}
     for dust, rt in (("implicit", 1e-12), ("frozen", 1e-2)):
+
         @jax.jit
         def both(y, nh, c0, c1, c2, td):
             p = params(meta, nh, (c0, c1, c2), td, rt)
             with dust_mode(dust):
                 fr, aux = rates_net5.rhs(y, p)
-                Jr = jax.vmap(lambda yy, pp: jax.jacfwd(lambda z: rates_net5.rhs(z, pp)[0])(yy))(y, p)
+                Jr = jax.vmap(lambda yy, pp: jax.jacfwd(lambda z: rates_net5.rhs(z, pp)[0])(yy))(
+                    y, p
+                )
             fg, Jg, ag = gen.rhs_and_jac(y, p, dust)
             return fr, aux["gross"], aux["tdust"], Jr, fg, Jg, ag["tdust"]
+
         ef, ej, etd, nbad = 0.0, 0.0, 0.0, 0
         for i in idx:
-            sl = tuple(a[i * CH:(i + 1) * CH] for a in args)
+            sl = tuple(a[i * CH : (i + 1) * CH] for a in args)
             fr, gross, tdr, Jr, fg, Jg, tdg = (np.asarray(v) for v in both(*sl))
             d = np.abs(fg - fr)
-            ef = max(ef, float(np.max(np.where(d == 0, 0.0, d / np.where(gross > 0, gross, np.inf)))))
+            ef = max(
+                ef, float(np.max(np.where(d == 0, 0.0, d / np.where(gross > 0, gross, np.inf))))
+            )
             s = np.maximum(np.abs(np.asarray(sl[0])), ATOL / 1e-4)
             Jrs = Jr * s[:, None, :]
             row = np.max(np.abs(Jrs), -1) + gross
             dj = np.abs(Jg - Jr) * s[:, None, :]
             ej = max(ej, float(np.max(np.where(dj == 0, 0.0, dj / row[:, :, None]))))
             etd = max(etd, float(np.max(np.abs(tdg - tdr) / tdr)))
-            nbad += int((~np.isfinite(Jg)).any(-1).any(-1).sum() + (~np.isfinite(Jr)).any(-1).any(-1).sum())
-        out[dust] = dict(chunks=[int(i) for i in idx], cells=int(n_chunks * CH), f_err_vs_gross=ef,
-                         J_err_scaled=ej, tdust_rel=etd, nonfinite_J_cells=nbad)
+            nbad += int(
+                (~np.isfinite(Jg)).any(-1).any(-1).sum() + (~np.isfinite(Jr)).any(-1).any(-1).sum()
+            )
+        out[dust] = dict(
+            chunks=[int(i) for i in idx],
+            cells=int(n_chunks * CH),
+            f_err_vs_gross=ef,
+            J_err_scaled=ej,
+            tdust_rel=etd,
+            nonfinite_J_cells=nbad,
+        )
         print("check", dust, out[dust], flush=True)
     res["check"] = out
 
@@ -208,10 +243,14 @@ def do_time(meta, args, res, only, hlo_dir):
         _, tm, tmin, w = timed(exe, *args)
         ca = exe.cost_analysis()
         ca = ca[0] if isinstance(ca, list) else ca
-        out[name] = dict(ms=tm * 1e3, ms_min=tmin * 1e3, ms_all=[x * 1e3 for x in w],
-                         ns_per_cell=tm / n * 1e9,
-                         xla_flops_per_cell=float(ca.get("flops", 0)) / CH,
-                         xla_transcendentals_per_cell=float(ca.get("transcendentals", 0)) / CH)
+        out[name] = dict(
+            ms=tm * 1e3,
+            ms_min=tmin * 1e3,
+            ms_all=[x * 1e3 for x in w],
+            ns_per_cell=tm / n * 1e9,
+            xla_flops_per_cell=float(ca.get("flops", 0)) / CH,
+            xla_transcendentals_per_cell=float(ca.get("transcendentals", 0)) / CH,
+        )
         print("time", name, {k: v for k, v in out[name].items() if k != "ms_all"}, flush=True)
         del exe
     res["time"] = out
@@ -227,7 +266,7 @@ def do_prof(meta, args, res, only, path):
         with region(name):
             jax.block_until_ready(exe(*args))
         print("prof", name, "done", flush=True)
-        json.dump(dict(res, regions=REGIONS), open(path, "w"), indent=1)     # survives a later crash
+        json.dump(dict(res, regions=REGIONS), open(path, "w"), indent=1)  # survives a later crash
         del exe
 
 

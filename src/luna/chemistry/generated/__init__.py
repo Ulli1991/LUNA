@@ -1,6 +1,7 @@
 """SymPy-generated network-5 RHS and exact Jacobian (tools/chem_sympy/gen_net5.py); rates_net5.rhs stays the default.
 dust="implicit": T_dust from the Newton solve, its implicit derivative; "frozen": p.tdust. net5_core: one pixel, lists.
 """
+
 import importlib
 from typing import NamedTuple
 
@@ -35,6 +36,7 @@ def core_q(p):
 
 class Core(NamedTuple):
     """net5_core on (list of components, Params): Network.lists; squeezed: the columns have no pixel axis."""
+
     dust: str = "implicit"
     dust_iters: int = None
     squeezed: bool = False
@@ -45,11 +47,13 @@ class Core(NamedTuple):
     def rhs(self, ys, p):
         """(f, aux) as lists."""
         from luna.chemistry.generated import net5_core
+
         return getattr(net5_core, f"rhs_{self.dust}")(*ys, self._q(p), self.dust_iters)
 
     def rhs_and_jac(self, ys, p):
         """(f, J, aux) as lists, J[i][j] = d f_i / d y_j."""
         from luna.chemistry.generated import net5_core
+
         return getattr(net5_core, f"rhs_and_jac_{self.dust}")(*ys, self._q(p), self.dust_iters)
 
 

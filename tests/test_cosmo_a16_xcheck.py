@@ -34,9 +34,14 @@ def test_adiabatic_xcheck(gamma):
     key = f"adiabatic_g{'53' if gamma > 1.5 else '75'}"
     no_term = {a: (a / ad.A_I) ** -(5 - 3 * gamma) - 1 for a in ad.A_SNAP}
     for a, ep, ev, er in ad.run(gamma):
-        others = " ".join(f"{c} {r[4]:.3e}" if (r := context(z[c], key, a)) is not None else f"{c} -" for c in CODES)
-        print(f"CONTEXT adiabatic gamma={gamma:.4g} a={a}: max |p~/exact - 1| LUNA {ep:.3e} | {others} | "
-              f"no (3 gamma - 5) term {abs(no_term[a]):.3e}")
+        others = " ".join(
+            f"{c} {r[4]:.3e}" if (r := context(z[c], key, a)) is not None else f"{c} -"
+            for c in CODES
+        )
+        print(
+            f"CONTEXT adiabatic gamma={gamma:.4g} a={a}: max |p~/exact - 1| LUNA {ep:.3e} | {others} | "
+            f"no (3 gamma - 5) term {abs(no_term[a]):.3e}"
+        )
         check(f"adiabatic xcheck gamma={gamma:.4g} a={a} |p~/exact - 1|", ep, ad.BOUND[gamma]["p"])
         check(f"adiabatic xcheck gamma={gamma:.4g} a={a} |v~/v0 - 1|", ev, ad.BOUND[gamma]["v"])
         check(f"adiabatic xcheck gamma={gamma:.4g} a={a} |rho~ - 1|", er, 1e-13)
@@ -45,7 +50,9 @@ def test_adiabatic_xcheck(gamma):
 def test_references_carry_provenance():
     """Both reference files name their code version and hold every run the comparison prints."""
     for c, z in refs().items():
-        assert {"ramses": "mini-ramses 55daaa5", "arepo": "Arepo public 1fc135a"}[c] in str(z["readme"]), c
+        assert {"ramses": "mini-ramses 55daaa5", "arepo": "Arepo public 1fc135a"}[c] in str(
+            z["readme"]
+        ), c
         for run in ("adiabatic_g53", "adiabatic_g75", "tophat_n64", "tophat_n128"):
             assert f"{run}_series" in z and np.isfinite(z[f"{run}_series"]).all(), (c, run)
 
@@ -57,7 +64,13 @@ def test_tophat_xcheck_gpu(n):
     z = refs()
     gates, li, dp = tc.run(n)
     for a in tc.A_SNAP:
-        others = " ".join(f"{c} {r[3]:+.3e}/{r[4]:+.3e}" if (r := context(z[c], f"tophat_n{n}", a)) is not None
-                          else f"{c} -" for c in CODES)
-        print(f"CONTEXT tophat N={n} a={a}: |core|/|slope| LUNA {gates[a][0]:.3e}/{gates[a][1]:.3e} | signed {others}")
+        others = " ".join(
+            f"{c} {r[3]:+.3e}/{r[4]:+.3e}"
+            if (r := context(z[c], f"tophat_n{n}", a)) is not None
+            else f"{c} -"
+            for c in CODES
+        )
+        print(
+            f"CONTEXT tophat N={n} a={a}: |core|/|slope| LUNA {gates[a][0]:.3e}/{gates[a][1]:.3e} | signed {others}"
+        )
     tc.gate(n, gates, li, dp)

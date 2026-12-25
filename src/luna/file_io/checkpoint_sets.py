@@ -2,6 +2,7 @@
 
 See docs/RUNNING.md (Checkpoints).
 """
+
 import glob
 import os
 import re
@@ -33,8 +34,11 @@ def steps_on_disk(d):
 
 def complete_steps(d):
     """Return the steps with a marker and their gas files (a stray marker is not a set)."""
-    return [s for s in steps_on_disk(d) if os.path.isfile(marker(d, s))
-            and glob.glob(os.path.join(d, f"checkpoint_{s:06d}*.hdf5"))]
+    return [
+        s
+        for s in steps_on_disk(d)
+        if os.path.isfile(marker(d, s)) and glob.glob(os.path.join(d, f"checkpoint_{s:06d}*.hdf5"))
+    ]
 
 
 def latest_step(d):
@@ -68,10 +72,12 @@ def prune(d, keep):
 def due_everywhere(local_due):
     """Return rank 0's answer on every rank; the write is collective, so all ranks must agree."""
     import jax
+
     if jax.process_count() == 1:
         return bool(local_due)
     import numpy as np
     from jax.experimental import multihost_utils
+
     return bool(multihost_utils.broadcast_one_to_all(np.int32(bool(local_due))))
 
 

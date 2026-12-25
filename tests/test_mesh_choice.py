@@ -17,6 +17,7 @@ def _cfg(**kw):
     from dataclasses import replace
 
     from luna.template_config import Config
+
     return replace(Config(), **kw)
 
 
@@ -28,17 +29,26 @@ CASES = [
     ("DM on one device", {"run": "dm", "Nx": 256}, 1, 1, DENSE),
     ("DM, several devices", {"run": "dm", "Nx": 256}, 8, 1, BLOCKS),
     ("DM, multi-process", {"run": "dm", "Nx": 256}, 8, 4, BLOCKS),
-    ("DM, blocks named on one device",
-     {"run": "dm", "Nx": 256, "decomposition": "blocks"}, 1, 1, BLOCKS),
+    (
+        "DM, blocks named on one device",
+        {"run": "dm", "Nx": 256, "decomposition": "blocks"},
+        1,
+        1,
+        BLOCKS,
+    ),
     ("coupled, one device", {"run": "gas+dm"}, 1, 1, DENSE),
     ("coupled, several devices", {"run": "gas+dm"}, 2, 1, BLOCKS),
-    ("coupled, blocks named on one device",
-     {"run": "gas+dm", "decomposition": "blocks"}, 1, 1, BLOCKS),
+    (
+        "coupled, blocks named on one device",
+        {"run": "gas+dm", "decomposition": "blocks"},
+        1,
+        1,
+        BLOCKS,
+    ),
 ]
 
 
-@pytest.mark.parametrize("what,kw,nd,npr,expect",
-                         CASES, ids=[c[0] for c in CASES])
+@pytest.mark.parametrize("what,kw,nd,npr,expect", CASES, ids=[c[0] for c in CASES])
 def test_layout_matches_the_runners(what, kw, nd, npr, expect):
     got = decomposition(_cfg(**kw), n_devices=nd, n_processes=npr)
     assert got == expect, f"{what}: got {got}, expected {expect}"

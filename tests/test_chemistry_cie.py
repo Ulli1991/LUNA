@@ -15,17 +15,26 @@ from tools.chem_integrator import validate_net5 as val  # noqa: E402
 
 G = dict(np.load(tb.data_path("chemistry_cie_golden.npz")))
 TRAJ = tb.data_path("chemistry_cie_trajectories.npz")
-TARGET, EQ_TARGET = 1e-3, 1e-4         # integrator vs DVODE, as tests/test_chemistry_integrator.py
+TARGET, EQ_TARGET = 1e-3, 1e-4  # integrator vs DVODE, as tests/test_chemistry_integrator.py
 
 
 @pytest.fixture(autouse=True)
 def fresh_tables():
     """Every test starts (and ends) with clean table caches."""
+
     def clear():
         cooling._CACHE.clear()
-        for f in (tb.chem_table, tb.cool_table, tb.cool_table_cie, tb.wss_cie_table, tb.cie_raw,
-                  tb.co_tables, tb.raw):
+        for f in (
+            tb.chem_table,
+            tb.cool_table,
+            tb.cool_table_cie,
+            tb.wss_cie_table,
+            tb.cie_raw,
+            tb.co_tables,
+            tb.raw,
+        ):
             f.cache_clear()
+
     clear()
     yield
     clear()
@@ -39,7 +48,7 @@ def err_tables():
     every = int(G["table_every"])
     errs = [rel_err(tb.temptab()[::every], G["temptab"])]
     for i, r in enumerate(G["cltab_rows"]):
-        if r != 6:                       # SD93 atomic table: rates(3) never uses it (docs)
+        if r != 6:  # SD93 atomic table: rates(3) never uses it (docs)
             errs.append(rel_err(rows[r][0][::every], G["cltab"][:, i]))
     # the WSS tables hold log10 rates: compare the rates
     errs.append(rel_err(10.0 ** tb.wss_cie_table(), 10.0 ** G["wss_tbl"]))
@@ -60,10 +69,32 @@ def err_wss():
 def _cool_func(fn=cooling.cool_func):
     x = jnp.asarray(G["coolfunc_in"])
     c = [x[:, i] for i in range(20)]
-    ab = {"h2": c[5], "o": c[6], "co": c[7], "cp": c[8], "si": c[9], "e": c[10], "hp": c[11],
-          "hi": c[12]}
-    return fn(c[0], c[1], c[2], c[3], c[4], ab, c[13], c[14], c[15], c[16], c[17], c[18],
-              cie_cool=True, metallicity=c[19])
+    ab = {
+        "h2": c[5],
+        "o": c[6],
+        "co": c[7],
+        "cp": c[8],
+        "si": c[9],
+        "e": c[10],
+        "hp": c[11],
+        "hi": c[12],
+    }
+    return fn(
+        c[0],
+        c[1],
+        c[2],
+        c[3],
+        c[4],
+        ab,
+        c[13],
+        c[14],
+        c[15],
+        c[16],
+        c[17],
+        c[18],
+        cie_cool=True,
+        metallicity=c[19],
+    )
 
 
 def _flush_denormal_gas_grain(rates, out, temp):
@@ -79,16 +110,28 @@ def err_cool_terms():
     rates, tdust = _cool_func()
     rates, out = np.array(rates), G["coolfunc_out"].copy()
     _flush_denormal_gas_grain(rates, out, G["coolfunc_in"][:, 0])
-    return max([rel_err(rates[:, k], out[:, k]) for k in range(28)]
-               + [rel_err(tdust, out[:, 28])])
+    return max([rel_err(rates[:, k], out[:, k]) for k in range(28)] + [rel_err(tdust, out[:, 28])])
 
 
 def _params(x):
     c = [jnp.asarray(x[:, i]) for i in range(x.shape[1])]
-    return rates_net5.Params(n_h=c[0], n_h_col=pix(c[6]), n_h2_col=pix(c[7]),
-                             n_co_col=pix(c[8]), g0=c[5], g0_dust=c[5], zeta=c[11], dgr=c[12],
-                             abundc=c[13], abundo=c[14], abundsi=c[15], dl=c[9], divv=c[10],
-                             tdust=c[16], metallicity=c[17])
+    return rates_net5.Params(
+        n_h=c[0],
+        n_h_col=pix(c[6]),
+        n_h2_col=pix(c[7]),
+        n_co_col=pix(c[8]),
+        g0=c[5],
+        g0_dust=c[5],
+        zeta=c[11],
+        dgr=c[12],
+        abundc=c[13],
+        abundo=c[14],
+        abundsi=c[15],
+        dl=c[9],
+        divv=c[10],
+        tdust=c[16],
+        metallicity=c[17],
+    )
 
 
 def err_rhs(fn=None):
@@ -100,8 +143,10 @@ def err_rhs(fn=None):
     ok = out[:, 44] == 0
     cool, chem, lam = np.array(aux["cool"]), np.asarray(aux["chem"]), out[:, 4:32].copy()
     _flush_denormal_gas_grain(cool, lam, np.asarray(aux["T"]))
-    e = [scaled_err(ydot, out[:, :4], np.asarray(aux["gross"])),
-         rel_err(np.asarray(aux["tdust"])[ok], out[ok, 38])]
+    e = [
+        scaled_err(ydot, out[:, :4], np.asarray(aux["gross"])),
+        rel_err(np.asarray(aux["tdust"])[ok], out[ok, 38]),
+    ]
     e += [rel_err(cool[ok, k], lam[ok, k]) for k in range(28)]
     e += [rel_err(chem[ok, k], out[ok, 32 + k]) for k in range(6)]
     assert bool(np.all(np.asarray(aux["invalid"]) == ~ok))
@@ -111,17 +156,29 @@ def err_rhs(fn=None):
 def err_trajectory_states():
     """rate_eq at every 5th recorded state of the 75 one-zone runs (T_dust as carried)."""
     meta, s = G["traj_meta"], G["traj_states"]
-    p = rates_net5.make_params(jnp.asarray(meta[:, 1]), jnp.asarray(meta[:, 2]),
-                               tdust=jnp.asarray(s[:, 4]), metallicity=jnp.asarray(meta[:, 3]))
+    p = rates_net5.make_params(
+        jnp.asarray(meta[:, 1]),
+        jnp.asarray(meta[:, 2]),
+        tdust=jnp.asarray(s[:, 4]),
+        metallicity=jnp.asarray(meta[:, 3]),
+    )
     ydot, aux = rates_net5.rhs(jnp.asarray(s[:, :4]), p, cie_cool=True)
     cool, out = np.array(aux["cool"]), s[:, 9:37].copy()
     _flush_denormal_gas_grain(cool, out, np.asarray(aux["T"]))
-    return max(scaled_err(ydot, s[:, 5:9], np.asarray(aux["gross"])), rel_err(cool, out),
-               rel_err(aux["chem"], s[:, 37:43]))
+    return max(
+        scaled_err(ydot, s[:, 5:9], np.asarray(aux["gross"])),
+        rel_err(cool, out),
+        rel_err(aux["chem"], s[:, 37:43]),
+    )
 
 
-CHECKS = {"tables": err_tables, "wss": err_wss, "cool_terms": err_cool_terms, "rhs": err_rhs,
-          "trajectory_states": err_trajectory_states}
+CHECKS = {
+    "tables": err_tables,
+    "wss": err_wss,
+    "cool_terms": err_cool_terms,
+    "rhs": err_rhs,
+    "trajectory_states": err_trajectory_states,
+}
 
 
 @pytest.mark.parametrize("name", list(CHECKS))
@@ -183,6 +240,7 @@ def _scaled_cie_row(row, f):
         v, s = d[row]
         d[row] = (v * f, s * f)
         return d
+
     return broken
 
 
@@ -206,21 +264,33 @@ BREAKS = {
     "wss_no_suppression": ("wss", lambda mp: _set_wss(mp, no_fac=True)),
     "wss_swap_C_O": ("wss", lambda mp: _set_wss(mp, swap=(0, 2))),
     "wss_swap_Mg_Si": ("wss", lambda mp: _set_wss(mp, swap=(4, 5))),
-    "wss_top_interval": ("wss", lambda mp: mp.setattr(cooling, "wss_cie_elements",
-                                                      _top_interval_used)),
+    "wss_top_interval": (
+        "wss",
+        lambda mp: mp.setattr(cooling, "wss_cie_elements", _top_interval_used),
+    ),
     "wss_range_double": ("wss", lambda mp: mp.setattr(tb, "WSS_LOGT_RANGE", 6.98185)),
-    "metallicity_ignored": ("cool_terms", lambda mp: mp.setattr(
-        cooling, "wss_cie_cooling", _metallicity_ignored)),
-    "he_fractions_dropped": ("cool_terms", lambda mp: mp.setattr(
-        cooling, "he_cie_fractions", _no_he_fractions)),
-    "he_collider_dropped": ("cool_terms", lambda mp: mp.setattr(
-        cooling, "he_cie_fractions", _no_neutral_he)),
-    "cl59_1pct": ("cool_terms", lambda mp: mp.setattr(
-        tb, "cool_table_cie", _scaled_cie_row(59, 1.01))),
+    "metallicity_ignored": (
+        "cool_terms",
+        lambda mp: mp.setattr(cooling, "wss_cie_cooling", _metallicity_ignored),
+    ),
+    "he_fractions_dropped": (
+        "cool_terms",
+        lambda mp: mp.setattr(cooling, "he_cie_fractions", _no_he_fractions),
+    ),
+    "he_collider_dropped": (
+        "cool_terms",
+        lambda mp: mp.setattr(cooling, "he_cie_fractions", _no_neutral_he),
+    ),
+    "cl59_1pct": (
+        "cool_terms",
+        lambda mp: mp.setattr(tb, "cool_table_cie", _scaled_cie_row(59, 1.01)),
+    ),
     "cl62_1pct": ("rhs", lambda mp: mp.setattr(tb, "cool_table_cie", _scaled_cie_row(62, 1.01))),
     "gaunt_literals_in_double": ("tables", lambda mp: mp.setattr(tb, "f32", lambda x: float(x))),
-    "no_cie_in_rhs": ("trajectory_states", lambda mp: mp.setattr(
-        rates_net5.cooling, "_cie_terms", lambda *a: {})),
+    "no_cie_in_rhs": (
+        "trajectory_states",
+        lambda mp: mp.setattr(rates_net5.cooling, "_cie_terms", lambda *a: {}),
+    ),
 }
 
 
@@ -271,13 +341,20 @@ def _run(net, opt=ig.Options(), cases=None):
             r = ig.integrate(y, p, dt, net=net, opt=opt)
             temp = net.rhs(r.y, r.params)[1]["T"]
             return (r.y, r.params), (r.y, temp, r.failed)
+
         return jax.lax.scan(step, (y0, p), dts)[1]
-    y, temp, failed = (np.moveaxis(np.asarray(a), 0, 1)
-                       for a in go(jnp.asarray(y0), p, jnp.asarray(np.diff(t))))
+
+    y, temp, failed = (
+        np.moveaxis(np.asarray(a), 0, 1) for a in go(jnp.asarray(y0), p, jnp.asarray(np.diff(t)))
+    )
     errs = val.rel_errors(np.concatenate([y, temp[..., None]], -1), ref[:, 1:])
-    eq = cp[:, 0] >= 1e3                   # n = 1e3 is in equilibrium at the end
-    return (temp, {q: float(e.max()) for q, e in errs.items()},
-            {q: float(e[eq, -1].max()) if eq.any() else np.nan for q, e in errs.items()}, failed)
+    eq = cp[:, 0] >= 1e3  # n = 1e3 is in equilibrium at the end
+    return (
+        temp,
+        {q: float(e.max()) for q, e in errs.items()},
+        {q: float(e[eq, -1].max()) if eq.any() else np.nan for q, e in errs.items()},
+        failed,
+    )
 
 
 def cooling_times(temp, t, thr=1e5):
@@ -302,8 +379,10 @@ def _cooling_time_error(temp):
     cooled = ~np.isnan(tc_ref)
     assert cooled.sum() >= 30
     err = np.abs(tc / tc_ref - 1)[cooled]
-    return (np.inf if np.isnan(err).any() else float(err.max()),
-            float(np.max(np.abs(tc_dvode / tc_ref - 1)[cooled])))
+    return (
+        np.inf if np.isnan(err).any() else float(err.max()),
+        float(np.max(np.abs(tc_dvode / tc_ref - 1)[cooled])),
+    )
 
 
 def test_default_tolerance_cooling_times_and_equilibria():
@@ -339,9 +418,12 @@ def test_teeth_trajectories_without_cie():
 # derivatives
 # --------------------------------------------------------------------------
 HOT = [  # (x_H2, x_H+, T0, n, z): hot and warm gas, every He / WSS regime
-    (1e-7, 0.97, 2.03e4, 1.0, 1.0), (1e-8, 0.999, 3.07e5, 0.1, 0.3),
-    (1e-9, 0.9999, 2.11e6, 10.0, 1.0), (1e-9, 0.9999, 4.3e7, 1.0, 3.0),
-    (1e-4, 0.3, 9.13e3, 100.0, 1.0)]
+    (1e-7, 0.97, 2.03e4, 1.0, 1.0),
+    (1e-8, 0.999, 3.07e5, 0.1, 0.3),
+    (1e-9, 0.9999, 2.11e6, 10.0, 1.0),
+    (1e-9, 0.9999, 4.3e7, 1.0, 3.0),
+    (1e-4, 0.3, 9.13e3, 100.0, 1.0),
+]
 
 
 @pytest.mark.parametrize("k", range(len(HOT)))

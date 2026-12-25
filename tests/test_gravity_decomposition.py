@@ -1,5 +1,6 @@
 """The gravity answer does not depend on the device mesh: at default multigrid depth, however thin the shards,
 the sharded solve and the coupled bridge give one device's g to round-off (isolated and periodic)."""
+
 import numpy as np
 import pytest
 
@@ -18,13 +19,24 @@ from tests._helpers import _build_cfg_for_test
 N = 32
 FOURPIG = 4.0 * np.pi
 SHAPES = [(8, 1, 1), (4, 1, 1), (2, 2, 2), (1, 1, 8)]
-TOL = 2.5e-12            # round-off: ~1.5x the largest measured (1.7e-12, isolated cold on (2,2,2))
+TOL = 2.5e-12  # round-off: ~1.5x the largest measured (1.7e-12, isolated cold on (2,2,2))
 
 
 def _cfg(boundary, n=N):
-    return _build_cfg_for_test(test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, Nx=n, Ny=n, Nz=n,
-                               Lx=1.0, Ly=1.0, Lz=1.0, BOUNDARY=0 if boundary == 0 else 4,
-                               POISSON_BOUNDARY=boundary, SELF_GRAVITY=True, enable_x64=True)
+    return _build_cfg_for_test(
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=n,
+        Ny=n,
+        Nz=n,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        BOUNDARY=0 if boundary == 0 else 4,
+        POISSON_BOUNDARY=boundary,
+        SELF_GRAVITY=True,
+        enable_x64=True,
+    )
 
 
 def _rho(n=N):
@@ -63,8 +75,11 @@ def test_sharded_solve_is_one_device_at_default_depth(shape, n, boundary):
     mesh = _mesh(shape)
     cfg = _cfg(boundary, n)
     opts = PoissonOpts.from_config(cfg, cfg.gravity_warm_vcycles)
-    if n == 128:        # keep shard levels below the finest: the default agg_n=128 gathers the whole 128^3
+    if (
+        n == 128
+    ):  # keep shard levels below the finest: the default agg_n=128 gathers the whole 128^3
         from dataclasses import replace
+
         opts = replace(opts, mg_agg_n=32)
     prec = GravityPrecision("double")
     rho = _rho(n)
@@ -74,7 +89,9 @@ def test_sharded_solve_is_one_device_at_default_depth(shape, n, boundary):
     ref = _cold_and_warm(one, jnp.asarray(src))
     got = _cold_and_warm(sh, _put(src, mesh))
     d = [float(np.max(np.abs(a - b)) / np.max(np.abs(a))) for a, b in zip(ref, got)]
-    print(f"MEASURED {shape} n={n} bnd={boundary}: g sharded vs one device, cold {d[0]:.2e} warm {d[1]:.2e}")
+    print(
+        f"MEASURED {shape} n={n} bnd={boundary}: g sharded vs one device, cold {d[0]:.2e} warm {d[1]:.2e}"
+    )
     assert max(d) < TOL
 
 
@@ -107,8 +124,12 @@ def test_bridge_is_one_device_at_default_depth(shape, boundary):
     mesh = _mesh(shape)
     cfg = _cfg(boundary)
     rho = _rho()
-    one = np.stack([np.asarray(c) for c in ParticleMeshGravity(cfg).gas_accel_grid(jnp.asarray(rho))])
-    sh = np.stack([np.asarray(c) for c in ShardedParticleBridge(cfg, mesh).accel_field(_put(rho, mesh))])
+    one = np.stack(
+        [np.asarray(c) for c in ParticleMeshGravity(cfg).gas_accel_grid(jnp.asarray(rho))]
+    )
+    sh = np.stack(
+        [np.asarray(c) for c in ShardedParticleBridge(cfg, mesh).accel_field(_put(rho, mesh))]
+    )
     d = float(np.max(np.abs(sh - one)) / np.max(np.abs(one)))
     print(f"MEASURED bridge {shape} bnd={boundary}: g sharded vs one device {d:.2e}")
     assert d < TOL

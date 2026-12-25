@@ -18,6 +18,7 @@ LUNA side: same Soundwave problem with problem.single_mode=False.
 AthenaK side: custom soundwave_uzero pgen built with -DPROBLEM=soundwave_uzero;
 reference snapshots at reference/athenak/standing_Nx{Nx}_plm.bin.
 """
+
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
@@ -63,12 +64,11 @@ def main():
         LIMITER=1,
         PLOT_AFTER_SIM=False,
         enable_x64=True,
-        problem=soundwave.Params(single_mode=False),   # u=0 superposition (standing wave)
+        problem=soundwave.Params(single_mode=False),  # u=0 superposition (standing wave)
         clear_output_dir=True,
     )
 
-    results = sweep(base, "Nx", NX_SCAN,
-                    output_dir_template="snapshots/standing_Nx{}")
+    results = sweep(base, "Nx", NX_SCAN, output_dir_template="snapshots/standing_Nx{}")
 
     l1s, l2s = [], []
     for Nx, outdir in results:
@@ -103,16 +103,20 @@ def main():
         print(f"AthenaK slope: L1={ak_slope:.3f}")
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    ax.loglog(NX_SCAN, l1s, "o-", color="C0", lw=2.0, ms=7,
-              label="LUNA  PLM+MUSCL-Hancock")
+    ax.loglog(NX_SCAN, l1s, "o-", color="C0", lw=2.0, ms=7, label="LUNA  PLM+MUSCL-Hancock")
     if ak_nx:
-        ax.loglog(ak_nx, ak_l1, "s-", color="C1", lw=1.5, ms=6,
-                  label="AthenaK  PLM+RK2")
+        ax.loglog(ak_nx, ak_l1, "s-", color="C1", lw=1.5, ms=6, label="AthenaK  PLM+RK2")
 
     # 2nd-order reference, anchored to LUNA's first point
     nx_ref = np.array(NX_SCAN, dtype=float)
-    ax.loglog(nx_ref, l1s[0] * (nx_ref / nx_ref[0]) ** -2,
-              color="0.5", linestyle="-", lw=1.0, label=r"slope $-2$ (2nd order)")
+    ax.loglog(
+        nx_ref,
+        l1s[0] * (nx_ref / nx_ref[0]) ** -2,
+        color="0.5",
+        linestyle="-",
+        lw=1.0,
+        label=r"slope $-2$ (2nd order)",
+    )
 
     ax.set_xlabel("resolution Nx")
     ax.set_ylabel(r"L1 error in density (vs analytic)")

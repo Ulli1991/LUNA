@@ -25,15 +25,16 @@ def build_exchange_plan(src_slots_np, n_src, n_dev):
       K -- per-pair slot budget, pow2 bucket (bounds recompiles across regrids).
     """
     import numpy as _np
+
     n_rows, R = src_slots_np.shape
     bpd_row = n_rows // n_dev
     bpd_src = n_src // n_dev
     row_dev = _np.arange(n_rows) // bpd_row
     owner = src_slots_np // bpd_src
-    uniq = {}                                        # (s, r) -> sorted unique globals
+    uniq = {}  # (s, r) -> sorted unique globals
     kmax = 1
     for r in range(n_dev):
-        st = src_slots_np[row_dev == r]              # (bpd_row, R)
+        st = src_slots_np[row_dev == r]  # (bpd_row, R)
         ow = owner[row_dev == r]
         for s in range(n_dev):
             if s == r:
@@ -41,7 +42,7 @@ def build_exchange_plan(src_slots_np, n_src, n_dev):
             u = _np.unique(st[ow == s])
             uniq[(s, r)] = u
             kmax = max(kmax, len(u))
-    K = 1 << (kmax - 1).bit_length()                 # pow2 bucket
+    K = 1 << (kmax - 1).bit_length()  # pow2 bucket
     send_idx = _np.zeros((n_dev, n_dev, K), _np.int32)
     recv_pos = _np.full((n_rows, R), -1, _np.int32)
     for r in range(n_dev):
@@ -54,7 +55,7 @@ def build_exchange_plan(src_slots_np, n_src, n_dev):
             u = uniq[(s, r)]
             if len(u) == 0:
                 continue
-            send_idx[s, r, : len(u)] = u - s * bpd_src   # sender-local indices
+            send_idx[s, r, : len(u)] = u - s * bpd_src  # sender-local indices
             m = ow == s
             j = _np.searchsorted(u, st[m])
             block = recv_pos[rows]
@@ -68,9 +69,16 @@ def build_same_level_plan(stencil_np, n_dev):
     return build_exchange_plan(stencil_np, stencil_np.shape[0], n_dev)
 
 
-def build_reflux_plan(fine_coords_np, fine_neighbors_np, fine_n_active,
-                      fine_parent_slots_np, coarse_neighbors_np, n_coarse,
-                      cfg, n_dev):
+def build_reflux_plan(
+    fine_coords_np,
+    fine_neighbors_np,
+    fine_n_active,
+    fine_parent_slots_np,
+    coarse_neighbors_np,
+    n_coarse,
+    cfg,
+    n_dev,
+):
     """Routing plan for ``apply_reflux_iface`` pass B: for every ACTIVE fine C/F
     face, reproduce apply_reflux_blocks' target arithmetic (octant, parent's
     neighbour, cell layer, transverse quadrant) and route the restricted flux
@@ -85,6 +93,7 @@ def build_reflux_plan(fine_coords_np, fine_neighbors_np, fine_n_active,
           tgt = -1 marks padding.
     """
     import numpy as _np
+
     ndim = cfg.ndim
     bs = cfg.block_shape
     hs = [s // 2 for s in bs]
@@ -109,20 +118,18 @@ def build_reflux_plan(fine_coords_np, fine_neighbors_np, fine_n_active,
         for d in range(ndim):
             for s2, col, pay_off in ((+1, 2 * d, 0), (-1, 2 * d + 1, 1)):
                 if int(fine_neighbors_np[i, col]) != f_sent:
-                    continue                              # not a C/F face
+                    continue  # not a C/F face
                 qd = int(q[i, d])
                 if s2 > 0:
-                    tgt = parent if qd == 0 else int(
-                        coarse_neighbors_np[parent, 2 * d])
+                    tgt = parent if qd == 0 else int(coarse_neighbors_np[parent, 2 * d])
                     cell = hs[d] if qd == 0 else 0
                 else:
-                    tgt = parent if qd == 1 else int(
-                        coarse_neighbors_np[parent, 2 * d + 1])
+                    tgt = parent if qd == 1 else int(coarse_neighbors_np[parent, 2 * d + 1])
                     cell = hs[d] - 1 if qd == 1 else bs[d] - 1
                 if tgt < 0 or tgt == c_sent:
                     continue
                 if covered_np[tgt]:
-                    continue                  # restriction owns covered cells
+                    continue  # restriction owns covered cells
                 rdev = tgt // bpd_c
                 offs = [int(q[i, t]) * hs[t] for t in range(ndim)]
                 meta_row = [tgt - rdev * bpd_c, d, s2, cell] + offs
@@ -130,7 +137,7 @@ def build_reflux_plan(fine_coords_np, fine_neighbors_np, fine_n_active,
                 buckets[(sdev, rdev)].append((pay_idx, meta_row))
 
     K = max(1, max(len(v) for v in buckets.values()))
-    K = 1 << (K - 1).bit_length()                        # pow2 bucket
+    K = 1 << (K - 1).bit_length()  # pow2 bucket
     send_idx = _np.zeros((n_dev, n_dev, K), _np.int32)
     meta = _np.full((n_dev, n_dev * K, 4 + ndim), -1, _np.int32)
     for (sdev, rdev), items in buckets.items():

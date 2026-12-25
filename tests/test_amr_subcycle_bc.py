@@ -5,6 +5,7 @@ Regression for the subcycle physical-BC fix: ``ghost_prim`` now applies
 edge ghosts are filled instead of left NaN. Before the fix a boundary!=0
 subcycled step left the edge blocks NaN (the subcycle was periodic-only).
 """
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -18,8 +19,9 @@ def test_subcycle_nonperiodic_stays_finite():
     blocks (edge ghosts get the physical BC, not NaN)."""
     n = 32
     cfg = cfg3d(n, max_levels=1, boundary=1, gamma=GAMMA)
-    h = driver.build_hierarchy(_blob(n), cfg, thresholds=[1.1],
-                               criterion="overdensity", periodic=False, pad_to=1)
+    h = driver.build_hierarchy(
+        _blob(n), cfg, thresholds=[1.1], criterion="overdensity", periodic=False, pad_to=1
+    )
     out = driver.advance_subcycle(h, jnp.asarray(2e-3), cfg, gamma=GAMMA)
     for L, lvl in enumerate(out):
         na = int(h[L].n_active)

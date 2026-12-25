@@ -1,7 +1,7 @@
 """Fixed-point CIC deposit (cfg.gravity_deposit_fixed, docs/history/PRECISION_SURVEY.md R3):
 exact mass, order invariance, and agreement with the float deposit."""
-from dataclasses import replace
 
+from dataclasses import replace
 
 
 import jax.numpy as jnp
@@ -17,8 +17,9 @@ NP = 4000
 
 
 def _pm(**kw):
-    cfg = replace(Config(), SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N,
-                  Lx=BOX, Ly=BOX, Lz=BOX, BOUNDARY=0, **kw)
+    cfg = replace(
+        Config(), SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N, Lx=BOX, Ly=BOX, Lz=BOX, BOUNDARY=0, **kw
+    )
     return ParticleMeshGravity(cfg), cfg
 
 
@@ -46,8 +47,7 @@ def test_fixed_point_is_order_invariant():
     pos, mass, act = _particles()
     perm = np.random.default_rng(11).permutation(NP)
     a = pm.cic_deposit(pos, mass, act, fixed=jnp.int32, fixed_bits=17)
-    b = pm.cic_deposit(pos[perm], mass[perm], act[perm], fixed=jnp.int32,
-                       fixed_bits=17)
+    b = pm.cic_deposit(pos[perm], mass[perm], act[perm], fixed=jnp.int32, fixed_bits=17)
     assert np.array_equal(np.asarray(a), np.asarray(b))
 
 
@@ -64,9 +64,11 @@ def test_fixed_point_matches_float_deposit():
 
 def test_gravity_precision_modes():
     """The one switch resolves to the documented dtype table."""
-    for mode, part, dep, mix in (("double", jnp.float64, None, False),
-                                 ("mixed", jnp.float64, jnp.float32, True),
-                                 ("single", jnp.float32, jnp.float32, True)):
+    for mode, part, dep, mix in (
+        ("double", jnp.float64, None, False),
+        ("mixed", jnp.float64, jnp.float32, True),
+        ("single", jnp.float32, jnp.float32, True),
+    ):
         _, cfg = _pm(gravity_precision=mode)
         p = gravity_precision_from_config(cfg)
         assert (p.particles, p.deposit, p.cycle_mixed) == (part, dep, mix)

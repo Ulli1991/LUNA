@@ -33,7 +33,7 @@ def _sine_U(n):
     rho = 1.0 + 0.5 * jnp.sin(k * X) * jnp.sin(k * Y) * jnp.sin(k * Z)
     U = jnp.zeros((5, n, n, n))
     U = U.at[0].set(rho)
-    U = U.at[4].set(1.0)                                  # arbitrary energy
+    U = U.at[4].set(1.0)  # arbitrary energy
     return U
 
 
@@ -49,22 +49,29 @@ def _phi_analytic(coords_ijk, dx):
 
 
 def _hierarchy(max_levels, thresholds):
-    cfg = AMRConfig(ndim=3, box=(BOX,) * 3, base_grid=(N,) * 3,
-                    block_shape=(16,) * 3, max_levels=max_levels, boundary=0)
-    h = driver.build_hierarchy(_sine_U(N), cfg, thresholds=thresholds,
-                               criterion="density", periodic=True)
+    cfg = AMRConfig(
+        ndim=3,
+        box=(BOX,) * 3,
+        base_grid=(N,) * 3,
+        block_shape=(16,) * 3,
+        max_levels=max_levels,
+        boundary=0,
+    )
+    h = driver.build_hierarchy(
+        _sine_U(N), cfg, thresholds=thresholds, criterion="density", periodic=True
+    )
     return h, cfg
 
 
 def test_l0_only_matches_dense_fmg():
     from luna.gravity.poisson_multigrid import solve_poisson_fmg
+
     h, cfg = _hierarchy(0, [])
     phis = solve_phi_hierarchy(h, cfg, fourpiG=FOURPIG, boundary=0)
     phi_amr = np.asarray(assemble_base_level(phis[0][:8], cfg)[0])
     rho = np.asarray(assemble_base_level(h[0].data[:8, 0:1], cfg)[0])
     # reference does the Jeans subtraction the dense caller does
-    phi_ref = np.asarray(solve_poisson_fmg(jnp.asarray(rho - rho.mean()),
-                                           BOX / N, FOURPIG, 0))
+    phi_ref = np.asarray(solve_poisson_fmg(jnp.asarray(rho - rho.mean()), BOX / N, FOURPIG, 0))
     assert np.allclose(phi_amr, phi_ref, atol=1e-12)
     # and it must be the physical solution, not shared garbage
     amp = FOURPIG * 0.5 / (3 * (2 * np.pi) ** 2)
@@ -81,7 +88,7 @@ def test_two_level_phi_matches_analytic():
 
     for L, (lvl, phi) in enumerate(zip(h, phis)):
         na = int(lvl.n_active)
-        dx = BOX / (N * 2 ** L)
+        dx = BOX / (N * 2**L)
         coords = np.asarray(lvl.coords[:na])
         ph = np.asarray(phi[:na, 0])
         bs = 16
@@ -92,7 +99,7 @@ def test_two_level_phi_matches_analytic():
             gi = coords[b][:, None, None, None] * bs + np.stack([II, JJ, KK])
             ref = _phi_analytic((gi[0], gi[1], gi[2]), dx)
             errs.append(np.abs(ph[b] - ref).max())
-        scale = FOURPIG * 0.5 / (3 * (2 * np.pi) ** 2)   # phi amplitude
+        scale = FOURPIG * 0.5 / (3 * (2 * np.pi) ** 2)  # phi amplitude
         rel = max(errs) / scale
         # truncation of the 7-point Laplacian at 32^3 is ~(k*dx)^2/12 ~ 0.3%;
         # allow headroom for the Dirichlet chain + finite sweeps.
@@ -108,8 +115,7 @@ def test_kick_matches_dense_formula():
     U = np.asarray(assemble_base_level(h[0].data[:8], cfg))
     phi = np.asarray(assemble_base_level(phis[0][:8], cfg)[0])
     dx = BOX / N
-    g = [-(np.roll(phi, -1, axis=d) - np.roll(phi, 1, axis=d)) / (2 * dx)
-         for d in range(3)]
+    g = [-(np.roll(phi, -1, axis=d) - np.roll(phi, 1, axis=d)) / (2 * dx) for d in range(3)]
     rho = U[0]
     for d in range(3):
         m_old = U[1 + d]
@@ -123,13 +129,13 @@ def test_synchronized_advance_reflux_conserves():
     precision across a multi-level synchronized advance (periodic box, flowing
     gas, partial refinement -> real coarse-fine faces). Without reflux the C/F
     flux mismatch leaks conserved quantities; with it they telescope exactly."""
-    cfg = AMRConfig(ndim=3, box=(BOX,) * 3, base_grid=(N,) * 3,
-                    block_shape=(16,) * 3, max_levels=1, boundary=0)
+    cfg = AMRConfig(
+        ndim=3, box=(BOX,) * 3, base_grid=(N,) * 3, block_shape=(16,) * 3, max_levels=1, boundary=0
+    )
     U = _sine_U(N)
-    U = U.at[1].set(0.2 * U[0])                 # vx = 0.2: flow across C/F faces
-    U = U.at[4].set(U[4] + 0.5 * 0.2 ** 2 * U[0])
-    h = driver.build_hierarchy(U, cfg, thresholds=[1.2], criterion="overdensity",
-                               periodic=True)
+    U = U.at[1].set(0.2 * U[0])  # vx = 0.2: flow across C/F faces
+    U = U.at[4].set(U[4] + 0.5 * 0.2**2 * U[0])
+    h = driver.build_hierarchy(U, cfg, thresholds=[1.2], criterion="overdensity", periodic=True)
     na = int(h[1].n_active)
     assert 0 < na < 8 * 8, f"want PARTIAL refinement, got {na} fine blocks"
 
@@ -139,8 +145,9 @@ def test_synchronized_advance_reflux_conserves():
         return np.array([float(jnp.nansum(comp[k])) * dv for k in range(5)])
 
     t0 = totals(h)
-    step = jax.jit(lambda lv, dt: driver.advance(lv, dt, cfg, gamma=5 / 3,
-                                                 limiter=1, riemann_solver="hllc"))
+    step = jax.jit(
+        lambda lv, dt: driver.advance(lv, dt, cfg, gamma=5 / 3, limiter=1, riemann_solver="hllc")
+    )
     for _ in range(10):
         dt = 0.5 * float(driver.compute_dt(h, cfg, gamma=5 / 3, CFL=0.8))
         h = step(h, dt)

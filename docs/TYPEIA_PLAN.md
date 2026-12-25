@@ -51,7 +51,7 @@ double_detonation_setups, hydro_coupling; local).
      Detonation-speed gates, converged WD perturbations, broader Riemann/contact tests and
      multidimensional production integration remain.
    - HLLC/HLL with per-face Gamma1 and reconstructed rho*e (Castro HLL_solvers.H; Athena++
-     hllc.cpp with PVRS speeds); today `fluxes.py:55-56, 73-74, 130-132` hard-code gamma.
+     hllc.cpp with PVRS speeds); today `fluxes.py:54-54, 73-74, 130-132` hard-code gamma.
    - The standalone predictor uses conservative EOS flux differences; production integration
      and dual energy (Castro eta1 = 1, eta2 = 1e-4).
    - Composition as passive scalars on all paths (today 3D Pallas only), consistent multi-fluid

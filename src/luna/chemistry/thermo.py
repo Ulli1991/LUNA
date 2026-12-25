@@ -1,6 +1,7 @@
 """T and gamma from e/(k n_tot): Glover's table lookup (calc_temp.F, eos="table") or a Newton
 solve of ekn(T; He/H, x_H2) with a He-free e_H2(T) table (eos="newton"). Needs jax_enable_x64.
 """
+
 from functools import lru_cache
 
 import jax
@@ -11,7 +12,7 @@ from luna.chemistry import tables as tb
 
 KBOLTZ = tb.KBOLTZ
 ABHE = tb.ABHE
-_F01 = tb.f32(0.1)                 # the undecorated 0.1 in lookup_temp_gamma
+_F01 = tb.f32(0.1)  # the undecorated 0.1 in lookup_temp_gamma
 
 
 def _table():
@@ -28,7 +29,7 @@ _TEMP, _GAMMA = None, None
 def _tables():
     global _TEMP, _GAMMA
     if _TEMP is None:
-        with jax.ensure_compile_time_eval():     # a concrete array, even if first built under jit
+        with jax.ensure_compile_time_eval():  # a concrete array, even if first built under jit
             _TEMP, _GAMMA = _table()
     return tb.device_table("energy", lambda: (_TEMP, _GAMMA))
 
@@ -66,7 +67,7 @@ def temperature_gamma_table(x_h2, ekn):
     diff_h2 = (x_h2 - lo) / _F01
 
     def row(block):
-        i = 50000 * block + idx_en - 1                 # Fortran 1-based -> 0-based
+        i = 50000 * block + idx_en - 1  # Fortran 1-based -> 0-based
         t = temp_t[i] + (temp_t[i + 1] - temp_t[i]) * diff_en
         g = gamma_t[i] + (gamma_t[i + 1] - gamma_t[i]) * diff_en
         return t, g
@@ -78,7 +79,7 @@ def temperature_gamma_table(x_h2, ekn):
     temp = t_lo + (t_hi - t_lo) * diff_h2
     gamma = g_lo + (g_hi - g_lo) * diff_h2
 
-    t_half, g_half = row(4)                              # x_H2 = 0.5 exactly
+    t_half, g_half = row(4)  # x_H2 = 0.5 exactly
     temp = jnp.where(x_h2 == 0.5, t_half, temp)
     gamma = jnp.where(x_h2 == 0.5, g_half, gamma)
     temp = jnp.where(atomic, (2.0 / 3.0) * ekn, temp)
@@ -95,7 +96,7 @@ def ekn_from_energy(energy, x_h2, x_e, n_h):
 # Newton solve of ekn(T; a, x) = [x e_H2(T) + (1+a-2x) 1.5 T] / (1+a-x)
 # --------------------------------------------------------------------------
 
-N_NEWTON = 6                       # stopped-gradient iterations; one differentiable step follows
+N_NEWTON = 6  # stopped-gradient iterations; one differentiable step follows
 
 
 @lru_cache(maxsize=None)
@@ -111,7 +112,7 @@ def _load_eh2():
         u0, du, e, de = float(z["ln_t0"]), float(z["dln_t"]), z["e_h2"], z["de_h2"]
     t = np.exp(u0 + du * np.arange(e.size))
     phi = e / t
-    m = (de - phi) * du                # d phi / d ln T, per node spacing
+    m = (de - phi) * du  # d phi / d ln T, per node spacing
     rows = np.stack([phi[:-1], phi[1:], m[:-1], m[1:]], axis=1)
     return u0, du, rows
 
@@ -124,9 +125,14 @@ def _hermite(rows, s):
     r = jnp.asarray(rows)[i]
     p0, p1, m0, m1 = r[..., 0], r[..., 1], r[..., 2], r[..., 3]
     t2 = t * t
-    phi = (p0 + t2 * (3.0 - 2.0 * t) * (p1 - p0) + t * (1.0 - t) * (1.0 - t) * m0
-           + t2 * (t - 1.0) * m1)
-    dphi = 6.0 * t * (1.0 - t) * (p1 - p0) + (1.0 - t) * (1.0 - 3.0 * t) * m0 + t * (3.0 * t - 2.0) * m1
+    phi = (
+        p0 + t2 * (3.0 - 2.0 * t) * (p1 - p0) + t * (1.0 - t) * (1.0 - t) * m0 + t2 * (t - 1.0) * m1
+    )
+    dphi = (
+        6.0 * t * (1.0 - t) * (p1 - p0)
+        + (1.0 - t) * (1.0 - 3.0 * t) * m0
+        + t * (3.0 * t - 2.0) * m1
+    )
     inside = (s >= 0.0) & (s <= n)
     return phi, jnp.where(inside, dphi, 0.0)
 
@@ -176,7 +182,7 @@ def temperature_gamma_newton(x_h2, ekn, abhe):
         hi = jnp.where(g > 0.0, u, hi)
         u = jnp.clip(u - g / dg, lo, hi)
     u = sg(u)
-    g, dg = _residual(u, lnr, x, c1)          # the implicit-function derivative rides on this step
+    g, dg = _residual(u, lnr, x, c1)  # the implicit-function derivative rides on this step
     u = u - g / dg
     temp = jnp.exp(u)
     phi, dphi = eh2_over_t(u)

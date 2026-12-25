@@ -22,20 +22,26 @@ import pytest
 import jax
 
 
-
 pytestmark = pytest.mark.slow
 
-from scripts.examples.autodiff.m82_autodiff_run import config as m82_config   # noqa: E402
+from scripts.examples.autodiff.m82_autodiff_run import config as m82_config  # noqa: E402
 
 N_STEPS = 12
 
 
 def _cfg(tmp_path):
     from dataclasses import replace
+
     cfg = m82_config(nx=32, selfgrav=False)
-    return replace(cfg, autodiff_mode=False, max_steps=N_STEPS, write_snapshots=False,
-                   enable_diagnostics=False, output_cadence=1,
-                   output_dir=str(tmp_path / "out"))
+    return replace(
+        cfg,
+        autodiff_mode=False,
+        max_steps=N_STEPS,
+        write_snapshots=False,
+        enable_diagnostics=False,
+        output_cadence=1,
+        output_dir=str(tmp_path / "out"),
+    )
 
 
 def _run(cfg, with_limit):
@@ -53,6 +59,7 @@ def _run(cfg, with_limit):
     from luna.setup.run_kind import GAS
     from luna.setup.state import State
     from luna.sources.stages import CellLocal
+
     cfg.validate()
     kind, layout = GAS, DENSE
     mesh = Mesh(np.asarray(jax.devices()[:1]).reshape(1, 1, 1), ("x", "y", "z"))
@@ -62,24 +69,26 @@ def _run(cfg, with_limit):
     i = next(k for k, s in enumerate(physics.stages) if s.name == "cc85")
     wind = physics.stages[i]
     cfl_dt = float(physics.hydro.compute_dt(init.U))
-    limit_dt = float(wind.dt_limit(State(U=init.U)))   # a setup-time constant
+    limit_dt = float(wind.dt_limit(State(U=init.U)))  # a setup-time constant
     if not with_limit:
         physics.stages[i] = CellLocal("cc85", wind._apply)
     try:
         state = evolve(init.cfg, init, physics, mesh, is_main=False)
         return state, cfl_dt, limit_dt, None
-    except RuntimeError as e:                    # the loop's non-finite guard
+    except RuntimeError as e:  # the loop's non-finite guard
         return None, cfl_dt, limit_dt, e
 
 
 def test_wind_limit_keeps_the_cold_box_finite(tmp_path):
     state, cfl_dt, limit_dt, err = _run(_cfg(tmp_path), with_limit=True)
-    print(f"[wind] hydro CFL dt={cfl_dt:.3e}  wind limit dt={limit_dt:.3e}  "
-          f"ratio={limit_dt / cfl_dt:.3e}")
+    print(
+        f"[wind] hydro CFL dt={cfl_dt:.3e}  wind limit dt={limit_dt:.3e}  "
+        f"ratio={limit_dt / cfl_dt:.3e}"
+    )
     assert err is None, f"finite run expected, got: {err}"
     assert state.step == N_STEPS
     assert np.isfinite(np.asarray(state.U)).all()
-    assert limit_dt < 0.1 * cfl_dt          # the limit, not the CFL, set the first step
+    assert limit_dt < 0.1 * cfl_dt  # the limit, not the CFL, set the first step
 
 
 def test_without_the_limit_the_first_steps_blow_up(tmp_path):

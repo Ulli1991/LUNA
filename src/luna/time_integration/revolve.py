@@ -2,6 +2,7 @@
 
 Host-built schedule tables drive one device loop; reverse mode only. See docs/AUTODIFF.md.
 """
+
 from functools import lru_cache
 from math import comb
 
@@ -30,8 +31,7 @@ def binomial_advances(n_steps, snapshots):
 @lru_cache(maxsize=None)
 def _cost_row(snapshots, n_max):
     """binomial_advances(l, snapshots) for l in 0..n_max."""
-    return np.array([binomial_advances(l, snapshots) for l in range(n_max + 1)],
-                    dtype=np.int64)
+    return np.array([binomial_advances(l, snapshots) for l in range(n_max + 1)], dtype=np.int64)
 
 
 def _split(length, snapshots, n_max):
@@ -55,8 +55,8 @@ def schedule(n_steps, snapshots):
     if s < 1:
         raise ValueError(f"snapshots={s}: at least one (the start)")
     scratch = s
-    ops = [("store", 0)]                 # the start sits in slot 0
-    stack = [("rev", 0, n, s, 0)]        # reverse steps [lo, hi) from slot k
+    ops = [("store", 0)]  # the start sits in slot 0
+    stack = [("rev", 0, n, s, 0)]  # reverse steps [lo, hi) from slot k
     while stack:
         _, lo, hi, c, k = stack.pop()
         if hi - lo == 1:
@@ -91,7 +91,7 @@ def schedule(n_steps, snapshots):
                 raise AssertionError(f"store without advance: {op}")
         elif kind == "rev":
             if first and (not cur["pairs"] or cur["pairs"][-1][1] != scratch):
-                cur["pairs"].append([0, scratch])     # step n-1's VJP reads it
+                cur["pairs"].append([0, scratch])  # step n-1's VJP reads it
             cur["step"] = op[1]
             groups.append(cur)
             cur, first = {"restore": None, "pairs": []}, False
@@ -115,10 +115,16 @@ def schedule(n_steps, snapshots):
     sweep_adv = np.array([a for a, _ in sweep], np.int32)
     sweep_slot = np.array([sl for _, sl in sweep], np.int32)
     advances = int(sweep_adv.sum() + adv.sum())
-    return {"sweep_adv": sweep_adv, "sweep_slot": sweep_slot,
-            "restore": np.array([g["restore"] for g in groups], np.int32),
-            "npairs": npairs, "adv": adv, "slot": slot,
-            "advances": advances, "scratch": scratch}
+    return {
+        "sweep_adv": sweep_adv,
+        "sweep_slot": sweep_slot,
+        "restore": np.array([g["restore"] for g in groups], np.int32),
+        "npairs": npairs,
+        "adv": adv,
+        "slot": slot,
+        "advances": advances,
+        "scratch": scratch,
+    }
 
 
 def _opaque(k):
@@ -132,8 +138,7 @@ def _advance(step, cur, theta, k):
 
 
 def _store(buf, cur, i):
-    return jax.tree.map(
-        lambda b, x: jax.lax.dynamic_update_index_in_dim(b, x, i, 0), buf, cur)
+    return jax.tree.map(lambda b, x: jax.lax.dynamic_update_index_in_dim(b, x, i, 0), buf, cur)
 
 
 def _load(buf, i):
@@ -142,10 +147,12 @@ def _load(buf, i):
 
 def _pairs(step, cur, buf, theta, adv, slot, npairs):
     """Advance adv[j] steps and store in slot[j], for j < npairs."""
+
     def body(j, cb):
         c, b = cb
         c = _advance(step, c, theta, adv[j])
         return c, _store(b, c, slot[j])
+
     return jax.lax.fori_loop(0, _opaque(npairs), body, (cur, buf))
 
 
@@ -155,7 +162,7 @@ def revolve_rollout(step, n_steps, snapshots, aux=False):
     aux=True: rollout(theta, carry, aux) of step(carry, theta, aux); aux is not differentiated.
     """
     n = int(n_steps)
-    s = max(1, min(int(snapshots), n))       # more slots than steps buy nothing
+    s = max(1, min(int(snapshots), n))  # more slots than steps buy nothing
     sch = schedule(n, s)
     step3 = step if aux else (lambda c, th, _a: step(c, th))
 
@@ -167,25 +174,29 @@ def revolve_rollout(step, n_steps, snapshots, aux=False):
         return plain(theta, carry, a)
 
     # Always jitted: an eager fori_loop would expose the trip count `_opaque` hides.
-    _jitted = jax.jit(lambda theta, carry, a: _rollout(
-        theta, jax.tree.map(jnp.asarray, carry), a))
+    _jitted = jax.jit(lambda theta, carry, a: _rollout(theta, jax.tree.map(jnp.asarray, carry), a))
 
     def rollout(theta, carry, a=None):
         return _jitted(theta, carry, a)
 
     def fwd(theta, carry, a):
-        buf = jax.tree.map(
-            lambda x: jnp.broadcast_to(x[None], (s + 1,) + jnp.shape(x)), carry)
-        cur, buf = _pairs(lambda c, th: step3(c, th, a), carry, buf, theta,
-                          jnp.asarray(sch["sweep_adv"]), jnp.asarray(sch["sweep_slot"]),
-                          len(sch["sweep_adv"]))
+        buf = jax.tree.map(lambda x: jnp.broadcast_to(x[None], (s + 1,) + jnp.shape(x)), carry)
+        cur, buf = _pairs(
+            lambda c, th: step3(c, th, a),
+            carry,
+            buf,
+            theta,
+            jnp.asarray(sch["sweep_adv"]),
+            jnp.asarray(sch["sweep_slot"]),
+            len(sch["sweep_adv"]),
+        )
         return step3(cur, theta, a), (buf, theta, a)
 
     def bwd(res, ct_out):
         buf, theta, a = res
-        step = lambda c, th: step3(c, th, a)          # noqa: E731
+        step = lambda c, th: step3(c, th, a)  # noqa: E731
         leaves, tdef = jax.tree.flatten(ct_out)
-        fmask = [x.dtype != jax.dtypes.float0 for x in leaves]   # int leaves: float0
+        fmask = [x.dtype != jax.dtypes.float0 for x in leaves]  # int leaves: float0
         ct_f = [x for x, f in zip(leaves, fmask) if f]
 
         def vjp_one(cur, ct_f, theta):
@@ -194,8 +205,7 @@ def revolve_rollout(step, n_steps, snapshots, aux=False):
 
             def f(fl, th):
                 it_f, it_o = iter(fl), iter(other)
-                st = jax.tree.unflatten(tdef, [next(it_f) if m else next(it_o)
-                                               for m in fmask])
+                st = jax.tree.unflatten(tdef, [next(it_f) if m else next(it_o) for m in fmask])
                 out = jax.tree.flatten(step(st, th))[0]
                 return [x for x, m in zip(out, fmask) if m]
 
@@ -217,11 +227,18 @@ def revolve_rollout(step, n_steps, snapshots, aux=False):
         ct_th0 = jax.tree.map(jnp.zeros_like, theta)
         _, ct_f, ct_th = jax.lax.fori_loop(0, _opaque(n), group, (buf, ct_f, ct_th0))
         it_f = iter(ct_f)
-        ct_carry = [next(it_f) if m else np.zeros(np.shape(x), jax.dtypes.float0)
-                    for x, m in zip(leaves, fmask)]
+        ct_carry = [
+            next(it_f) if m else np.zeros(np.shape(x), jax.dtypes.float0)
+            for x, m in zip(leaves, fmask)
+        ]
         ct_a = jax.tree.map(
-            lambda x: (jnp.zeros_like(x) if jnp.issubdtype(x.dtype, jnp.inexact)
-                       else np.zeros(np.shape(x), jax.dtypes.float0)), a)
+            lambda x: (
+                jnp.zeros_like(x)
+                if jnp.issubdtype(x.dtype, jnp.inexact)
+                else np.zeros(np.shape(x), jax.dtypes.float0)
+            ),
+            a,
+        )
         return ct_th, jax.tree.unflatten(tdef, ct_carry), ct_a
 
     _rollout.defvjp(fwd, bwd)

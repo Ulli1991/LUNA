@@ -9,22 +9,22 @@ import numpy as np
 # What Torch parks on our particles, with its unit name (resolved in
 # interface.py, the only module that imports amuse); None = a bare code.
 PARKED_ATTRS = {
-    "oldmass":       "mass",
+    "oldmass": "mass",
     "creation_time": "time",
-    "radius":        "length",
-    "stype":         None,
-    "nion":          "rate",
-    "eion":          "photon_energy",
-    "sigh":          "area",
-    "npep":          "rate",
-    "epep":          "photon_energy",
-    "sigd":          "area",
-    "wind_mass":     "mass_rate",
-    "wind_vel":      "speed",
-    "rel_mass":      "mass",
-    "rel_age":       "time",
-    "corem":         "mass",
-    "co_corem":      "mass",
+    "radius": "length",
+    "stype": None,
+    "nion": "rate",
+    "eion": "photon_energy",
+    "sigh": "area",
+    "npep": "rate",
+    "epep": "photon_energy",
+    "sigd": "area",
+    "wind_mass": "mass_rate",
+    "wind_vel": "speed",
+    "rel_mass": "mass",
+    "rel_age": "time",
+    "corem": "mass",
+    "co_corem": "mass",
 }
 
 
@@ -33,13 +33,12 @@ def default_star_schema(dtype=jnp.float64):
     return {
         "position": ((3,), dtype),
         "velocity": ((3,), dtype),
-        "acceleration": ((3,), dtype),   # from the last bridge kick
+        "acceleration": ((3,), dtype),  # from the last bridge kick
         "mass": ((), dtype),
         "oldmass": ((), dtype),
         "creation_time": ((), dtype),
         "radius": ((), dtype),
-        "stype": ((), jnp.int32),        # stellar type code
-
+        "stype": ((), jnp.int32),  # stellar type code
         # -- radiation: photon rate, mean energy, cross section (H, then PE/dust)
         "nion": ((), dtype),
         "eion": ((), dtype),
@@ -47,14 +46,12 @@ def default_star_schema(dtype=jnp.float64):
         "npep": ((), dtype),
         "epep": ((), dtype),
         "sigd": ((), dtype),
-
         # -- winds
         "wind_mass": ((), dtype),
         "wind_vel": ((), dtype),
-        "wind_bgdy": ((), dtype),        # density at the wind's start (FLASH BGDY; 0 = not yet)
-
+        "wind_bgdy": ((), dtype),  # density at the wind's start (FLASH BGDY; 0 = not yet)
         # -- SeBa state, parked here between steps
-        "rel_mass": ((), dtype),         # relative (ZAMS) mass
+        "rel_mass": ((), dtype),  # relative (ZAMS) mass
         "rel_age": ((), dtype),
         "corem": ((), dtype),
         "co_corem": ((), dtype),
@@ -64,12 +61,14 @@ def default_star_schema(dtype=jnp.float64):
 def default_sink_schema(dtype=jnp.float64):
     """Star attributes plus the accreted-gas moments Torch reads from sinks."""
     s = default_star_schema(dtype)
-    s.update({
-        "mean_cs": ((), dtype),
-        "mean_velocity": ((3,), dtype),
-        "var_velocity": ((3,), dtype),     # per axis
-        "angular_momentum": ((3,), dtype),
-    })
+    s.update(
+        {
+            "mean_cs": ((), dtype),
+            "mean_velocity": ((3,), dtype),
+            "var_velocity": ((3,), dtype),  # per axis
+            "angular_momentum": ((3,), dtype),
+        }
+    )
     return s
 
 
@@ -120,19 +119,28 @@ class ParticleStore:
         if getattr(self, "_lookup", None) is None:
             t = np.fromiter(self._tag_to_slot.keys(), dtype=np.int64, count=len(self._tag_to_slot))
             o = np.argsort(t)
-            self._lookup = (t[o], np.fromiter(self._tag_to_slot.values(), dtype=np.int64,
-                                              count=len(self._tag_to_slot))[o])
+            self._lookup = (
+                t[o],
+                np.fromiter(
+                    self._tag_to_slot.values(), dtype=np.int64, count=len(self._tag_to_slot)
+                )[o],
+            )
         keys, slots = self._lookup
         i = np.searchsorted(keys, tags)
-        bad = (i >= len(keys)) | (keys[np.minimum(i, len(keys) - 1)] != tags) if len(keys) else np.ones(len(tags), bool)
+        bad = (
+            (i >= len(keys)) | (keys[np.minimum(i, len(keys) - 1)] != tags)
+            if len(keys)
+            else np.ones(len(tags), bool)
+        )
         if bad.any():
             raise KeyError(int(tags[np.argmax(bad)]))
         return slots[i]
 
     def _validate_attr(self, name):
         if name not in self.schema:
-            raise KeyError(f"{self.name!r} store has no attribute {name!r}; "
-                           f"known: {sorted(self.schema)}")
+            raise KeyError(
+                f"{self.name!r} store has no attribute {name!r}; known: {sorted(self.schema)}"
+            )
 
     # -- dynamic add/remove (host-side; outside jit) ------------------------
     def add(self, n=None, tags=None, **attr_values):
@@ -150,7 +158,8 @@ class ParticleStore:
         if n > len(self._free):
             raise ParticleCapacityError(
                 f"{self.name!r}: add({n}) exceeds remaining capacity "
-                f"{len(self._free)} (N_max={self.capacity}). Increase the cap.")
+                f"{len(self._free)} (N_max={self.capacity}). Increase the cap."
+            )
 
         slots = np.array([self._free.pop() for _ in range(n)], dtype=np.int64)
         if tags is None:
@@ -179,7 +188,7 @@ class ParticleStore:
             return
         slots = self.slots_for(tags)
         self.arrays["active"][slots] = False
-        self.arrays["mass"][slots] = 0.0                          # no phantom gravity
+        self.arrays["mass"][slots] = 0.0  # no phantom gravity
         for t, s in zip(tags, slots):
             del self._tag_to_slot[int(t)]
             del self._slot_to_tag[int(s)]
@@ -194,9 +203,11 @@ class ParticleStore:
     # -- checkpoint ---------------------------------------------------------
     def dump(self):
         """Everything a restart needs: the arrays as numpy, the tag map."""
-        return {"arrays": {k: np.asarray(v) for k, v in self.arrays.items()},
-                "tag_to_slot": {int(t): int(s) for t, s in self._tag_to_slot.items()},
-                "next_tag": int(self._next_tag)}
+        return {
+            "arrays": {k: np.asarray(v) for k, v in self.arrays.items()},
+            "tag_to_slot": {int(t): int(s) for t, s in self._tag_to_slot.items()},
+            "next_tag": int(self._next_tag),
+        }
 
     def load(self, d):
         """The inverse of `dump`, onto a store of the same capacity and schema."""
@@ -231,6 +242,8 @@ class ParticleStore:
     def update_arrays(self, new_arrays):
         """Take a jitted op's new values; it may change values, never the slot layout."""
         if set(new_arrays) != set(self.arrays):
-            raise ValueError("update_arrays: key set changed — shape/layout must "
-                             "be preserved across the jitted physics op")
+            raise ValueError(
+                "update_arrays: key set changed — shape/layout must "
+                "be preserved across the jitted physics op"
+            )
         self.arrays = {k: _host(v, dtype=self.arrays[k].dtype) for k, v in new_arrays.items()}

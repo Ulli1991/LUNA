@@ -38,11 +38,14 @@ def run(cfg, task=None, U0=None, ic=None):
 
     cfg.validate()
     if is_cosmological(cfg.test_problem) and not cfg.CosmologicalIntegration:
-        raise ValueError(f"test_problem '{cfg.test_problem}' requires comoving integration, "
-                         "but CosmologicalIntegration=False")
-    cfg = resolve(cfg)                   # the grid some problems derive (Sod-3D's tube)
+        raise ValueError(
+            f"test_problem '{cfg.test_problem}' requires comoving integration, "
+            "but CosmologicalIntegration=False"
+        )
+    cfg = resolve(cfg)  # the grid some problems derive (Sod-3D's tube)
     from luna.ic_generation.user_ic import user_ic
-    user = user_ic(cfg, U0, ic)          # refused before anything is written
+
+    user = user_ic(cfg, U0, ic)  # refused before anything is written
     is_main = jax.process_index() == 0
     # parents[2] is the repo root from src/luna/main.py; it is a guard
     # for prepare_output_dir, which refuses to wipe it
@@ -57,6 +60,7 @@ def run(cfg, task=None, U0=None, ic=None):
 
     if cfg.AMR:
         from luna.setup.runner_amr import run_simulation_amr
+
         t, nstep, out = run_simulation_amr(cfg, init, is_main_process=is_main)
         return RunResult(t=t, n_steps=nstep, output_dir=out)
 
@@ -64,9 +68,11 @@ def run(cfg, task=None, U0=None, ic=None):
 
     if cfg.autodiff_mode:
         from luna.autodiff.rollout import example_task
+
         res = (task or example_task(cfg.autodiff_task))(init, cfg, physics, is_main)
-        return RunResult(output_dir=cfg.output_dir,
-                         extra=res if isinstance(res, dict) else {"result": res})
+        return RunResult(
+            output_dir=cfg.output_dir, extra=res if isinstance(res, dict) else {"result": res}
+        )
 
     state = evolve(cfg, init, physics, mesh, is_main)
     return result_of(state, cfg, physics)
@@ -74,9 +80,11 @@ def run(cfg, task=None, U0=None, ic=None):
 
 def main(argv=None):
     import sys
+
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "stellar":
         from luna.stellar import main as stellar_main
+
         return stellar_main(argv[1:])
     if argv and argv[0] in ("-h", "--help"):
         print(__doc__)
@@ -85,8 +93,9 @@ def main(argv=None):
     from luna.setup.cli import configure_file, own_main
     from luna.setup.jax_init import initialize_jax_distributed
     from luna.utils.logo import print_LUNA_banner
+
     entry = own_main(argv)
-    if entry is not None:                # a run script with its own main()
+    if entry is not None:  # a run script with its own main()
         return entry()
     cfg, task, report = configure_file(argv)
     initialize_jax_distributed(enable_x64=cfg.enable_x64)

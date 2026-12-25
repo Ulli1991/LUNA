@@ -15,7 +15,6 @@ from luna.amr.config import AMRConfig
 from luna.amr import geometry as g
 
 
-
 # --------------------------------------------------------------------------
 # prolong / restrict
 # --------------------------------------------------------------------------
@@ -49,7 +48,7 @@ def test_restrict_conserves_sum_with_volume_weight(ndim):
     coarse = g.restrict(fine, ndim)
     # coarse cell volume = 2**ndim * fine cell volume (unit fine volume here)
     fine_mass = np.asarray(fine).sum()
-    coarse_mass = np.asarray(coarse).sum() * (2 ** ndim)
+    coarse_mass = np.asarray(coarse).sum() * (2**ndim)
     np.testing.assert_allclose(coarse_mass, fine_mass, rtol=1e-12)
 
 
@@ -79,6 +78,7 @@ def test_morton_uint32_path_no_overflow(ndim):
     # fp64/uint64, but the float32 path must not silently collide). 16 bits/dim
     # in 2D, 10 in 3D -> coords must stay below those budgets.
     import jax.numpy as _jnp
+
     bits = 16 if ndim == 2 else 10
     hi = (1 << bits) - 1
     rng = np.random.default_rng(4)
@@ -94,8 +94,7 @@ def test_morton_uint32_path_no_overflow(ndim):
 # Config + block coordinates
 # --------------------------------------------------------------------------
 def test_config_derived_geometry_2d():
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(64, 64), block_shape=(16, 16),
-                    max_levels=2)
+    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(64, 64), block_shape=(16, 16), max_levels=2)
     assert cfg.base_blocks == (4, 4)
     assert cfg.children_per_block == 4
     np.testing.assert_allclose(cfg.level_dx(0), (1 / 64, 1 / 64))
@@ -109,8 +108,9 @@ def test_config_rejects_indivisible():
 
 @pytest.mark.parametrize("ndim", [2, 3])
 def test_block_cell_centers_in_block(ndim):
-    cfg = AMRConfig(ndim=ndim, box=(1.0,) * ndim, base_grid=(32,) * ndim,
-                    block_shape=(8,) * ndim, max_levels=1)
+    cfg = AMRConfig(
+        ndim=ndim, box=(1.0,) * ndim, base_grid=(32,) * ndim, block_shape=(8,) * ndim, max_levels=1
+    )
     coords = jnp.array([1] * ndim)
     centers = g.block_cell_centers(coords, level=0, cfg=cfg)
     assert centers.shape == (ndim,) + (8,) * ndim
@@ -128,12 +128,14 @@ def test_block_cell_centers_in_block(ndim):
 # Refinement criterion
 # --------------------------------------------------------------------------
 def test_refinement_mask_flags_and_buffers():
-    cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(32, 32), block_shape=(8, 8),
-                    max_levels=1, n_ghost=1)
+    cfg = AMRConfig(
+        ndim=2, box=(1.0, 1.0), base_grid=(32, 32), block_shape=(8, 8), max_levels=1, n_ghost=1
+    )
     blk = jnp.zeros((2, 1, 8, 8))
     blk = blk.at[0, 0, 4, 4].set(10.0)  # one hot cell in block 0
-    mask = g.refinement_grid_mask(blk, cfg, threshold=1.0, var_index=0, buffer=1,
-                                  contrast_mode="value")
+    mask = g.refinement_grid_mask(
+        blk, cfg, threshold=1.0, var_index=0, buffer=1, contrast_mode="value"
+    )
     m0 = np.asarray(mask[0])
     assert m0[4, 4] == 1.0
     # buffer=1 is a BOX (Moore) dilation: the hot cell grows to a full 3x3,
@@ -147,8 +149,7 @@ def test_refinement_mask_flags_and_buffers():
 def test_refinement_mask_nan_block_flags_nothing():
     cfg = AMRConfig(ndim=2, box=(1.0, 1.0), base_grid=(32, 32), block_shape=(8, 8))
     blk = jnp.full((2, 1, 8, 8), jnp.nan)
-    mask = g.refinement_grid_mask(blk, cfg, threshold=0.0, buffer=0,
-                                  contrast_mode="value")
+    mask = g.refinement_grid_mask(blk, cfg, threshold=0.0, buffer=0, contrast_mode="value")
     assert np.asarray(mask).sum() == 0.0  # NaN > t is False everywhere
 
 
@@ -162,6 +163,7 @@ PARITY = "jaxamr/amr_parity_2d/parity_2d.npz"
 
 def test_parity_prolong_restrict_2d():
     from luna.reference_data import reference_path
+
     ref = np.load(reference_path(PARITY))
     # prolong: upstream is jnp.kron with ones((2, 2)), a copy of each coarse value: bitwise
     ours_p = np.asarray(g.prolong(jnp.asarray(ref["coarse"]), ndim=2))
@@ -171,7 +173,12 @@ def test_parity_prolong_restrict_2d():
     fine = ref["fine"]
     ours_r = np.asarray(g.restrict(jnp.asarray(fine), ndim=2))
     s = fine.shape
-    bound = 6 * 2.0 ** -53 * np.abs(fine).reshape(s[0], s[1], s[2] // 2, 2, s[3] // 2, 2).sum(axis=(3, 5)) / 4
+    bound = (
+        6
+        * 2.0**-53
+        * np.abs(fine).reshape(s[0], s[1], s[2] // 2, 2, s[3] // 2, 2).sum(axis=(3, 5))
+        / 4
+    )
     assert np.all(np.abs(ours_r - ref["restricted"]) <= bound)
     # teeth: a restriction that takes one fine cell instead of the mean is far outside the bound
     assert not np.all(np.abs(fine[:, :, ::2, ::2] - ref["restricted"]) <= bound)

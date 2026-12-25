@@ -4,6 +4,7 @@ allow_first_order_faces=True: they took the first-order (cell-centre) state; eac
 run end prints the totals. False (default): the step made them NaN and the run stops here, naming step, t, cells
 and faces. AMR (amr/hydro.report_amr_faces) sends its reports through jax.debug.callback into AMR_EVENTS.
 """
+
 import numpy as np
 
 AMR_EVENTS = []
@@ -29,7 +30,7 @@ class FaceLog:
     def __init__(self, cfg, grid, is_main=True):
         self.allow = bool(getattr(cfg, "allow_first_order_faces", False))
         self.floors = bool(getattr(cfg, "preserve_face_states", False))
-        self.h = (grid.dx, grid.dy, grid.dz)[:grid.spatial_dimension]
+        self.h = (grid.dx, grid.dy, grid.dz)[: grid.spatial_dimension]
         self.is_main = is_main
         self.pending = None
         self.total = self.total_floor = self.steps = 0
@@ -47,7 +48,9 @@ class FaceLog:
         x = ", ".join(f"{(n + 0.5) * h:.6g}" for n, h in zip(i, self.h))
         s = f"first at the {faces_of(faces[0])} face of cell {tuple(int(v) for v in i)} x=({x})"
         if len(cells) > 1:
-            s += "; also " + " ".join(f"{tuple(int(v) for v in c)}{faces_of(f)}" for c, f in zip(cells[1:], faces[1:]))
+            s += "; also " + " ".join(
+                f"{tuple(int(v) for v in c)}{faces_of(f)}" for c, f in zip(cells[1:], faces[1:])
+            )
         return s
 
     def flush(self):
@@ -69,7 +72,8 @@ class FaceLog:
                 f"[hydro] step {step} t={t:.6e}: {n} unphysical Hancock face states (rho <= 0 or p <= 0, "
                 f"audit C8), {where}. Refused: the step is second order only; the faces are NaN. Lower CFL, "
                 "use a more diffusive limiter, or set allow_first_order_faces=True to take the first-order "
-                "(cell-centre) state there.")
+                "(cell-centre) state there."
+            )
         if self.is_main:
             line = f"[hydro] step {step} t={t:.6e}: {n} first-order faces (C8)"
             if self.floors:
@@ -88,45 +92,66 @@ class FaceLog:
 
 def amr_face_event(level, n, slots, cells, masks, coords):
     """jax.debug.callback target of amr/hydro.report_amr_faces: keep one level's report for the runner."""
-    AMR_EVENTS.append(dict(level=int(level), n=int(n), slots=np.asarray(slots), cells=np.asarray(cells),
-                           masks=np.asarray(masks), coords=np.asarray(coords)))
+    AMR_EVENTS.append(
+        dict(
+            level=int(level),
+            n=int(n),
+            slots=np.asarray(slots),
+            cells=np.asarray(cells),
+            masks=np.asarray(masks),
+            coords=np.asarray(coords),
+        )
+    )
 
 
 def flush_amr(acfg, allow, steps, t0, t1, is_main=True, totals=None):
     """Read AMR_EVENTS after jax.effects_barrier(): raise (refused) or log them; steps, t0, t1: the chunk they came
     from (the AMR runner advances several steps per dispatch); totals: dict accumulating the run's count."""
     import jax
+
     ev, AMR_EVENTS[:] = list(AMR_EVENTS), []
     n = sum(e["n"] for e in ev)
     if jax.process_count() > 1:
         # each process hears its own devices' callbacks: decide together, or one rank raises while the
         # others wait in the next collective
         from jax.experimental import multihost_utils
+
         n_all = int(np.sum(multihost_utils.process_allgather(np.asarray(n, np.int64))))
         if n_all and not ev and not allow:
-            raise RuntimeError(f"[amr] steps {steps[0]}..{steps[1]}: {n_all} unphysical Hancock face states "
-                               "(audit C8) on another process (its log names them). Refused.")
+            raise RuntimeError(
+                f"[amr] steps {steps[0]}..{steps[1]}: {n_all} unphysical Hancock face states "
+                "(audit C8) on another process (its log names them). Refused."
+            )
     if not ev:
         return 0
     e = ev[0]
     ok = e["slots"] >= 0
     lines = []
-    for slot, cell, mask, bc in list(zip(e["slots"][ok], e["cells"][ok], e["masks"][ok], e["coords"][ok]))[:8]:
+    for slot, cell, mask, bc in list(
+        zip(e["slots"][ok], e["cells"][ok], e["masks"][ok], e["coords"][ok])
+    )[:8]:
         bs, L = acfg.block_shape, e["level"]
         dx = acfg.level_dx(L)
         where = f"the {faces_of(mask)} face of level {L} block {int(slot)} cell {tuple(int(v) for v in cell)}"
         if (bc >= 0).all():
             g = [int(b) * s + int(c) for b, s, c in zip(bc, bs, cell)]
-            where += f" (block coords {tuple(int(v) for v in bc)}, x=(" + ", ".join(
-                f"{(gi + 0.5) * d:.6g}" for gi, d in zip(g, dx)) + "))"
+            where += (
+                f" (block coords {tuple(int(v) for v in bc)}, x=("
+                + ", ".join(f"{(gi + 0.5) * d:.6g}" for gi, d in zip(g, dx))
+                + "))"
+            )
         lines.append(where)
-    head = (f"[amr] steps {steps[0]}..{steps[1]} t={t0:.6e}..{t1:.6e}: {n} unphysical Hancock face states "
-            f"(audit C8) on levels {sorted({x['level'] for x in ev})}, first at {lines[0] if lines else '?'}")
+    head = (
+        f"[amr] steps {steps[0]}..{steps[1]} t={t0:.6e}..{t1:.6e}: {n} unphysical Hancock face states "
+        f"(audit C8) on levels {sorted({x['level'] for x in ev})}, first at {lines[0] if lines else '?'}"
+    )
     if len(lines) > 1:
         head += "; also " + "; ".join(lines[1:])
     if not allow:
-        raise RuntimeError(head + ". Refused: the step is second order only; the faces are NaN. Set "
-                                  "allow_first_order_faces=True to take the first-order (cell-centre) state there.")
+        raise RuntimeError(
+            head + ". Refused: the step is second order only; the faces are NaN. Set "
+            "allow_first_order_faces=True to take the first-order (cell-centre) state there."
+        )
     if totals is not None:
         totals["n"] = totals.get("n", 0) + n
         totals["chunks"] = totals.get("chunks", 0) + 1

@@ -6,7 +6,7 @@ The hot path. Draft of 2026-10-06, checked against the code that day; review pen
 
 - When in doubt, check the code; cite `file:line`; find the fix before calling it fixed.
 - Refuse, don't fall back: `src/luna/setup/run_kind.py:31`.
-- Refactors are bitwise; N shards equal one device: `tests/test_hydro_hard_sedov_offaxis.py:269`.
+- Refactors are bitwise; N shards equal one device: `tests/test_hydro_hard_sedov_offaxis.py:307`.
 - Quiet is not correct: NaN dt becomes -inf, `src/luna/time_integration/integrators.py:27`.
 - Measure: hardware, precision, tile, mesh, path, median after warm-up. Throughput is
   tile-dependent (fused vs unfused +4.6% at 256^3, -3.2% at 384^3), never generalise.

@@ -1,23 +1,27 @@
 """Binomial (revolve) checkpointing: the schedule, the gradient, the cost.
 
-  1. the schedule reverses every step from the right state, and its advance
-     count is Griewank's closed form, which is the optimum of the recursion
-  2. the revolve gradient equals the per-step-checkpoint gradient of the
-     production step (hydro, hydro + FMG gravity), 1 device and a 2x2x2 mesh,
-     for several snapshot counts
-  3. the steps actually executed are the schedule's count
-  4. the compiled reverse pass needs less memory with fewer snapshots
+1. the schedule reverses every step from the right state, and its advance
+   count is Griewank's closed form, which is the optimum of the recursion
+2. the revolve gradient equals the per-step-checkpoint gradient of the
+   production step (hydro, hydro + FMG gravity), 1 device and a 2x2x2 mesh,
+   for several snapshot counts
+3. the steps actually executed are the schedule's count
+4. the compiled reverse pass needs less memory with fewer snapshots
 """
+
 from functools import lru_cache
 
 import numpy as np
 import pytest
 
 import jax
-import jax.numpy as jnp                                    # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.time_integration.revolve import (binomial_advances,  # noqa: E402
-                                           revolve_rollout, schedule)
+from luna.time_integration.revolve import (
+    binomial_advances,  # noqa: E402
+    revolve_rollout,
+    schedule,
+)
 
 NX = 16
 
@@ -25,6 +29,7 @@ NX = 16
 # ---------------------------------------------------------------------------
 # 1. the schedule
 # ---------------------------------------------------------------------------
+
 
 @lru_cache(maxsize=None)
 def _dp(l, c):
@@ -49,7 +54,7 @@ def _run_symbolic(n, c):
             cur, adv = cur + sch["adv"][g, j], adv + sch["adv"][g, j]
             buf[int(sch["slot"][g, j])] = cur
         assert cur == n - 1 - g, f"n={n} c={c}: VJP of step {n - 1 - g} sees {cur}"
-    assert max(buf) <= c                   # c snapshots + the scratch slot
+    assert max(buf) <= c  # c snapshots + the scratch slot
     return int(adv)
 
 
@@ -60,7 +65,9 @@ def test_closed_form_is_the_optimum():
 
 
 # c <= n: more snapshots than steps is not a schedule
-@pytest.mark.parametrize("n,c", [(n, c) for c in (1, 2, 3, 8, 32) for n in (1, 2, 7, 33, 120, 1000) if c <= n])
+@pytest.mark.parametrize(
+    "n,c", [(n, c) for c in (1, 2, 3, 8, 32) for n in (1, 2, 7, 33, 120, 1000) if c <= n]
+)
 def test_schedule_reverses_every_step(n, c):
     adv = _run_symbolic(n, c)
     assert adv == schedule(n, c)["advances"] == binomial_advances(n, c)
@@ -70,17 +77,18 @@ def test_schedule_reverses_every_step(n, c):
 # 2-4. the production step
 # ---------------------------------------------------------------------------
 
+
 @lru_cache(maxsize=None)
 def _problem(case, mesh, n):
     """The production rollout (tools/bench_autodiff.py's build) on the first
     prod(mesh) of the virtual devices."""
     from luna.utils import distributed
     from tools.bench_autodiff import _build
-    devs = jax.devices()[:int(np.prod(mesh))]
+
+    devs = jax.devices()[: int(np.prod(mesh))]
     real = jax.devices, distributed.mesh_utils.create_device_mesh
     jax.devices = lambda *a, **k: devs
-    distributed.mesh_utils.create_device_mesh = \
-        lambda shape, *a, **k: np.array(devs).reshape(shape)
+    distributed.mesh_utils.create_device_mesh = lambda shape, *a, **k: np.array(devs).reshape(shape)
     try:
         sim, theta, U0, info = _build(case, NX, n, mesh, "step", 32)
     finally:
@@ -126,6 +134,7 @@ def test_recompute_count_matches_schedule(c):
         def counted(state, theta):
             jax.debug.callback(lambda: count.__setitem__(0, count[0] + 1))
             return step(state, theta)
+
         return counted
 
     _, _, U0, _, _ = _problem("hydro", (1, 1, 1), N_COUNT)
@@ -144,16 +153,19 @@ def test_memory_falls_with_fewer_snapshots():
     checkpointing holds N_MEM states; revolve holds c + 1 slots (the scratch
     slot included) plus the rollout's output and the state of step n-1."""
     sim, theta, U0, _, carry0 = _problem("hydro", (1, 1, 1), N_MEM)
-    state = sum(x.size * x.dtype.itemsize
-                for x in jax.tree.leaves(jax.eval_shape(carry0, U0)))
+    state = sum(x.size * x.dtype.itemsize for x in jax.tree.leaves(jax.eval_shape(carry0, U0)))
 
     def temp(loss):
-        return (jax.jit(jax.value_and_grad(loss)).lower(U0).compile()
-                .memory_analysis().temp_size_in_bytes)
+        return (
+            jax.jit(jax.value_and_grad(loss))
+            .lower(U0)
+            .compile()
+            .memory_analysis()
+            .temp_size_in_bytes
+        )
 
     ref = temp(_loss(lambda U: sim(theta, U)))
-    got = {c: temp(_loss(_revolve_sim("hydro", (1, 1, 1), N_MEM, c)))
-           for c in (2, 4, 8)}
+    got = {c: temp(_loss(_revolve_sim("hydro", (1, 1, 1), N_MEM, c))) for c in (2, 4, 8)}
     assert got[2] < got[4] < got[8] < ref, (got, ref)
     # each snapshot is a state (measured on CPU: exactly 6.0 from c=2 to c=8)
     assert got[8] - got[2] >= 6 * state, (got, state)
@@ -166,8 +178,8 @@ def test_snapshot_budget_is_per_device():
     from dataclasses import replace
     from luna.autodiff.rollout import snapshots_for
     from luna.template_config import Config
-    state = [jax.ShapeDtypeStruct((5, 64, 64, 64), jnp.float64)]      # 10 MiB
+
+    state = [jax.ShapeDtypeStruct((5, 64, 64, 64), jnp.float64)]  # 10 MiB
     cfg = replace(Config(), autodiff_snapshot_gib=1.0, MESH_SHAPE=(2, 1, 1))
     assert snapshots_for(cfg, state) == 203
-    assert snapshots_for(replace(cfg, autodiff_snapshot_gib=0.0,
-                                 autodiff_snapshots=7), state) == 7
+    assert snapshots_for(replace(cfg, autodiff_snapshot_gib=0.0, autodiff_snapshots=7), state) == 7

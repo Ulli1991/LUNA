@@ -9,6 +9,7 @@ whether the run is finishable.
 The test that matters is the round trip -- write the carry, read it back,
 compare -- because every cheaper check passes on a file full of zeros.
 """
+
 import os
 import sys
 
@@ -17,12 +18,16 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
-from jax.sharding import NamedSharding, PartitionSpec as P    # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+from jax.sharding import NamedSharding, PartitionSpec as P  # noqa: E402
 
-from luna.file_io.radiation_checkpoint import (                # noqa: E402
-    load_radiation_checkpoint, pack, unpack, write_radiation_checkpoint)
+from luna.file_io.radiation_checkpoint import (  # noqa: E402
+    load_radiation_checkpoint,
+    pack,
+    unpack,
+    write_radiation_checkpoint,
+)
 
 pytestmark = pytest.mark.fast
 
@@ -32,14 +37,29 @@ N = 8
 def _cfg(tmp):
     from dataclasses import replace
     from luna.template_config import Config
-    return replace(Config(), SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N,
-                   Lx=1.0, Ly=1.0, Lz=1.0, BOUNDARY=0, enable_x64=True,
-                   radiation_enabled=True, rad_groups=2, rad_chat=1.0,
-                   rad_E0=1.0, checkpoint_dir=str(tmp))
+
+    return replace(
+        Config(),
+        SPATIAL_DIMENSION=3,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        BOUNDARY=0,
+        enable_x64=True,
+        radiation_enabled=True,
+        rad_groups=2,
+        rad_chat=1.0,
+        rad_E0=1.0,
+        checkpoint_dir=str(tmp),
+    )
 
 
 def _mesh():
     from luna.utils.distributed import create_device_mesh
+
     m, _ = create_device_mesh(jax.device_count(), 3)
     return m
 
@@ -105,6 +125,7 @@ def test_the_config_allows_a_radiative_restart(tmp_path):
     """The rule that used to forbid this is gone; the check now lives in
     setup_radiation, which can tell a present field from an absent one."""
     from dataclasses import replace
+
     replace(_cfg(tmp_path), restart=True).validate()
 
 
@@ -114,6 +135,7 @@ def test_setup_refuses_a_restart_with_no_field(tmp_path):
     refusal existed to prevent, and it still cannot happen."""
     from dataclasses import replace
     from luna.sources.radiation import setup_radiation
+
     cfg = replace(_cfg(tmp_path), restart=True)
     sharding = NamedSharding(_mesh(), P(None, "x", "y", "z"))
     with pytest.raises(FileNotFoundError, match="radiation file set"):

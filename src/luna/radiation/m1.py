@@ -3,6 +3,7 @@
 R is (G, 1+ndim, N...) or grey (1+ndim, N...); c everywhere is c_hat.
 See docs/RADIATION.md.
 """
+
 from __future__ import annotations
 
 import jax
@@ -11,7 +12,7 @@ import jax.numpy as jnp
 # |F| is softened by F_SOFT c_hat E, relative and in F's units, so no unit system is special (an absolute
 # E_FLOOR = 1e-30 on E and on |F| moved dark cells, research_notes/LUNA/unit_scaling_audit_2026-12-21.md):
 # below f = 2^-27 the closure is isotropic to the last bit (s = 2), above it F_SOFT^2 is below round-off of f^2
-F_SOFT = 2.0 ** -60
+F_SOFT = 2.0**-60
 
 
 def _closure(E, Fvec, chat):
@@ -19,17 +20,20 @@ def _closure(E, Fvec, chat):
     # softened inside the sqrt: d|F|/dF is infinite at F=0 and reverse mode gives NaN
     cE = chat * jnp.maximum(E, 0.0)
     s2 = sum(Fi * Fi for Fi in Fvec) + (F_SOFT * cE) * (F_SOFT * cE)
-    live, lit = s2 > 0, cE > 0                                 # F = 0 and E <= 0: no radiation, P = 0
+    live, lit = s2 > 0, cE > 0  # F = 0 and E <= 0: no radiation, P = 0
     Fmag = jnp.sqrt(jnp.where(live, s2, 1.0))
     cEs = jnp.where(lit, cE, 1.0)
     p = cEs * Fmag
     # c_hat E |F| below the smallest normal (or flushed to 0): one reciprocal would be inf, so divide twice there
     wide = p < jnp.finfo(p.dtype).tiny
     q = 1.0 / jnp.where(wide, 1.0, p)
-    f = jnp.where(lit & live, jnp.where(wide, Fmag / cEs, Fmag * Fmag * q),
-                  jnp.where(live, 1.0, 0.0))                           # |F| / (c_hat E); E <= 0: streaming
+    f = jnp.where(
+        lit & live, jnp.where(wide, Fmag / cEs, Fmag * Fmag * q), jnp.where(live, 1.0, 0.0)
+    )  # |F| / (c_hat E); E <= 0: streaming
     f = jnp.clip(f, 0.0, 1.0 - 1e-10)
-    inv = jnp.where(live, jnp.where(wide, 1.0 / Fmag, cEs * q), 0.0)   # 1/|F|; isotropic fallback where |F| ~ 0
+    inv = jnp.where(
+        live, jnp.where(wide, 1.0 / Fmag, cEs * q), 0.0
+    )  # 1/|F|; isotropic fallback where |F| ~ 0
     return jnp.sqrt(4.0 - 3.0 * f * f), inv
 
 
@@ -44,10 +48,9 @@ def _pressure_row(E, Fvec, d, chat, ndim):
     """Return row d of the M1 pressure tensor, P_dj for j=0..ndim-1."""
     s, inv = _closure(E, Fvec, chat)
     n = [Fi * inv for Fi in Fvec]
-    iso = (s - 1.0) * (1.0 / 3.0)                              # (1 - chi) / 2
-    ani = 2.0 - s                                              # (3 chi - 1) / 2
-    return [E * (iso * (1.0 if j == d else 0.0) + ani * n[d] * n[j])
-            for j in range(ndim)]
+    iso = (s - 1.0) * (1.0 / 3.0)  # (1 - chi) / 2
+    ani = 2.0 - s  # (3 chi - 1) / 2
+    return [E * (iso * (1.0 if j == d else 0.0) + ani * n[d] * n[j]) for j in range(ndim)]
 
 
 def _phys_flux_axis(R, d, chat, ndim):
@@ -58,8 +61,7 @@ def _phys_flux_axis(R, d, chat, ndim):
 
 
 def _minmod(a, b):
-    return jnp.where(a * b > 0, jnp.sign(a) * jnp.minimum(jnp.abs(a),
-                                                          jnp.abs(b)), 0.0)
+    return jnp.where(a * b > 0, jnp.sign(a) * jnp.minimum(jnp.abs(a), jnp.abs(b)), 0.0)
 
 
 def ghosts(order):
@@ -95,24 +97,24 @@ def _transport_from_padded(R, Rp, dt, dx, *, chat, order=2):
 
         if order == 2:
             # cells d-index i-1..i+n (n+2 cells) around the n+1 faces
-            C = Rp[sl(g - 2, -(g - 2))]                    # (.., n+4, ..)
-            axsl = lambda a, b: tuple(                     # noqa: E731
-                slice(a, b if b != 0 else None) if k == ax else slice(None)
-                for k in range(ndim + 1))
+            C = Rp[sl(g - 2, -(g - 2))]  # (.., n+4, ..)
+            axsl = lambda a, b: tuple(  # noqa: E731
+                slice(a, b if b != 0 else None) if k == ax else slice(None) for k in range(ndim + 1)
+            )
             dl = C[axsl(1, -1)] - C[axsl(0, -2)]
             dr = C[axsl(2, 0)] - C[axsl(1, -1)]
-            slope = _minmod(dl, dr)                        # (.., n+2, ..)
+            slope = _minmod(dl, dr)  # (.., n+2, ..)
             Rc = C[axsl(1, -1)]
-            RL = (Rc + 0.5 * slope)[axsl(0, -1)]           # left of each face
-            RR = (Rc - 0.5 * slope)[axsl(1, 0)]            # right of each face
-        else:                                              # donor cell (g == 1)
+            RL = (Rc + 0.5 * slope)[axsl(0, -1)]  # left of each face
+            RR = (Rc - 0.5 * slope)[axsl(1, 0)]  # right of each face
+        else:  # donor cell (g == 1)
             RL = Rp[sl(0, -1)]
             RR = Rp[sl(1, 0)]
         fL = _phys_flux_axis(RL, d, chat, ndim)
         fR = _phys_flux_axis(RR, d, chat, ndim)
         # materialised: fused, XLA recomputes the closure once per output component
         fL, fR = jax.lax.optimization_barrier((fL, fR))
-        face = 0.5 * (fL + fR) - 0.5 * chat * (RR - RL)   # GLF
+        face = 0.5 * (fL + fR) - 0.5 * chat * (RR - RL)  # GLF
         take_r = [slice(None)] * (ndim + 1)
         take_l = [slice(None)] * (ndim + 1)
         take_r[ax] = slice(1, None)
@@ -144,8 +146,9 @@ def m1_transport_step(R, dt, dx, *, chat, boundary=0, order=2, pad=None):
     else:
         flat = pad(R.reshape((-1,) + R.shape[2:]), g)
         Rp = flat.reshape(R.shape[:2] + flat.shape[1:])
-    out = jax.vmap(lambda r, rp: _transport_from_padded(
-        r, rp, dt, dx, chat=chat, order=order))(R, Rp)
+    out = jax.vmap(lambda r, rp: _transport_from_padded(r, rp, dt, dx, chat=chat, order=order))(
+        R, Rp
+    )
     return out[0] if grey else out
 
 
@@ -163,25 +166,27 @@ def _hancock_sweep(R, Rp, dt, dx, d, *, chat):
     ax = 1 + d
 
     def s(a, b):
-        return tuple(slice(a, b if b != 0 else None) if k == ax else slice(None)
-                     for k in range(ndim + 1))
+        return tuple(
+            slice(a, b if b != 0 else None) if k == ax else slice(None) for k in range(ndim + 1)
+        )
 
     def edges():
         dl = Rp[s(1, -1)] - Rp[s(0, -2)]
         dr = Rp[s(2, 0)] - Rp[s(1, -1)]
-        slope = _minmod(dl, dr)                            # cells -1..n
+        slope = _minmod(dl, dr)  # cells -1..n
         Rc = Rp[s(1, -1)]
-        return Rc - 0.5 * slope, Rc + 0.5 * slope          # (minus, plus) edges
+        return Rc - 0.5 * slope, Rc + 0.5 * slope  # (minus, plus) edges
 
     Rm, Rq = edges()
     # no barrier on these fluxes or in the closure: -16 % on an A100 (CODE_NOTES.md)
     Fq, Fm = _phys_flux_axis(Rq, d, chat, ndim), _phys_flux_axis(Rm, d, chat, ndim)
     inc = (0.5 * dt / dx) * (Fq - Fm)
-    RL = (Rq - inc)[s(0, -1)]                              # left of each face
-    RR = (Rm - inc)[s(1, 0)]                               # right of each face
+    RL = (Rq - inc)[s(0, -1)]  # left of each face
+    RR = (Rm - inc)[s(1, 0)]  # right of each face
     RL, RR = jax.lax.optimization_barrier((RL, RR))
-    fL, fR = jax.lax.optimization_barrier((_phys_flux_axis(RL, d, chat, ndim),
-                                           _phys_flux_axis(RR, d, chat, ndim)))
+    fL, fR = jax.lax.optimization_barrier(
+        (_phys_flux_axis(RL, d, chat, ndim), _phys_flux_axis(RR, d, chat, ndim))
+    )
     face = 0.5 * (fL + fR) - 0.5 * chat * (RR - RL)
     return R - dt / dx * (face[s(1, 0)] - face[s(0, -1)])
 
@@ -195,11 +200,20 @@ def m1_split_step(R, dt, dx, *, chat, boundary=0, pad=None):
     ndim = R.ndim - 2
     g = 2
     from luna.radiation import m1_pallas
+
     if m1_pallas.use_pallas(R):
         # fused sweeps, no XLA pad on axes this device holds whole (m1_pallas.split_step)
         local = tuple(range(ndim)) if pad is None else getattr(pad, "local_axes", ())
-        R = m1_pallas.split_step(R, dt, dx, chat=chat, boundary=boundary, pad=pad, local=local,
-                                 interpret=m1_pallas.interpret_mode())
+        R = m1_pallas.split_step(
+            R,
+            dt,
+            dx,
+            chat=chat,
+            boundary=boundary,
+            pad=pad,
+            local=local,
+            interpret=m1_pallas.interpret_mode(),
+        )
         return R[0] if grey else R
     for d in list(range(ndim)) + list(range(ndim))[::-1]:
         if pad is None:
@@ -210,7 +224,7 @@ def m1_split_step(R, dt, dx, *, chat, boundary=0, pad=None):
         R = jax.vmap(lambda r, rp: _hancock_sweep(r, rp, 0.5 * dt, dx, d, chat=chat))(R, Rp)
         # floor after every sweep: predictor overshoots at fronts compound otherwise
         R = m1_floor(R, chat)
-        R = jax.lax.optimization_barrier(R)        # one sweep's scratch at a time
+        R = jax.lax.optimization_barrier(R)  # one sweep's scratch at a time
     return R[0] if grey else R
 
 
@@ -219,22 +233,26 @@ def m1_floor(R, chat):
     R, grey = _grouped(R)
     E = jnp.maximum(R[:, 0], 0.0)
     scale = flux_limit_scale(E, jnp.sum(R[:, 1:] ** 2, axis=1), chat)
-    out = jnp.concatenate([E[:, None], R[:, 1:] * scale[:, None]], axis=1)   # one pass, not two updates
+    out = jnp.concatenate(
+        [E[:, None], R[:, 1:] * scale[:, None]], axis=1
+    )  # one pass, not two updates
     return out[0] if grey else out
 
 
-def m1_step(R, dt, dx, *, chat, boundary=0, order=2, pad=None, floor=True,
-            scheme="rk2"):
+def m1_step(R, dt, dx, *, chat, boundary=0, order=2, pad=None, floor=True, scheme="rk2"):
     """One transport step: scheme "rk2" (unsplit, SSP-RK2 at order 2) or "hancock_split"."""
     if scheme == "hancock_split":
         # every sweep already floors; a last floor only moved cells with c_hat E < 1e-30 (CODE_NOTES.md)
         return m1_split_step(R, dt, dx, chat=chat, boundary=boundary, pad=pad)
     if scheme != "rk2":
         raise ValueError(f"rad_scheme={scheme!r}: 'rk2' or 'hancock_split'")
-    R1 = m1_transport_step(R, dt, dx, chat=chat, boundary=boundary, order=order,
-                           pad=pad)
-    out = R1 if order == 1 else 0.5 * (R + m1_transport_step(
-        R1, dt, dx, chat=chat, boundary=boundary, order=order, pad=pad))
+    R1 = m1_transport_step(R, dt, dx, chat=chat, boundary=boundary, order=order, pad=pad)
+    out = (
+        R1
+        if order == 1
+        else 0.5
+        * (R + m1_transport_step(R1, dt, dx, chat=chat, boundary=boundary, order=order, pad=pad))
+    )
     return m1_floor(out, chat) if floor else out
 
 
@@ -251,9 +269,10 @@ def _as_group_field(kappa, R):
     k = jnp.asarray(kappa)
     if k.ndim == 0:
         return jnp.broadcast_to(k, (R.shape[0],) + R.shape[2:])
-    if k.ndim == 1:                                   # one per group
-        return jnp.broadcast_to(k[(slice(None),) + (None,) * (R.ndim - 2)],
-                                (R.shape[0],) + R.shape[2:])
+    if k.ndim == 1:  # one per group
+        return jnp.broadcast_to(
+            k[(slice(None),) + (None,) * (R.ndim - 2)], (R.shape[0],) + R.shape[2:]
+        )
     return jnp.broadcast_to(k, (R.shape[0],) + R.shape[2:])
 
 
@@ -278,21 +297,20 @@ def m1_substeps(dt_hydro, dx, *, chat, ndim, cfl=0.4):
     Unsplit bound: dt_sub <= cfl dx / (ndim c_hat).
     """
     import math
+
     # relative slack so a ratio like 75.00000000000001 does not ceil to 76
     x = ndim * chat * float(dt_hydro) / (cfl * dx)
     return max(1, int(math.ceil(x - 1e-12 * max(1.0, x))))
 
 
-def m1_advance(R, dt_hydro, dx, *, chat, kappa, boundary=0, cfl=0.4, order=2,
-               n_sub=None, pad=None):
+def m1_advance(R, dt_hydro, dx, *, chat, kappa, boundary=0, cfl=0.4, order=2, n_sub=None, pad=None):
     """Advance radiation over one hydro dt in transport + flux-damping substeps (no gas)."""
     ndim = _grouped(R)[0].ndim - 2
     n = m1_substeps(dt_hydro, dx, chat=chat, ndim=ndim, cfl=cfl) if n_sub is None else int(n_sub)
     dt = dt_hydro / n
 
     def body(Rc, _):
-        Rc = m1_step(Rc, dt, dx, chat=chat, boundary=boundary, order=order,
-                     pad=pad)
+        Rc = m1_step(Rc, dt, dx, chat=chat, boundary=boundary, order=order, pad=pad)
         return m1_damp(Rc, dt, chat=chat, kappa=kappa), None
 
     R, _ = jax.lax.scan(body, R, None, length=n)

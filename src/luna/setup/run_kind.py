@@ -32,9 +32,13 @@ def check_modifiers(cfg):
         if cfg.AMR:
             raise ValueError("autodiff_mode and AMR: the adjoint loop has no refinement")
         if cfg.CosmologicalIntegration:
-            raise ValueError("autodiff_mode and CosmologicalIntegration: the adjoint "
-                             "loop integrates proper time only")
+            raise ValueError(
+                "autodiff_mode and CosmologicalIntegration: the adjoint "
+                "loop integrates proper time only"
+            )
     if cfg.AMR and kind == DM:
-        raise ValueError("AMR and run='dm': the refinement runner has no dark-matter-"
-                         "only path (it does gas, and gas+dm)")
+        raise ValueError(
+            "AMR and run='dm': the refinement runner has no dark-matter-"
+            "only path (it does gas, and gas+dm)"
+        )
     return kind

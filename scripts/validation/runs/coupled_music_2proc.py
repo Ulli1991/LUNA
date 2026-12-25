@@ -15,6 +15,7 @@ Expected (2026-09-17, 32^3, a 0.02 -> 0.1): 0.9865, identical to the
 single-process value of tests/test_cosmo_hydro_music_blocks.py. (The slab twin
 this replaced measured 0.9442 and has been deleted.)
 """
+
 import os
 import sys
 import time
@@ -23,9 +24,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 os.chdir(ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-import numpy as np                           # noqa: E402
+import numpy as np  # noqa: E402
 
-from luna.setup.cli import args                   # noqa: E402
+from luna.setup.cli import args  # noqa: E402
 
 BOX, NP, AMP, A_I = 25000.0, 32, 0.02, 0.02
 k = 2.0 * np.pi / BOX
@@ -33,6 +34,7 @@ k = 2.0 * np.pi / BOX
 
 def analyze(out):
     from luna.cosmology import Cosmology
+
     prof = {}
     for f in sorted(os.listdir(out)):
         if f.startswith("xprof_rank"):
@@ -51,15 +53,18 @@ def analyze(out):
 
 def run(out, dump_s):
     import faulthandler
+
     faulthandler.dump_traceback_later(dump_s, repeat=True, file=sys.stderr)
     import jax
     from luna.setup.jax_init import initialize_jax_distributed
+
     initialize_jax_distributed(enable_x64=True)
     pid = jax.process_index()
     ic = os.path.join(out, "ic.hdf5")
     os.makedirs(out, exist_ok=True)
     if pid == 0 and not os.path.exists(ic):
         from _music_growing_mode import growing_mode_ic
+
         growing_mode_ic(ic + ".tmp")
         os.rename(ic + ".tmp", ic)
     while not os.path.exists(ic):
@@ -68,21 +73,41 @@ def run(out, dump_s):
     from dataclasses import replace
     from luna import main
     from luna.template_config import Config
-    cfg = replace(Config(), run="gas+dm", CosmologicalIntegration=True, SPATIAL_DIMENSION=3,
-                  music_ic_path=ic, Nx=NP, Ny=NP, Nz=NP, a_end=0.1, dloga_max=0.02,
-                  output_dir=os.path.join(out, "run"),
-                  PLOT_AFTER_SIM=False, hydro_fused=True, decomposition="blocks")
+
+    cfg = replace(
+        Config(),
+        run="gas+dm",
+        CosmologicalIntegration=True,
+        SPATIAL_DIMENSION=3,
+        music_ic_path=ic,
+        Nx=NP,
+        Ny=NP,
+        Nz=NP,
+        a_end=0.1,
+        dloga_max=0.02,
+        output_dir=os.path.join(out, "run"),
+        PLOT_AFTER_SIM=False,
+        hydro_fused=True,
+        decomposition="blocks",
+    )
     res = main.run(cfg)
     U, posS, a, step = res.extra["U"], res.extra["dm_pos"], res.t, res.n_steps
     # local x-profile of the gas density from this process's shard(s) only
     shards = U.addressable_shards
-    rho_loc = np.concatenate([np.asarray(s.data)[0].mean(axis=(1, 2)) for s in
-                              sorted(shards, key=lambda s: s.index[1].start or 0)])
+    rho_loc = np.concatenate(
+        [
+            np.asarray(s.data)[0].mean(axis=(1, 2))
+            for s in sorted(shards, key=lambda s: s.index[1].start or 0)
+        ]
+    )
     lo = min((s.index[1].start or 0) for s in shards)
     np.savez(os.path.join(out, f"xprof_rank{pid}.npz"), rho=rho_loc, lo=lo, a=float(a))
     n_loc = int(np.sum(np.any(np.asarray(posS.addressable_shards[0].data) != 0.0, axis=1)))
-    print(f"[rank {pid}] run: steps={step} a={float(a):.4f} local gas cells "
-          f"x[{lo}:{lo + rho_loc.size}] local active DM={n_loc}", flush=True)
+    print(
+        f"[rank {pid}] run: steps={step} a={float(a):.4f} local gas cells "
+        f"x[{lo}:{lo + rho_loc.size}] local active DM={n_loc}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

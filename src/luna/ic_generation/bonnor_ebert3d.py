@@ -18,6 +18,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Bonnor-Ebert-3D's parameters, cfg.problem."""
+
     xi_t: float = 5.0
     cs2: float = 1.0
     R: float = 1.0
@@ -26,6 +27,7 @@ class Params:
 
 def _be_table(xi_max=20.0, n_points=4000):
     """Integrate the isothermal Lane–Emden equation."""
+
     def rhs(xi, y):
         psi, dpsi = y
         # Near origin use Taylor: ψ ≈ ξ²/6 + O(ξ⁴), so dψ/dξ ≈ ξ/3.
@@ -34,9 +36,14 @@ def _be_table(xi_max=20.0, n_points=4000):
         return [dpsi, np.exp(-psi) - (2.0 / xi) * dpsi]
 
     sol = solve_ivp(
-        rhs, (1e-6, xi_max), [0.0, 0.0],
-        method="RK45", dense_output=True, max_step=xi_max / n_points,
-        rtol=1e-10, atol=1e-12,
+        rhs,
+        (1e-6, xi_max),
+        [0.0, 0.0],
+        method="RK45",
+        dense_output=True,
+        max_step=xi_max / n_points,
+        rtol=1e-10,
+        atol=1e-12,
     )
     xi_grid = np.linspace(1e-6, xi_max, n_points)
     psi_grid = sol.sol(xi_grid)[0]
@@ -48,7 +55,7 @@ def bonnor_ebert_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     Lx, Ly, Lz = cfg.Lx, cfg.Ly, cfg.Lz
     gamma = cfg.gamma
 
-    xi_t = float(cfg.problem.xi_t)      # 5 stable, 10 super-critical
+    xi_t = float(cfg.problem.xi_t)  # 5 stable, 10 super-critical
     cs2 = float(cfg.problem.cs2)
     R = float(cfg.problem.R)
     rho_amb_cfg = float(cfg.problem.rho_ambient)
@@ -66,7 +73,9 @@ def bonnor_ebert_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     xi_grid, psi_grid = _be_table(xi_max=max(xi_t + 1.0, 8.0))
     r_BE = np.sqrt(cs2 / (4.0 * np.pi * G * rho_c))
 
-    dx = Lx / Nx; dy = Ly / Ny; dz = Lz / Nz
+    dx = Lx / Nx
+    dy = Ly / Ny
+    dz = Lz / Nz
     cx, cy, cz = 0.5 * Lx, 0.5 * Ly, 0.5 * Lz
     xs, xe = local_range(Nx, x_slice)
     ys, ye = local_range(Ny, y_slice)
@@ -83,21 +92,24 @@ def bonnor_ebert_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
 
     # Match the ambient to the BE solution at ξ_t so there's no jump.
     rho_edge = rho_c * np.exp(-np.interp(xi_t, xi_grid, psi_grid))
-    rho_amb = max(rho_amb, rho_edge * 0.5)   # ambient at most factor 2 below edge
+    rho_amb = max(rho_amb, rho_edge * 0.5)  # ambient at most factor 2 below edge
 
     # Smoothstep transition over `w` cells centred at ξ = ξ_t. The cloud's
     # BE solution holds inside, the ambient holds well outside, and the
     # blend smoothly interpolates — no sharp pressure/density step that
     # would otherwise seed an outgoing shock at t = 0+.
     w_cells = 3.0
-    w = w_cells * dx / r_BE   # in ξ units
+    w = w_cells * dx / r_BE  # in ξ units
     t_blend = np.clip((xi - (xi_t - w)) / (2.0 * w), 0.0, 1.0)
     smooth = 1.0 - t_blend * t_blend * (3.0 - 2.0 * t_blend)
     rho = rho_be * smooth + rho_amb * (1.0 - smooth)
-    P = cs2 * rho   # isothermal EOS — pressure tracks ρ automatically
+    P = cs2 * rho  # isothermal EOS — pressure tracks ρ automatically
 
-    rho = jnp.asarray(rho); P = jnp.asarray(P)
-    vx = jnp.zeros_like(rho); vy = jnp.zeros_like(rho); vz = jnp.zeros_like(rho)
+    rho = jnp.asarray(rho)
+    P = jnp.asarray(P)
+    vx = jnp.zeros_like(rho)
+    vy = jnp.zeros_like(rho)
+    vz = jnp.zeros_like(rho)
     E = P / (gamma - 1.0) + 0.5 * rho * (vx * vx + vy * vy + vz * vz)
 
     return jnp.stack([rho, rho * vx, rho * vy, rho * vz, E])

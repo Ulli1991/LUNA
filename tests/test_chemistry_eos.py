@@ -1,4 +1,5 @@
 """The Newton EOS against Glover's energy table and its exact He/H = 0.079 rescale; limits, gradients."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -57,7 +58,7 @@ def test_teeth_rescale_with_the_he01_table():
 def _states(n=200000, seed=3):
     rng = np.random.default_rng(seed)
     ekn = 10 ** rng.uniform(-3, 8, n)
-    x = rng.uniform(0, 0.5, n) * rng.choice([1.0, 1e-3, 1e-9, 0.0], n, p=[.7, .1, .1, .1])
+    x = rng.uniform(0, 0.5, n) * rng.choice([1.0, 1e-3, 1e-9, 0.0], n, p=[0.7, 0.1, 0.1, 0.1])
     return ekn, x, rng.choice([0.1, 0.079, 0.0], n)
 
 
@@ -86,11 +87,13 @@ def test_teeth_newton_converges(monkeypatch):
 def test_limits():
     ekn = np.array([1e-3, 0.5, 0.99, 3.0, 1e2, 1e4, 6e4, 1e7])
     for a in (0.1, 0.079):
-        t, g = thermo.temperature_gamma_newton(0.0 * ekn, ekn, a)          # atomic
+        t, g = thermo.temperature_gamma_newton(0.0 * ekn, ekn, a)  # atomic
         assert np.allclose(t, ekn / 1.5, rtol=1e-14, atol=0) and np.allclose(g, 5 / 3, rtol=1e-14)
-        t, g = thermo.temperature_gamma_newton(0.3 + 0 * ekn[:3], ekn[:3], a)   # T < 1 K: no rotation
+        t, g = thermo.temperature_gamma_newton(
+            0.3 + 0 * ekn[:3], ekn[:3], a
+        )  # T < 1 K: no rotation
         assert np.allclose(t, ekn[:3] / 1.5, rtol=1e-14, atol=0)
-        hot = np.array([1e5, 1e6, 1e8])                                     # e_H2 = 3 T above 2e4 K
+        hot = np.array([1e5, 1e6, 1e8])  # e_H2 = 3 T above 2e4 K
         x = 0.2
         t, _ = thermo.temperature_gamma_newton(x + 0 * hot, hot, a)
         assert np.allclose(t, hot * (1 + a - x) / (3 * x + 1.5 * (1 + a - 2 * x)), rtol=1e-12)
@@ -98,8 +101,16 @@ def test_limits():
     assert np.allclose(t, [0.0, -5.0 / 1.5]) and np.allclose(g, 5 / 3)
 
 
-GRAD_PTS = [(37.3, 0.31, 0.079), (512.7, 0.05, 0.1), (3.3e3, 0.45, 0.079), (2.4e4, 0.2, 0.1),
-            (6e4, 0.1, 0.079), (18.2, 0.02, 0.1), (9.1e3, 0.5, 0.079), (127.4, 0.4, 0.0)]
+GRAD_PTS = [
+    (37.3, 0.31, 0.079),
+    (512.7, 0.05, 0.1),
+    (3.3e3, 0.45, 0.079),
+    (2.4e4, 0.2, 0.1),
+    (6e4, 0.1, 0.079),
+    (18.2, 0.02, 0.1),
+    (9.1e3, 0.5, 0.079),
+    (127.4, 0.4, 0.0),
+]
 
 
 def gradient_error():
@@ -137,12 +148,14 @@ def _stopped(orig):
     def f(u, lnr, x, c1):
         g, dg = orig(u, lnr, x, c1)
         return jax.lax.stop_gradient(g), jax.lax.stop_gradient(dg)
+
     return f
 
 
 def test_default_eos_is_the_table():
     """rates_net5.rhs without eos runs the table lookup, bit for bit."""
     from tests.test_chemistry_integrator import val
+
     names, cp, t, y0, ref = val.load(cases=[5, 70, 140])
     p = val.params(cp)
     y = jnp.asarray(ref[:, 60, :4])

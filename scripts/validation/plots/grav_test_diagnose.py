@@ -8,6 +8,7 @@ For each test problem dump:
 Pinpoints whether the IC itself has spurious velocity (= IC bug) or
 whether the evolution kicks up motion (= boundary or solver issue).
 """
+
 import os
 import glob
 import numpy as np
@@ -18,17 +19,26 @@ from scripts.validation.plots._plotkit import load_snap as _stitch
 def load_snap(snapdir):
     if not glob.glob(os.path.join(snapdir, "*.hdf5")):
         return None
-    d, a = _stitch(snapdir, fields=("density", "velocity_x", "velocity_y",
-                                    "velocity_z", "pressure"))
-    return dict(rho=d["density"], vx=d["velocity_x"], vy=d["velocity_y"],
-                vz=d["velocity_z"], P=d["pressure"], t=float(a["time"]),
-                Lx=float(a["Lx"]), dx=float(a["dx"]), Nx=int(a["Nx_global"]))
+    d, a = _stitch(
+        snapdir, fields=("density", "velocity_x", "velocity_y", "velocity_z", "pressure")
+    )
+    return dict(
+        rho=d["density"],
+        vx=d["velocity_x"],
+        vy=d["velocity_y"],
+        vz=d["velocity_z"],
+        P=d["pressure"],
+        t=float(a["time"]),
+        Lx=float(a["Lx"]),
+        dx=float(a["dx"]),
+        Nx=int(a["Nx_global"]),
+    )
 
 
 def stat(snap, label=""):
     if snap is None:
         return
-    v_mag = np.sqrt(snap["vx"]**2 + snap["vy"]**2 + snap["vz"]**2)
+    v_mag = np.sqrt(snap["vx"] ** 2 + snap["vy"] ** 2 + snap["vz"] ** 2)
     print(
         f"  {label:>14s}  t={snap['t']:.4f}  ρ ∈ [{snap['rho'].min():.4e}, {snap['rho'].max():.4e}]  "
         f"P ∈ [{snap['P'].min():.4e}, {snap['P'].max():.4e}]  max|v|={v_mag.max():.4e}"
@@ -41,21 +51,21 @@ def stat(snap, label=""):
     drho = np.abs(np.diff(rho_line))
     j = int(np.argmax(drho)) if len(drho) > 0 else 0
     print(
-        f"       lineout: max(|dρ/dx|) at i={j} (x={(j+0.5)*snap['dx']:.3f}), "
-        f"ρ[i]={rho_line[j]:.3e} → ρ[i+1]={rho_line[j+1]:.3e}, "
+        f"       lineout: max(|dρ/dx|) at i={j} (x={(j + 0.5) * snap['dx']:.3f}), "
+        f"ρ[i]={rho_line[j]:.3e} → ρ[i+1]={rho_line[j + 1]:.3e}, "
         f"|v|[i]={v_line[j]:.3e}"
     )
 
 
 def main():
     tests = {
-        "BE sub (ξ=5)":    "snapshots/be_xi5.0_Nx64",
+        "BE sub (ξ=5)": "snapshots/be_xi5.0_Nx64",
         "BE super (ξ=10)": "snapshots/be_xi10.0_Nx64",
         "Pulse polytrope": "snapshots/pulse_Nx64",
         "Maclaurin e=0.5": "snapshots/maclaurin_e0.50_Nx64",
-        "Boss-Bodenheimer":"snapshots/bb_Nx64",
-        "Evrard (good)":   "snapshots/evrard_Nx64",
-        "Jeans N=64":      "snapshots/jeans_Nx64",
+        "Boss-Bodenheimer": "snapshots/bb_Nx64",
+        "Evrard (good)": "snapshots/evrard_Nx64",
+        "Jeans N=64": "snapshots/jeans_Nx64",
     }
     for name, path in tests.items():
         print(f"\n=== {name} === ({path})")

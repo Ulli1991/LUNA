@@ -2,6 +2,7 @@
 their birth time, sinks attract each other, a supernova hands Torch a usable
 time step, and the SN and wind injection radius can be fixed in physical
 units for a resolution study."""
+
 import os
 
 import numpy as np
@@ -17,9 +18,22 @@ N = 16
 
 def _worker(**kw):
     cfg = _build_cfg_for_test(
-        test_problem="Sod-Shock-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0, gamma=5.0 / 3.0,
-        ORDER=1, LIMITER=0, GRAVITATIONAL_G=1.0, POISSON_BOUNDARY=0, **kw)
+        test_problem="Sod-Shock-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=0,
+        GRAVITATIONAL_G=1.0,
+        POISSON_BOUNDARY=0,
+        **kw,
+    )
     w = LunaWorker(cfg)
     w.initialize_code()
     w.commit_parameters()
@@ -34,7 +48,7 @@ def test_a_star_is_born_at_the_current_time():
     """Torch's stellar clock and the stars' age read creation_time; left at 0
     the first stars began SeBa as old as the time they formed at."""
     w = _worker()
-    w.state._s.t = 0.37          # the wrapped State is a plain dataclass
+    w.state._s.t = 0.37  # the wrapped State is a plain dataclass
     tags = w.new_particle([0.2, 0.3], [0.5, 0.5], [0.5, 0.5])
     np.testing.assert_array_equal(w._store().get("creation_time", tags), [0.37, 0.37])
     w.state._s.t = 0.52
@@ -57,6 +71,7 @@ def test_a_supernova_returns_the_gas_time_step():
 
     class Box:
         value = None
+
     impl = LunaImplementation()
     impl._worker = _worker()
     before = float(impl._worker.get_timestep())
@@ -74,13 +89,17 @@ def test_the_injection_radius_can_be_fixed():
     """feedback_radius (code length) replaces 3 dx for SNe and winds: the same
     sphere in cells as the geometry says, and a different one from 3 dx."""
     from luna.sources.feedback import inject_energy
+
     dx = 1.0 / N
     x = (np.arange(N) + 0.5) * dx
     c = x[8]
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
     d = [np.mod(Q - c + 0.5, 1.0) - 0.5 for Q in (X, Y, Z)]
     r2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2
-    for R, want in ((0.0, int((r2 < (3 * dx) ** 2).sum())), (5 * dx, int((r2 < (5 * dx) ** 2).sum()))):
+    for R, want in (
+        (0.0, int((r2 < (3 * dx) ** 2).sum())),
+        (5 * dx, int((r2 < (5 * dx) ** 2).sum())),
+    ):
         w = _worker(feedback_radius=R)
         U0 = w.state.U
         U1 = inject_energy(U0, w.cfg, c, c, c, 1.0, mass=0.0)

@@ -9,6 +9,7 @@ an import to pick up by accident, so what runs is always what was installed.
 See src/luna/setup/cli.py for the command line and docs/TUTORIAL.md for the
 walk-through.
 """
+
 from luna.main import main
 
 if __name__ == "__main__":

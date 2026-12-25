@@ -7,9 +7,8 @@ sources were applied in the same order on both sides; here the order is
 structural, so adding a stage cannot break it. Pure Python: no JAX.
 """
 
-
-from luna.setup.evolve import step                      # noqa: E402
-from luna.setup.state import State                      # noqa: E402
+from luna.setup.evolve import step  # noqa: E402
+from luna.setup.state import State  # noqa: E402
 
 
 class _Log:
@@ -53,14 +52,25 @@ def test_before_in_order_after_reversed_projections_last():
     log = _Log()
     a, b, c = (_Stage(n, log) for n in "abc")
     seen = []
-    phys = _Physics([a, b, c], _Hydro(log),
-                    [lambda U, a_: seen.append("p1") or U + ["p1"],
-                     lambda U, a_: seen.append("p2") or U + ["p2"]])
+    phys = _Physics(
+        [a, b, c],
+        _Hydro(log),
+        [
+            lambda U, a_: seen.append("p1") or U + ["p1"],
+            lambda U, a_: seen.append("p2") or U + ["p2"],
+        ],
+    )
     out = step(State(U=[], t=0.0, step=3), 0.5, 0.5, phys)
     assert out.U == ["a<", "b<", "c<", "hydro", "c>", "b>", "a>", "p1", "p2"]
     assert [(n, w) for n, w, _, _ in log.calls] == [
-        ("a", "before"), ("b", "before"), ("c", "before"), ("hydro", "step"),
-        ("c", "after"), ("b", "after"), ("a", "after")]
+        ("a", "before"),
+        ("b", "before"),
+        ("c", "before"),
+        ("hydro", "step"),
+        ("c", "after"),
+        ("b", "after"),
+        ("a", "after"),
+    ]
     assert all(h == 0.25 and dt == 0.5 for n, w, h, dt in log.calls if n != "hydro")
     assert out.step == 4 and out.t == 0.5
 

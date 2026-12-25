@@ -11,6 +11,7 @@ level), seeded with the same fine data as an equivalent UNIFORM block grid, must
 advance BIT-EXACTLY like that uniform grid -- interiors AND every seam, including
 the periodic wrap and cross-parent seams.
 """
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -55,20 +56,46 @@ def _run_full_refine_vs_uniform(ndim, base, bs):
     dt = jnp.asarray(0.2 * (1.0 / neff))
 
     # uniform 2N block grid (max_levels=0), true fine field
-    cfgU = AMRConfig(ndim=ndim, box=(1.0,) * ndim, base_grid=(neff,) * ndim,
-                     block_shape=(bs,) * ndim, max_levels=0, boundary=0, gamma=GAMMA)
-    hU = driver.build_hierarchy(jnp.asarray(_smooth_U(neff, ndim)), cfgU,
-                                thresholds=[0.0], criterion="static", periodic=True, pad_to=1)
+    cfgU = AMRConfig(
+        ndim=ndim,
+        box=(1.0,) * ndim,
+        base_grid=(neff,) * ndim,
+        block_shape=(bs,) * ndim,
+        max_levels=0,
+        boundary=0,
+        gamma=GAMMA,
+    )
+    hU = driver.build_hierarchy(
+        jnp.asarray(_smooth_U(neff, ndim)),
+        cfgU,
+        thresholds=[0.0],
+        criterion="static",
+        periodic=True,
+        pad_to=1,
+    )
     U = _assemble(driver.advance(hU, dt, cfgU, gamma=GAMMA, limiter=1)[0], neff // bs, bs, ndim)
 
     # full-refine base N -> L1 2N-eff, fine level overwritten with the SAME field
-    cfgA = AMRConfig(ndim=ndim, box=(1.0,) * ndim, base_grid=(base,) * ndim,
-                     block_shape=(bs,) * ndim, max_levels=1, boundary=0, gamma=GAMMA,
-                     static_region=((0.0, 1.0),) * ndim)
-    hA = driver.build_hierarchy(jnp.asarray(_smooth_U(base, ndim)), cfgA,
-                                thresholds=[0.0], criterion="static", periodic=True, pad_to=1)
+    cfgA = AMRConfig(
+        ndim=ndim,
+        box=(1.0,) * ndim,
+        base_grid=(base,) * ndim,
+        block_shape=(bs,) * ndim,
+        max_levels=1,
+        boundary=0,
+        gamma=GAMMA,
+        static_region=((0.0, 1.0),) * ndim,
+    )
+    hA = driver.build_hierarchy(
+        jnp.asarray(_smooth_U(base, ndim)),
+        cfgA,
+        thresholds=[0.0],
+        criterion="static",
+        periodic=True,
+        pad_to=1,
+    )
     fine = hA[1]
-    ref = _smooth_U(neff, ndim)                       # true fine field, dense
+    ref = _smooth_U(neff, ndim)  # true fine field, dense
     d = np.array(jax.device_get(fine.data))
     cc = np.asarray(jax.device_get(fine.coords))
     for i in range(int(fine.n_active)):

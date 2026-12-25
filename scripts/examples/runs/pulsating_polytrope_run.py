@@ -5,6 +5,7 @@ oscillates at the fundamental radial mode period.
 
 Parameters: nx, t_end.
 """
+
 from dataclasses import replace
 
 from luna.setup.cli import script_main
@@ -18,15 +19,28 @@ def config(nx=64, t_end=5.0):
     print(f"Pulsating polytrope: Nx={nx}, n=1.5, R={R}, t_end={t_end:.2f}")
     return replace(
         Config(),
-        test_problem="Pulsating-Polytrope-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=nx, Ny=nx, Nz=nx, Lx=L, Ly=L, Lz=L,
-        gamma=5.0 / 3.0, ORDER=1, LIMITER=1,
-        t_end=t_end, time_bet_snaps=t_end / 40,
-        SELF_GRAVITY=True, GRAVITATIONAL_G=G,
+        test_problem="Pulsating-Polytrope-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=nx,
+        Ny=nx,
+        Nz=nx,
+        Lx=L,
+        Ly=L,
+        Lz=L,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=1,
+        t_end=t_end,
+        time_bet_snaps=t_end / 40,
+        SELF_GRAVITY=True,
+        GRAVITATIONAL_G=G,
         problem=pulsating_polytrope3d.Params(n=1.5, R=R, rho_c=1.0, amp=0.01),
         PLOT_AFTER_SIM=False,
-        output_dir=f"snapshots/pulse_Nx{nx}", clear_output_dir=True,
-        enable_x64=True, enable_checkpointing=False,
+        output_dir=f"snapshots/pulse_Nx{nx}",
+        clear_output_dir=True,
+        enable_x64=True,
+        enable_checkpointing=False,
     )
 
 

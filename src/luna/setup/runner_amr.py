@@ -21,13 +21,10 @@ from luna.setup.run_report import require_finite
 # needs a wall of positional arguments).
 _ShardKit = namedtuple("_ShardKit", "shard_amr n_dev mesh repl gather_host")
 _HydroOpts = namedtuple("_HydroOpts", "gamma CFL riemann limiter subcycle")
-_RegridOpts = namedtuple("_RegridOpts",
-                         "thresholds criterion periodic bucket max_blocks pad_to")
-_SnapIO = namedtuple("_SnapIO",
-                     "cfg scfg acfg dense_snaps gather_host is_main_process")
+_RegridOpts = namedtuple("_RegridOpts", "thresholds criterion periodic bucket max_blocks pad_to")
+_SnapIO = namedtuple("_SnapIO", "cfg scfg acfg dense_snaps gather_host is_main_process")
 _DMKit = namedtuple("_DMKit", "forces hook src mass box_arr eta eps_soft")
-_Physics = namedtuple("_Physics",
-                      "cool cosmo_kit grav_apply grav_cosmo grav_hook dm cfg")
+_Physics = namedtuple("_Physics", "cool cosmo_kit grav_apply grav_cosmo grav_hook dm cfg")
 _Steppers = namedtuple("_Steppers", "chunk_step chunk_step_dm")
 
 
@@ -48,8 +45,7 @@ def _to_global(a, sharding, reshard=False):
     # create_sharded_array_from_local. At-rest memory = total/n_dev;
     # the full copy each process built is freed after this transfer.
     a_np = np.asarray(a)
-    return jax.make_array_from_callback(
-        a_np.shape, sharding, lambda idx: a_np[idx])
+    return jax.make_array_from_callback(a_np.shape, sharding, lambda idx: a_np[idx])
 
 
 def _global_hierarchy(h, blk, repl, shard_storage, reshard=False):
@@ -62,12 +58,16 @@ def _global_hierarchy(h, blk, repl, shard_storage, reshard=False):
     # block set -- sharding them deadlocks the cross-process gather they'd
     # need (single-process GSPMD hides this; multi-process does not).
     data_arr = blk if shard_storage else repl
-    return tuple(lvl._replace(
-        data=_to_global(lvl.data, data_arr, reshard),
-        coords=_to_global(lvl.coords, repl, reshard),
-        neighbors=_to_global(lvl.neighbors, repl, reshard),
-        parent_slots=_to_global(lvl.parent_slots, repl, reshard),
-        n_active=_to_global(lvl.n_active, repl, reshard)) for lvl in h)
+    return tuple(
+        lvl._replace(
+            data=_to_global(lvl.data, data_arr, reshard),
+            coords=_to_global(lvl.coords, repl, reshard),
+            neighbors=_to_global(lvl.neighbors, repl, reshard),
+            parent_slots=_to_global(lvl.parent_slots, repl, reshard),
+            n_active=_to_global(lvl.n_active, repl, reshard),
+        )
+        for lvl in h
+    )
 
 
 def _build_hierarchy(cfg, U0_music, ndim, is_main_process):
@@ -112,22 +112,23 @@ def _build_hierarchy(cfg, U0_music, ndim, is_main_process):
     # dropped in slot order; the regrid print shows "AT CAP" when saturated.
     max_blocks = int(cfg.amr_max_blocks or 0)
     thresholds = cfg.amr_thresholds or [0.05] * levels
-    criterion = cfg.amr_criterion   # "density" | "vorticity"
-    periodic = (cfg.BOUNDARY == 0)
+    criterion = cfg.amr_criterion  # "density" | "vorticity"
+    periodic = cfg.BOUNDARY == 0
 
     # --- multi-GPU: shard blocks across devices via shard_map ---
     n_dev = jax.device_count()
     shard_amr = bool(cfg.amr_shard) and n_dev > 1
-    pad_to = n_dev if shard_amr else 1                  # block axis divisible by #devices
+    pad_to = n_dev if shard_amr else 1  # block axis divisible by #devices
     mesh = repl = blk = None
     shard_storage = True
-    gather_host = lambda x: x   # host-I/O gather; overridden for multi-process
+    gather_host = lambda x: x  # host-I/O gather; overridden for multi-process
     if shard_amr:
         from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
+
         mesh = Mesh(np.asarray(jax.devices()), ("blocks",))
 
-        repl = NamedSharding(mesh, P())                  # replicated across all devices
-        blk = NamedSharding(mesh, P("blocks"))           # sharded on the block axis
+        repl = NamedSharding(mesh, P())  # replicated across all devices
+        blk = NamedSharding(mesh, P("blocks"))  # sharded on the block axis
         # Distributed STORAGE (step 1 of the sharded-memory plan): the per-level
         # block-axis arrays (data/coords/neighbors/parent_slots) live sharded
         # across devices -> between-step memory is total/n_dev. n_active is a
@@ -138,6 +139,7 @@ def _build_hierarchy(cfg, U0_music, ndim, is_main_process):
         shard_storage = bool(cfg.amr_shard_storage)
 
         if jax.process_count() > 1:
+
             def gather_host(x):
                 """Reshard a (possibly block-sharded) global array to replicated
                 so host I/O (np.asarray) sees a fully-addressable copy. Transient
@@ -147,31 +149,43 @@ def _build_hierarchy(cfg, U0_music, ndim, is_main_process):
     # --- base-grid conservative IC -> hierarchy ---
     U0 = U0_music if U0_music is not None else jnp.asarray(initial_conditions(cfg))
     hierarchy = driver.build_hierarchy(
-        U0, acfg, thresholds=thresholds, capacities=caps, periodic=periodic,
-        bucket=bucket, pad_to=pad_to, criterion=criterion, max_blocks=max_blocks,
+        U0,
+        acfg,
+        thresholds=thresholds,
+        capacities=caps,
+        periodic=periodic,
+        bucket=bucket,
+        pad_to=pad_to,
+        criterion=criterion,
+        max_blocks=max_blocks,
     )
     if shard_amr:
         hierarchy = _global_hierarchy(hierarchy, blk, repl, shard_storage)
         if os.environ.get("LUNA_AMR_SHARD_DBG"):
             # per-process storage proof: addressable (local) vs global block data
-            loc = sum(sum(s.data.nbytes for s in lvl.data.addressable_shards)
-                      for lvl in hierarchy)
+            loc = sum(sum(s.data.nbytes for s in lvl.data.addressable_shards) for lvl in hierarchy)
             tot = sum(lvl.data.nbytes for lvl in hierarchy)
-            print(f"  [shard-dbg] proc {jax.process_index()}/{jax.process_count()}: "
-                  f"local block-data {loc / 1e6:.1f} MB of {tot / 1e6:.1f} MB global")
+            print(
+                f"  [shard-dbg] proc {jax.process_index()}/{jax.process_count()}: "
+                f"local block-data {loc / 1e6:.1f} MB of {tot / 1e6:.1f} MB global"
+            )
     if is_main_process:
         base_str = "x".join(str(g) for g in grid_full[:ndim])
-        print(f"AMR: base {base_str}, block {block}, {levels} levels "
-              f"(finest {cfg.Nx * acfg.refinement_ratio**levels}), riemann={riemann}")
+        print(
+            f"AMR: base {base_str}, block {block}, {levels} levels "
+            f"(finest {cfg.Nx * acfg.refinement_ratio**levels}), riemann={riemann}"
+        )
         for L, lvl in enumerate(hierarchy):
             print(f"  L{L}: {int(lvl.n_active):6d} active blocks  dx={acfg.level_dx(L)[0]:.3e}")
 
     subcycle = bool(cfg.amr_subcycle)
-    return (hierarchy, acfg,
-            _ShardKit(shard_amr, n_dev, mesh, repl, gather_host),
-            _HydroOpts(gamma, CFL, riemann, limiter, subcycle),
-            _RegridOpts(thresholds, criterion, periodic, bucket, max_blocks,
-                        pad_to))
+    return (
+        hierarchy,
+        acfg,
+        _ShardKit(shard_amr, n_dev, mesh, repl, gather_host),
+        _HydroOpts(gamma, CFL, riemann, limiter, subcycle),
+        _RegridOpts(thresholds, criterion, periodic, bucket, max_blocks, pad_to),
+    )
 
 
 def _build_halo_plans(h, acfg, sk, sparse_halo, reflux="repl"):
@@ -188,6 +202,7 @@ def _build_halo_plans(h, acfg, sk, sparse_halo, reflux="repl"):
     n_dev, repl = sk.n_dev, sk.repl
     from luna.amr.shard import _same_level_stencil
     from luna.amr.shard_plans import build_exchange_plan, build_same_level_plan
+
     # per-level fill plans (same-level + coarse-fine)
     level_plans = []
     for L, lvl in enumerate(h):
@@ -198,14 +213,12 @@ def _build_halo_plans(h, acfg, sk, sparse_halo, reflux="repl"):
         sidx, rpos, _K = build_same_level_plan(st, n_dev)
         # recv_pos passed REPLICATED; the fill's shard_map in_spec slices it
         # per device (validated pattern -- do not reshard here).
-        same_plan = (_to_global(jnp.asarray(sidx), repl),
-                     _to_global(jnp.asarray(rpos), repl))
+        same_plan = (_to_global(jnp.asarray(sidx), repl), _to_global(jnp.asarray(rpos), repl))
         cf_plan = None
         if L > 0 and h[L - 1].data.shape[0] % n_dev == 0:
-            ps = np.asarray(lvl.parent_slots)[:, None]           # (n_fine, 1)
+            ps = np.asarray(lvl.parent_slots)[:, None]  # (n_fine, 1)
             csi, crp, _cK = build_exchange_plan(ps, h[L - 1].data.shape[0], n_dev)
-            cf_plan = (_to_global(jnp.asarray(csi), repl),
-                       _to_global(jnp.asarray(crp[:, 0]), repl))
+            cf_plan = (_to_global(jnp.asarray(csi), repl), _to_global(jnp.asarray(crp[:, 0]), repl))
         level_plans.append((same_plan, cf_plan))
 
     # global batched-seam plan: replicate _batch_levels' neighbour
@@ -216,18 +229,23 @@ def _build_halo_plans(h, acfg, sk, sparse_halo, reflux="repl"):
     reflux_plans = None
     if reflux == "iface":
         from luna.amr.shard_plans import build_reflux_plan
+
         rp = []
         for L in range(1, len(h)):
             if (h[L].data.shape[0] % n_dev) or (h[L - 1].data.shape[0] % n_dev):
                 rp.append(None)
                 continue
             sidx, meta, _K = build_reflux_plan(
-                np.asarray(h[L].coords), np.asarray(h[L].neighbors),
-                int(h[L].n_active), np.asarray(h[L].parent_slots),
-                np.asarray(h[L - 1].neighbors), h[L - 1].data.shape[0],
-                acfg, n_dev)
-            rp.append((_to_global(jnp.asarray(sidx), repl),
-                       _to_global(jnp.asarray(meta), repl)))
+                np.asarray(h[L].coords),
+                np.asarray(h[L].neighbors),
+                int(h[L].n_active),
+                np.asarray(h[L].parent_slots),
+                np.asarray(h[L - 1].neighbors),
+                h[L - 1].data.shape[0],
+                acfg,
+                n_dev,
+            )
+            rp.append((_to_global(jnp.asarray(sidx), repl), _to_global(jnp.asarray(meta), repl)))
         reflux_plans = tuple(rp)
 
     seam_plan = None
@@ -238,10 +256,9 @@ def _build_halo_plans(h, acfg, sk, sparse_halo, reflux="repl"):
         for lvl in h:
             parts.append(np.asarray(lvl.neighbors) + acc)
             acc += lvl.data.shape[0]
-        nbr_all = np.concatenate(parts, axis=0)                  # (N, 2ndim)
+        nbr_all = np.concatenate(parts, axis=0)  # (N, 2ndim)
         ssi, srp, _sK = build_exchange_plan(nbr_all, acc, n_dev)
-        seam_plan = (_to_global(jnp.asarray(ssi), repl),
-                     _to_global(jnp.asarray(srp), repl))
+        seam_plan = (_to_global(jnp.asarray(ssi), repl), _to_global(jnp.asarray(srp), repl))
     return (tuple(level_plans), seam_plan, reflux_plans)
 
 
@@ -252,9 +269,10 @@ def _snapshot_io(cfg, acfg, sk, is_main_process):
     # PER-AXIS: composite_to_dense scales each base_grid axis by r**levels --
     # using the x-based value for Ny/Nz silently pads non-cubic domains with
     # garbage (caught by the Sod AMR benchmark, base 64x16x16).
-    _rl = acfg.refinement_ratio ** acfg.max_levels
-    scfg = replace(cfg, Nx=cfg.Nx * _rl, Ny=cfg.Ny * _rl,
-                   Nz=cfg.Nz * _rl if acfg.ndim == 3 else cfg.Nz)
+    _rl = acfg.refinement_ratio**acfg.max_levels
+    scfg = replace(
+        cfg, Nx=cfg.Nx * _rl, Ny=cfg.Ny * _rl, Nz=cfg.Nz * _rl if acfg.ndim == 3 else cfg.Nz
+    )
 
     # Dense-composite snapshots materialize the FULL finest-resolution cube:
     # (Nx * 2**levels)**ndim * n_vars * 8 B -- 40 GiB at 32^3 + 5 levels,
@@ -272,6 +290,7 @@ def _write_snapshot(idx, t, hierarchy, dm_pos, dm_p, io):
     import numpy as _np
     from luna.amr import driver
     from luna.file_io.write_snapshot_distributed import write_snapshot_distributed
+
     if io.dense_snaps:
         img = driver.composite_to_dense(hierarchy, io.acfg)  # (n_vars, finest, finest)
         write_snapshot_distributed(jnp.asarray(io.gather_host(img)), io.scfg, t, idx)
@@ -280,44 +299,48 @@ def _write_snapshot(idx, t, hierarchy, dm_pos, dm_p, io):
         # Multi-process: gather_host reshards to replicated (a collective --
         # every process must participate) BEFORE the host slice; only rank 0
         # writes below.
-        blk_out = {f"L{L}_coords":
-                   _np.asarray(io.gather_host(lvl.coords))[: int(lvl.n_active)]
-                   for L, lvl in enumerate(hierarchy)}
-        if not io.dense_snaps:                       # block DATA too: the
-            for L, lvl in enumerate(hierarchy):      # snapshot IS the blocks
-                blk_out[f"L{L}_data"] = (
-                    _np.asarray(io.gather_host(lvl.data))[: int(lvl.n_active)])
+        blk_out = {
+            f"L{L}_coords": _np.asarray(io.gather_host(lvl.coords))[: int(lvl.n_active)]
+            for L, lvl in enumerate(hierarchy)
+        }
+        if not io.dense_snaps:  # block DATA too: the
+            for L, lvl in enumerate(hierarchy):  # snapshot IS the blocks
+                blk_out[f"L{L}_data"] = _np.asarray(io.gather_host(lvl.data))[: int(lvl.n_active)]
     if io.is_main_process:
         blk_out["levels"] = _np.array(len(hierarchy))
         blk_out["block_shape"] = _np.array(io.acfg.block_shape)
         blk_out["t"] = _np.array(float(t))
-        _np.savez(os.path.join(io.cfg.output_dir, f"blocks_{idx:03d}.npz"),
-                  **blk_out)
-        if dm_pos is not None:                       # DM particle dump
-            _np.savez(os.path.join(io.cfg.output_dir, f"dm_{idx:03d}.npz"),
-                      pos=_np.asarray(dm_pos), p=_np.asarray(dm_p))
-        print(f"  snapshot #{idx} at t={t:.5f}  (blocks: "
-              + " ".join(f"L{L}={int(l.n_active)}" for L, l in enumerate(hierarchy)) + ")")
+        _np.savez(os.path.join(io.cfg.output_dir, f"blocks_{idx:03d}.npz"), **blk_out)
+        if dm_pos is not None:  # DM particle dump
+            _np.savez(
+                os.path.join(io.cfg.output_dir, f"dm_{idx:03d}.npz"),
+                pos=_np.asarray(dm_pos),
+                p=_np.asarray(dm_p),
+            )
+        print(
+            f"  snapshot #{idx} at t={t:.5f}  (blocks: "
+            + " ".join(f"L{L}={int(l.n_active)}" for L, l in enumerate(hierarchy))
+            + ")"
+        )
 
 
 def _cu_per_base_step(hier, acfg, subcycle):
     """Active cell-updates per base step: sum_L n_active[L] * cells/block *
     subcycle factor (the subcycle advances level L  r**L  times per base step)."""
     cpb, r = acfg.cells_per_block, acfg.refinement_ratio
-    return sum(int(l.n_active) * cpb * (r ** L if subcycle else 1)
-               for L, l in enumerate(hier))
+    return sum(int(l.n_active) * cpb * (r**L if subcycle else 1) for L, l in enumerate(hier))
 
 
 def _retarget_snapshots(cfg, tau_end):
     """A gas+dm AMR run integrates conformal time, so the run ends at tau_end and
     snapshots are spaced evenly in tau. Returns the config with that schedule
     (a new object: snapshot_times is cached per instance, audit item 9)."""
-    return replace(cfg, t_end=float(tau_end),
-                   time_bet_snaps=tau_end / max(1, int(cfg.amr_n_snaps)))
+    return replace(cfg, t_end=float(tau_end), time_bet_snaps=tau_end / max(1, int(cfg.amr_n_snaps)))
 
 
-def _make_physics_hooks(cfg, acfg, hierarchy, dm_state, cooling_solver,
-                        subcycle, shard_amr, is_main_process):
+def _make_physics_hooks(
+    cfg, acfg, hierarchy, dm_state, cooling_solver, subcycle, shard_amr, is_main_process
+):
     """Build the physics hook callables: pointwise cooling, self-gravity /
     cosmology (incl. the Berger-Oliger per-level gravity hook) and the coupled
     gas+DM pieces. Returns a _Physics bundle; the DM path retargets cfg.t_end
@@ -333,10 +356,11 @@ def _make_physics_hooks(cfg, acfg, hierarchy, dm_state, cooling_solver,
         if cooling_solver is None:
             return lv
         from luna.sources.cooling import apply_cooling
+
         return tuple(
-            l._replace(data=jax.vmap(lambda u: apply_cooling(u, dt, cfg,
-                                                             cooling_solver))(l.data))
-            for l in lv)
+            l._replace(data=jax.vmap(lambda u: apply_cooling(u, dt, cfg, cooling_solver))(l.data))
+            for l in lv
+        )
 
     # optional self-gravity: level-by-level Dirichlet solve + operator-split
     # kick (luna/amr/poisson.py), applied after each hydro step INSIDE the scan --
@@ -349,9 +373,13 @@ def _make_physics_hooks(cfg, acfg, hierarchy, dm_state, cooling_solver,
     # the cosmo floor stack runs after each step (luna/amr/cosmo.py).
     from luna.amr.poisson import make_amr_self_gravity
     from luna.setup.gravity_energy import resolve_gravity_energy
+
     if is_main_process and (cfg.SELF_GRAVITY or cfg.CosmologicalIntegration):
-        print(f"✓ AMR gravity energy={resolve_gravity_energy(cfg)} [{cfg.gravity_energy}]", flush=True)
+        print(
+            f"✓ AMR gravity energy={resolve_gravity_energy(cfg)} [{cfg.gravity_energy}]", flush=True
+        )
     from luna.ic_generation.ic import is_cosmological
+
     cosmo_kit = None
     grav_apply = None
     grav_cosmo = None
@@ -359,6 +387,7 @@ def _make_physics_hooks(cfg, acfg, hierarchy, dm_state, cooling_solver,
     if is_cosmo:
         from luna.amr.cosmo import make_cosmo_amr
         from luna.amr.poisson import _ghost_phi, apply_gravity_kick, solve_phi_hierarchy
+
         rho_bar0 = float(jnp.nanmean(hierarchy[0].data[:, 0]))
         if dm_state is not None:
             _V = 1.0
@@ -370,16 +399,18 @@ def _make_physics_hooks(cfg, acfg, hierarchy, dm_state, cooling_solver,
         if dm_state is not None:
             # MUSIC header owns a_init, so tau targets can only be derived here:
             # run to a_end in conformal time, snapshots evenly in tau.
-            tau_end = float(np.interp(cosmo_kit["a_end"],
-                                      cosmo_kit["a_tab"], cosmo_kit["tau_tab"]))
+            tau_end = float(np.interp(cosmo_kit["a_end"], cosmo_kit["a_tab"], cosmo_kit["tau_tab"]))
             cfg = _retarget_snapshots(cfg, tau_end)
             if is_main_process:
-                print(f"  cosmo-AMR DM: a {cosmo_kit['a_start']:.4f} -> "
-                      f"{cosmo_kit['a_end']:.4f}, t_end(tau)={tau_end:.4f}")
+                print(
+                    f"  cosmo-AMR DM: a {cosmo_kit['a_start']:.4f} -> "
+                    f"{cosmo_kit['a_end']:.4f}, t_end(tau)={tau_end:.4f}"
+                )
 
         def grav_cosmo(levels, dt, aa):
-            phis = solve_phi_hierarchy(levels, acfg, fourpiG=cosmo_kit["coeff"](aa),
-                                       boundary=0, n_vcycles=_n_vc)
+            phis = solve_phi_hierarchy(
+                levels, acfg, fourpiG=cosmo_kit["coeff"](aa), boundary=0, n_vcycles=_n_vc
+            )
             levels = apply_gravity_kick(levels, phis, dt, acfg)
             return cosmo_kit["floors"](levels, aa)
     else:
@@ -392,10 +423,10 @@ def _make_physics_hooks(cfg, acfg, hierarchy, dm_state, cooling_solver,
     #     -> the subcycling win reaches gravity, not just hydro. DM path (below)
     #     keeps its own base-dt KDK; this covers cosmo-gas and self-gravity.
     grav_hook = None
-    if subcycle and dm_state is None and \
-            (cosmo_kit is not None or grav_apply is not None):
+    if subcycle and dm_state is None and (cosmo_kit is not None or grav_apply is not None):
         from luna.amr.poisson import _ghost_phi, kick_level, solve_phi_level
         from luna.amr.state import assemble_base_level
+
         _n_base = int(np.prod(acfg.base_blocks))
         _mrho = {"v": jnp.asarray(0.0, jnp.float64)}
         if cosmo_kit is not None:
@@ -407,47 +438,55 @@ def _make_physics_hooks(cfg, acfg, hierarchy, dm_state, cooling_solver,
             _nvc_h = int(cfg.amr_grav_vcycles or 3)
 
         def grav_hook(L, lvl, parent_phig, dt, t_sub):
-            aa = (jnp.interp(t_sub, cosmo_kit["tau_tab"], cosmo_kit["a_tab"])
-                  if cosmo_kit is not None else jnp.asarray(1.0, jnp.float64))
-            if L == 0 and _bnd == 0:            # Jeans-swindle mean, base level, once
+            aa = (
+                jnp.interp(t_sub, cosmo_kit["tau_tab"], cosmo_kit["a_tab"])
+                if cosmo_kit is not None
+                else jnp.asarray(1.0, jnp.float64)
+            )
+            if L == 0 and _bnd == 0:  # Jeans-swindle mean, base level, once
                 _mrho["v"] = jnp.mean(assemble_base_level(lvl.data[:_n_base, 0:1], acfg)[0])
             mean_rho = _mrho["v"] if _bnd == 0 else jnp.asarray(0.0, jnp.float64)
-            phi = solve_phi_level(lvl, parent_phig, acfg, fourpiG=_fourpiG_of(aa),
-                                  boundary=_bnd, mean_rho=mean_rho, level=L,
-                                  n_vcycles=_nvc_h)
+            phi = solve_phi_level(
+                lvl,
+                parent_phig,
+                acfg,
+                fourpiG=_fourpiG_of(aa),
+                boundary=_bnd,
+                mean_rho=mean_rho,
+                level=L,
+                n_vcycles=_nvc_h,
+            )
             data = kick_level(lvl, phi, parent_phig, dt, L, acfg)
             if cosmo_kit is not None:
                 data = cosmo_kit["floor_level"](data, aa, L)
             return data, _ghost_phi(phi, lvl, parent_phig, acfg)
 
         if is_main_process:
-            print("  Berger-Oliger: per-level subcycled gravity + time-accumulated "
-                  f"reflux (L0 FMG once/base step){' | sharded divergence' if shard_amr else ''}")
+            print(
+                "  Berger-Oliger: per-level subcycled gravity + time-accumulated "
+                f"reflux (L0 FMG once/base step){' | sharded divergence' if shard_amr else ''}"
+            )
 
     dm_kit = None
     if dm_state is not None:
-        dm_kit = _make_dm_kit(cfg, acfg, dm_state, cosmo_kit, subcycle,
-                              shard_amr, is_main_process)
+        dm_kit = _make_dm_kit(cfg, acfg, dm_state, cosmo_kit, subcycle, shard_amr, is_main_process)
 
-    return _Physics(_cool_hierarchy, cosmo_kit, grav_apply, grav_cosmo,
-                    grav_hook, dm_kit, cfg)
+    return _Physics(_cool_hierarchy, cosmo_kit, grav_apply, grav_cosmo, grav_hook, dm_kit, cfg)
 
 
-def _make_dm_kit(cfg, acfg, dm_state, cosmo_kit, subcycle, shard_amr,
-                 is_main_process):
+def _make_dm_kit(cfg, acfg, dm_state, cosmo_kit, subcycle, shard_amr, is_main_process):
     """Coupled gas+DM step pieces (all jit/scan-safe): the joint-source force
     solve, the frozen-DM Berger-Oliger gravity hook, and the DM step constants.
     Returns a _DMKit."""
-    from luna.amr.particles import (accel_blocks, deposit_cic, gather_cic,
-                               locate_particles)
+    from luna.amr.particles import accel_blocks, deposit_cic, gather_cic, locate_particles
     from luna.amr.poisson import _ghost_phi, solve_phi_hierarchy
+
     ndim = acfg.ndim
     _n_vc = int(cfg.amr_grav_vcycles or 3)
     dm_mass = dm_state["mass"]
     _box_arr = jnp.asarray([float(acfg.box[d]) for d in range(ndim)])
     _dm_eta = float(cfg.dm_eta)
-    _eps_soft = (float(cfg.dm_softening)
-                 or float(acfg.level_dx(acfg.max_levels)[0]))
+    _eps_soft = float(cfg.dm_softening) or float(acfg.level_dx(acfg.max_levels)[0])
 
     def _dm_forces(h, pos, aa):
         """One JOINT solve (gas + deposited DM) -> (phis, accel at particles).
@@ -456,9 +495,9 @@ def _make_dm_kit(cfg, acfg, dm_state, cosmo_kit, subcycle, shard_amr,
         lev_p, slot_p = locate_particles(pos, h, acfg)
         rho_dm = deposit_cic(pos, dm_mass, h, lev_p, slot_p, acfg)
         rho_tot = [hh.data[:, 0:1] + rd for hh, rd in zip(h, rho_dm)]
-        phis = solve_phi_hierarchy(h, acfg, fourpiG=cosmo_kit["coeff"](aa),
-                                   boundary=0, n_vcycles=_n_vc,
-                                   rho_blocks=rho_tot)
+        phis = solve_phi_hierarchy(
+            h, acfg, fourpiG=cosmo_kit["coeff"](aa), boundary=0, n_vcycles=_n_vc, rho_blocks=rho_tot
+        )
         fields, cg = [], None
         for L, (hh, ph) in enumerate(zip(h, phis)):
             gw = _ghost_phi(ph, hh, cg, acfg)
@@ -479,28 +518,33 @@ def _make_dm_kit(cfg, acfg, dm_state, cosmo_kit, subcycle, shard_amr,
     if subcycle and not shard_amr:
         from luna.amr.poisson import kick_level, solve_phi_level
         from luna.amr.state import assemble_base_level
+
         _n_base_dm = int(np.prod(acfg.base_blocks))
         _mrho_dm = {"v": jnp.asarray(0.0, jnp.float64)}
 
         def grav_hook_dm(L, lvl, parent_phig, dt, t_sub):
             aa = jnp.interp(t_sub, cosmo_kit["tau_tab"], cosmo_kit["a_tab"])
-            src = lvl.data[:, 0:1] + _dm_src["rho"][L]     # gas(now) + frozen DM
+            src = lvl.data[:, 0:1] + _dm_src["rho"][L]  # gas(now) + frozen DM
             if L == 0:
-                _mrho_dm["v"] = jnp.mean(
-                    assemble_base_level(src[:_n_base_dm], acfg)[0])
-            phi = solve_phi_level(lvl, parent_phig, acfg,
-                                  fourpiG=cosmo_kit["coeff"](aa), boundary=0,
-                                  mean_rho=_mrho_dm["v"], level=L,
-                                  n_vcycles=_n_vc, src=src)
+                _mrho_dm["v"] = jnp.mean(assemble_base_level(src[:_n_base_dm], acfg)[0])
+            phi = solve_phi_level(
+                lvl,
+                parent_phig,
+                acfg,
+                fourpiG=cosmo_kit["coeff"](aa),
+                boundary=0,
+                mean_rho=_mrho_dm["v"],
+                level=L,
+                n_vcycles=_n_vc,
+                src=src,
+            )
             data = kick_level(lvl, phi, parent_phig, dt, L, acfg)
             data = cosmo_kit["floor_level"](data, aa, L)
             return data, _ghost_phi(phi, lvl, parent_phig, acfg)
 
         if is_main_process:
-            print("  Berger-Oliger (gas+DM): subcycled gas gravity + reflux, "
-                  "DM KDK at base dt")
-    return _DMKit(_dm_forces, grav_hook_dm, _dm_src, dm_mass,
-                  _box_arr, _dm_eta, _eps_soft)
+            print("  Berger-Oliger (gas+DM): subcycled gas gravity + reflux, DM KDK at base dt")
+    return _DMKit(_dm_forces, grav_hook_dm, _dm_src, dm_mass, _box_arr, _dm_eta, _eps_soft)
 
 
 def _floor_params(cfg, hierarchy, acfg, gamma, is_main_process):
@@ -509,58 +553,92 @@ def _floor_params(cfg, hierarchy, acfg, gamma, is_main_process):
     # opt-in positivity floor (0 = off): quiescent-reset unphysical cells after
     # each step so a capped shock seam degrades gracefully instead of stalling.
     from luna.amr import driver
+
     rho_floor = float(cfg.amr_rho_floor or 0.0)
     p_floor = float(cfg.amr_p_floor or 0.0)
     # Relative floor: auto-scale from the base-level mean state when no absolute
     # floor is given. Lets deep runs be robust without a hand-picked density scale.
     frac = float(cfg.amr_rho_floor_frac or 0.0)
     if rho_floor == 0.0 and frac > 0.0:
-        rho_floor, p_floor = driver.floor_from_fraction(hierarchy, acfg,
-                                                        gamma=gamma, frac=frac)
+        rho_floor, p_floor = driver.floor_from_fraction(hierarchy, acfg, gamma=gamma, frac=frac)
     if rho_floor > 0.0 and is_main_process:
         how = f"frac={frac:.1e} of base mean" if frac > 0.0 else "absolute"
-        print(f"  positivity floor ON ({how}): rho>={rho_floor:.3e}, "
-              f"p>={p_floor:.3e} (quiescent reset)")
+        print(
+            f"  positivity floor ON ({how}): rho>={rho_floor:.3e}, "
+            f"p>={p_floor:.3e} (quiescent reset)"
+        )
     return rho_floor, p_floor
 
 
-def _make_chunk_steppers(cfg, acfg, hierarchy, phys, sk, ho, chunk_len,
-                         is_main_process):
+def _make_chunk_steppers(cfg, acfg, hierarchy, phys, sk, ho, chunk_len, is_main_process):
     """Assemble the jitted chunk advance: hydro step + dt fn, the Berger-Oliger
     sub-advances, the positivity floor and the lax.scan chunk bodies. Returns
     _Steppers with exactly one of (chunk_step, chunk_step_dm) jitted."""
     from luna.amr import driver
+
     gamma, CFL, riemann, limiter = ho.gamma, ho.CFL, ho.riemann, ho.limiter
     subcycle, shard_amr, mesh = ho.subcycle, sk.shard_amr, sk.mesh
     _cool_hierarchy = phys.cool
-    cosmo_kit, grav_apply, grav_cosmo = (phys.cosmo_kit, phys.grav_apply,
-                                         phys.grav_cosmo)
+    cosmo_kit, grav_apply, grav_cosmo = (phys.cosmo_kit, phys.grav_apply, phys.grav_cosmo)
 
     if shard_amr:
         from luna.amr import shard
+
         if subcycle:
-            step = jax.jit(lambda lv, dt, hp=None: _cool_hierarchy(
-                shard.advance_subcycle_shmap(
-                    lv, dt, acfg, mesh, gamma=gamma, limiter=limiter,
-                    riemann_solver=riemann, halo_plans=hp), dt))
+            step = jax.jit(
+                lambda lv, dt, hp=None: _cool_hierarchy(
+                    shard.advance_subcycle_shmap(
+                        lv,
+                        dt,
+                        acfg,
+                        mesh,
+                        gamma=gamma,
+                        limiter=limiter,
+                        riemann_solver=riemann,
+                        halo_plans=hp,
+                    ),
+                    dt,
+                )
+            )
         else:
-            step = jax.jit(lambda lv, dt, hp=None: _cool_hierarchy(
-                shard.advance_shmap(
-                    lv, dt, acfg, mesh, gamma=gamma, limiter=limiter,
-                    riemann_solver=riemann, halo_plans=hp), dt))
+            step = jax.jit(
+                lambda lv, dt, hp=None: _cool_hierarchy(
+                    shard.advance_shmap(
+                        lv,
+                        dt,
+                        acfg,
+                        mesh,
+                        gamma=gamma,
+                        limiter=limiter,
+                        riemann_solver=riemann,
+                        halo_plans=hp,
+                    ),
+                    dt,
+                )
+            )
     elif subcycle:
-        step = jax.jit(lambda lv, dt, hp=None: _cool_hierarchy(
-            driver.advance_subcycle(
-                lv, dt, acfg, gamma=gamma, limiter=limiter,
-                riemann_solver=riemann), dt))
+        step = jax.jit(
+            lambda lv, dt, hp=None: _cool_hierarchy(
+                driver.advance_subcycle(
+                    lv, dt, acfg, gamma=gamma, limiter=limiter, riemann_solver=riemann
+                ),
+                dt,
+            )
+        )
     else:
-        step = jax.jit(lambda lv, dt, hp=None: _cool_hierarchy(
-            driver.advance(lv, dt, acfg, gamma=gamma, limiter=limiter,
-                           riemann_solver=riemann), dt))
+        step = jax.jit(
+            lambda lv, dt, hp=None: _cool_hierarchy(
+                driver.advance(lv, dt, acfg, gamma=gamma, limiter=limiter, riemann_solver=riemann),
+                dt,
+            )
+        )
     # jitted: the eager version dispatched ~10 tiny ops per level on the host
     # every single step (a real per-step tax at thousands of blocks).
-    dt_fn = jax.jit((lambda lv: driver.compute_dt_subcycle(lv, acfg, gamma=gamma, CFL=CFL))
-                    if subcycle else (lambda lv: driver.compute_dt(lv, acfg, gamma=gamma, CFL=CFL)))
+    dt_fn = jax.jit(
+        (lambda lv: driver.compute_dt_subcycle(lv, acfg, gamma=gamma, CFL=CFL))
+        if subcycle
+        else (lambda lv: driver.compute_dt(lv, acfg, gamma=gamma, CFL=CFL))
+    )
 
     sub_advance = sub_advance_dm = None
     if phys.grav_hook is not None:
@@ -570,34 +648,60 @@ def _make_chunk_steppers(cfg, acfg, hierarchy, phys, sk, ho, chunk_len,
             # the GSPMD-safe reflux wrapper); same hooks, same semantics.
             def sub_advance(h, dt, t_sub):
                 return shard.advance_subcycle_shmap(
-                    h, dt, acfg, mesh, gamma=gamma, limiter=limiter,
-                    riemann_solver=riemann, gravity=grav_hook, reflux=True,
-                    t0=t_sub)
+                    h,
+                    dt,
+                    acfg,
+                    mesh,
+                    gamma=gamma,
+                    limiter=limiter,
+                    riemann_solver=riemann,
+                    gravity=grav_hook,
+                    reflux=True,
+                    t0=t_sub,
+                )
         else:
+
             def sub_advance(h, dt, t_sub):
                 return driver.advance_subcycle(
-                    h, dt, acfg, gamma=gamma, limiter=limiter, riemann_solver=riemann,
-                    gravity=grav_hook, reflux=True, t0=t_sub)
+                    h,
+                    dt,
+                    acfg,
+                    gamma=gamma,
+                    limiter=limiter,
+                    riemann_solver=riemann,
+                    gravity=grav_hook,
+                    reflux=True,
+                    t0=t_sub,
+                )
 
     dm = phys.dm
     if dm is not None:
         from luna.amr.particles import deposit_cic, locate_particles
         from luna.amr.poisson import apply_gravity_kick
+
         if dm.hook is not None:
+
             def sub_advance_dm(h, dt, t_sub):
                 return driver.advance_subcycle(
-                    h, dt, acfg, gamma=gamma, limiter=limiter,
-                    riemann_solver=riemann, gravity=dm.hook, reflux=True,
-                    t0=t_sub)
+                    h,
+                    dt,
+                    acfg,
+                    gamma=gamma,
+                    limiter=limiter,
+                    riemann_solver=riemann,
+                    gravity=dm.hook,
+                    reflux=True,
+                    t0=t_sub,
+                )
 
-    rho_floor, p_floor = _floor_params(cfg, hierarchy, acfg, gamma,
-                                       is_main_process)
+    rho_floor, p_floor = _floor_params(cfg, hierarchy, acfg, gamma, is_main_process)
     floor_on = rho_floor > 0.0
 
     def _apply_floor(h):
         if floor_on:
-            return driver.floor_positivity(h, acfg, gamma=gamma,
-                                           rho_floor=rho_floor, p_floor=p_floor)
+            return driver.floor_positivity(
+                h, acfg, gamma=gamma, rho_floor=rho_floor, p_floor=p_floor
+            )
         return h
 
     # ------------------------------------------------------------------
@@ -620,8 +724,8 @@ def _make_chunk_steppers(cfg, acfg, hierarchy, phys, sk, ho, chunk_len,
                 aa = jnp.interp(t, cosmo_kit["tau_tab"], cosmo_kit["a_tab"])
                 dt = jnp.minimum(dt, cosmo_kit["dtau_cap"](aa))
             dt = jnp.minimum(dt, jnp.maximum(target - t, 0.0))
-            if sub_advance is not None:                  # Berger-Oliger: fused
-                h = sub_advance(h, dt, t)                # hydro+gravity+reflux, subcycled
+            if sub_advance is not None:  # Berger-Oliger: fused
+                h = sub_advance(h, dt, t)  # hydro+gravity+reflux, subcycled
             else:
                 h = step(h, dt, hp)
                 if cosmo_kit is not None:
@@ -630,14 +734,17 @@ def _make_chunk_steppers(cfg, acfg, hierarchy, phys, sk, ho, chunk_len,
                     h = grav_apply(h, dt)
             h = _apply_floor(h)
             return (h, t + dt, taken + (dt > 0).astype(jnp.int32)), None
+
         (h, t_fin, taken), _ = jax.lax.scan(
-            body, (hier, t_start, jnp.zeros((), jnp.int32)), None, length=chunk_len)
+            body, (hier, t_start, jnp.zeros((), jnp.int32)), None, length=chunk_len
+        )
         return h, t_fin, taken
 
     def _chunk_dm(hier, pos, p, g, t_start, target):
         """Coupled gas+DM chunk: the dense runner's KDK, per scan step --
         DM half-kick (reusing last force) -> drift -> gas hydro -> ONE joint
         solve at a_next -> gas kick -> DM closing half-kick -> floors."""
+
         def body(carry, _):
             h, ps, pp, gg, t, taken = carry
             aa = jnp.interp(t, cosmo_kit["tau_tab"], cosmo_kit["a_tab"])
@@ -648,11 +755,11 @@ def _make_chunk_steppers(cfg, acfg, hierarchy, phys, sk, ho, chunk_len,
             pp = pp + gg * (0.5 * dt)
             ps = jnp.mod(ps + pp * dt, dm.box_arr)
             a_next = jnp.interp(t + dt, cosmo_kit["tau_tab"], cosmo_kit["a_tab"])
-            if sub_advance_dm is not None:               # Berger-Oliger gas + base-dt DM
+            if sub_advance_dm is not None:  # Berger-Oliger gas + base-dt DM
                 lev_p, slot_p = locate_particles(ps, h, acfg)
                 dm.src["rho"] = deposit_cic(ps, dm.mass, h, lev_p, slot_p, acfg)
-                h = sub_advance_dm(h, dt, t)             # gas fused, DM source frozen
-                _, g2 = dm.forces(h, ps, a_next)         # DM force at base dt
+                h = sub_advance_dm(h, dt, t)  # gas fused, DM source frozen
+                _, g2 = dm.forces(h, ps, a_next)  # DM force at base dt
             else:
                 h = step(h, dt)
                 phis, g2 = dm.forces(h, ps, a_next)
@@ -660,20 +767,24 @@ def _make_chunk_steppers(cfg, acfg, hierarchy, phys, sk, ho, chunk_len,
                 h = cosmo_kit["floors"](h, a_next)
             h = _apply_floor(h)
             pp = pp + g2 * (0.5 * dt)
-            return (h, ps, pp, g2, t + dt,
-                    taken + (dt > 0).astype(jnp.int32)), None
+            return (h, ps, pp, g2, t + dt, taken + (dt > 0).astype(jnp.int32)), None
+
         (h, ps, pp, gg, t_fin, taken), _ = jax.lax.scan(
-            body, (hier, pos, p, g, t_start, jnp.zeros((), jnp.int32)),
-            None, length=chunk_len)
+            body, (hier, pos, p, g, t_start, jnp.zeros((), jnp.int32)), None, length=chunk_len
+        )
         return h, ps, pp, gg, t_fin, taken
 
     # several processes on GPU: XLA's sharded autotuning of the chunk can leave
     # every rank waiting for the others' results (docs/AMR.md), so each tunes alone
-    opts = ({"xla_gpu_shard_autotuning": False}
-            if jax.process_count() > 1 and jax.default_backend() == "gpu" else None)
+    opts = (
+        {"xla_gpu_shard_autotuning": False}
+        if jax.process_count() > 1 and jax.default_backend() == "gpu"
+        else None
+    )
     if dm is not None:
-        return _Steppers(None, jax.jit(_chunk_dm, donate_argnums=(0, 1, 2, 3),
-                                       compiler_options=opts))
+        return _Steppers(
+            None, jax.jit(_chunk_dm, donate_argnums=(0, 1, 2, 3), compiler_options=opts)
+        )
     return _Steppers(jax.jit(_chunk, donate_argnums=0, compiler_options=opts), None)
 
 
@@ -687,9 +798,9 @@ def run_simulation_amr(cfg, init=None, is_main_process=True):
 
     # imported up front (as before the helper split) so module import work
     # keeps its timing; the helpers re-import from the cache.
-    from luna.amr.config import AMRConfig                              # noqa: F401
+    from luna.amr.config import AMRConfig  # noqa: F401
     from luna.amr import driver
-    from luna.ic_generation.ic import initial_conditions               # noqa: F401
+    from luna.ic_generation.ic import initial_conditions  # noqa: F401
     from luna.file_io.write_snapshot_distributed import write_snapshot_distributed  # noqa: F401
 
     ndim = cfg.SPATIAL_DIMENSION
@@ -704,43 +815,50 @@ def run_simulation_amr(cfg, init=None, is_main_process=True):
     dm_state = dm_pos = dm_p = U0_music = None
     if init is not None and init.dm is not None:
         U0_music = jnp.asarray(init.U)
-        dm_state = dict(pos=jnp.asarray(init.dm.pos), p=jnp.asarray(init.dm.p),
-                        mass=jnp.asarray(init.dm.mass))
+        dm_state = dict(
+            pos=jnp.asarray(init.dm.pos), p=jnp.asarray(init.dm.p), mass=jnp.asarray(init.dm.mass)
+        )
         # bound early: the t=0 snapshot's DM dump writes these before the
         # chunk section (re)assigns them.
         dm_pos, dm_p = dm_state["pos"], dm_state["p"]
         if is_main_process:
-            print(f"  cosmo-AMR DM: MUSIC IC {init.n_gas or init.U.shape[1] ** 3} gas + "
-                  f"{init.n_dm or init.dm.pos.shape[0]} DM, box={cfg.Lx:.1f}, "
-                  f"z={1.0 / float(cfg.a_init) - 1.0:.1f}")
+            print(
+                f"  cosmo-AMR DM: MUSIC IC {init.n_gas or init.U.shape[1] ** 3} gas + "
+                f"{init.n_dm or init.dm.pos.shape[0]} DM, box={cfg.Lx:.1f}, "
+                f"z={1.0 / float(cfg.a_init) - 1.0:.1f}"
+            )
 
-    hierarchy, acfg, sk, ho, ro = _build_hierarchy(cfg, U0_music, ndim,
-                                                   is_main_process)
+    hierarchy, acfg, sk, ho, ro = _build_hierarchy(cfg, U0_music, ndim, is_main_process)
 
     # sparse halo exchange (see _build_halo_plans). LUNA_AMR_HALO_MODE =
     # sparse(default)/gather/ring forces the choice; "gather"/"ring" fall back
     # to the _use_ring path.
     _halo_mode = os.environ.get("LUNA_AMR_HALO_MODE", "sparse")
-    _sparse_halo = (_halo_mode == "sparse" and sk.shard_amr)
+    _sparse_halo = _halo_mode == "sparse" and sk.shard_amr
 
     from luna.sources.cooling import setup_cooling
+
     cooling_solver = setup_cooling(cfg, is_main_process)
 
     if sk.shard_amr:
-        from luna.amr import shard              # sharded advance / regrid kernels
+        from luna.amr import shard  # sharded advance / regrid kernels
 
-    halo_plans = _build_halo_plans(hierarchy, acfg, sk, _sparse_halo,
-                                   reflux=cfg.amr_reflux)
+    halo_plans = _build_halo_plans(hierarchy, acfg, sk, _sparse_halo, reflux=cfg.amr_reflux)
     if _sparse_halo and is_main_process:
         _lp, _sp = halo_plans[0], halo_plans[1]
         _rp = halo_plans[2] if len(halo_plans) > 2 else None
-        print("  halo exchange: SPARSE all_to_all "
-              f"({sum(p is not None for p in _lp)} level-fill plans, "
-              f"seam={'on' if _sp is not None else 'gather'}, "
-              f"reflux={'iface' if _rp else 'repl'})", flush=True)
+        print(
+            "  halo exchange: SPARSE all_to_all "
+            f"({sum(p is not None for p in _lp)} level-fill plans, "
+            f"seam={'on' if _sp is not None else 'gather'}, "
+            f"reflux={'iface' if _rp else 'repl'})",
+            flush=True,
+        )
     if is_main_process:
         ti = "subcycled (Berger-Oliger)" if ho.subcycle else "synchronized same-dt"
-        print(f"  time integration: {ti}  |  {'shard_map over %d devices' % sk.n_dev if sk.shard_amr else 'single device'}")
+        print(
+            f"  time integration: {ti}  |  {'shard_map over %d devices' % sk.n_dev if sk.shard_amr else 'single device'}"
+        )
 
     io = _snapshot_io(cfg, acfg, sk, is_main_process)
 
@@ -750,7 +868,8 @@ def run_simulation_amr(cfg, init=None, is_main_process=True):
     if cfg.restart:
         raise NotImplementedError(
             "cfg.restart=True: the AMR runner has no checkpoint-restart yet "
-            "(only the dense path restores from checkpoints).")
+            "(only the dense path restores from checkpoints)."
+        )
     t = float(cfg.t_start)
 
     t0 = time.time()
@@ -759,49 +878,57 @@ def run_simulation_amr(cfg, init=None, is_main_process=True):
     # change (after a regrid), so no per-step host sync.
     cu_step = _cu_per_base_step(hierarchy, acfg, ho.subcycle)
     cu_total = 0
-    cu_last, perf_t = 0, t0                             # for per-interval Mcells/s
+    cu_last, perf_t = 0, t0  # for per-interval Mcells/s
     cadence = max(1, int(cfg.output_cadence))
     # ONE jitted dispatch per regrid interval (see _make_chunk_steppers).
     chunk_len = regrid_interval if regrid_interval > 0 else 16
 
-    phys = _make_physics_hooks(cfg, acfg, hierarchy, dm_state, cooling_solver,
-                               ho.subcycle, sk.shard_amr, is_main_process)
+    phys = _make_physics_hooks(
+        cfg, acfg, hierarchy, dm_state, cooling_solver, ho.subcycle, sk.shard_amr, is_main_process
+    )
     cosmo_kit = phys.cosmo_kit
     # Snapshot schedule AFTER the hooks: the cosmo-DM path retargets t_end to
     # tau_end there and hands back the config that says so (audit item 9).
     cfg = phys.cfg
     snapshot_times = cfg.snapshot_times
     num = len(snapshot_times)
-    si = sum(1 for ts in snapshot_times if ts < t)   # file indices track the schedule
+    si = sum(1 for ts in snapshot_times if ts < t)  # file indices track the schedule
     if num and si < num and t >= snapshot_times[si]:
         _write_snapshot(si, t, hierarchy, dm_pos, dm_p, io)
         si += 1
     chunk_step, chunk_step_dm = _make_chunk_steppers(
-        cfg, acfg, hierarchy, phys, sk, ho, chunk_len, is_main_process)
+        cfg, acfg, hierarchy, phys, sk, ho, chunk_len, is_main_process
+    )
     if dm_state is not None:
-        _, dm_g = phys.dm.forces(hierarchy, dm_pos,
-                                 jnp.asarray(cosmo_kit["a_start"], jnp.float64))
+        _, dm_g = phys.dm.forces(hierarchy, dm_pos, jnp.asarray(cosmo_kit["a_start"], jnp.float64))
 
     _ldbg = os.environ.get("LUNA_AMR_LOOP_DBG")
     _pi = jax.process_index()
     _lit = 0
     last_print, t_prev = 0, t
     from luna.setup.face_report import flush_amr
+
     face_totals = {}
     while t < cfg.t_end - 1e-12:
         target = min(cfg.t_end, snapshot_times[si] if si < num else cfg.t_end)
         if _ldbg:
-            print(f"[loop] p{_pi} it{_lit}: --> chunk_step (t={t:.6f} tgt={target:.6f})",
-                  flush=True)
+            print(
+                f"[loop] p{_pi} it{_lit}: --> chunk_step (t={t:.6f} tgt={target:.6f})", flush=True
+            )
         if dm_state is not None:
             hierarchy, dm_pos, dm_p, dm_g, t_dev, taken_dev = chunk_step_dm(
-                hierarchy, dm_pos, dm_p, dm_g,
-                jnp.asarray(t, jnp.float64), jnp.asarray(target, jnp.float64))
+                hierarchy,
+                dm_pos,
+                dm_p,
+                dm_g,
+                jnp.asarray(t, jnp.float64),
+                jnp.asarray(target, jnp.float64),
+            )
         else:
             hierarchy, t_dev, taken_dev = chunk_step(
-                hierarchy, halo_plans,
-                jnp.asarray(t, jnp.float64), jnp.asarray(target, jnp.float64))
-        taken = int(taken_dev)                           # one host sync per chunk
+                hierarchy, halo_plans, jnp.asarray(t, jnp.float64), jnp.asarray(target, jnp.float64)
+            )
+        taken = int(taken_dev)  # one host sync per chunk
         t_prev, t = t, float(t_dev)
         if sk.shard_amr and jax.process_count() > 1:
             # Multi-process: force the advance collectives to COMPLETE before the
@@ -812,25 +939,39 @@ def run_simulation_amr(cfg, init=None, is_main_process=True):
             # collective streams in lockstep. (Found via loop instrumentation.)
             hierarchy = jax.block_until_ready(hierarchy)
         if _ldbg:
-            print(f"[loop] p{_pi} it{_lit}: chunk+sync OK (taken={taken} t={t:.6f})",
-                  flush=True)
+            print(f"[loop] p{_pi} it{_lit}: chunk+sync OK (taken={taken} t={t:.6f})", flush=True)
         # the chunk's unphysical face reports (audit C8, amr/hydro.report_amr_faces): refuse or log
         jax.effects_barrier()
-        flush_amr(acfg, acfg.allow_first_order_faces, (nstep + 1, nstep + taken), t_prev, t,
-                  is_main_process, face_totals)
-        require_finite(float(t), what="time", step=nstep, t=float(t_prev),
-                       hint="AMR state went NaN; last block dump is the newest "
-                            "blocks_*.npz in the output dir.")
+        flush_amr(
+            acfg,
+            acfg.allow_first_order_faces,
+            (nstep + 1, nstep + taken),
+            t_prev,
+            t,
+            is_main_process,
+            face_totals,
+        )
+        require_finite(
+            float(t),
+            what="time",
+            step=nstep,
+            t=float(t_prev),
+            hint="AMR state went NaN; last block dump is the newest "
+            "blocks_*.npz in the output dir.",
+        )
         if taken == 0:
-            break                                        # dt collapsed -- don't spin
+            break  # dt collapsed -- don't spin
         if (t - t_prev) / taken < 1e-14 * cfg.t_end:
             # dt > 0 but denormal (a vacuum/NaN cell drove the CFL to ~0):
             # taken keeps counting, t is frozen -- without this the loop
             # regrids forever at fixed t until the walltime kills the job
             # (watched happen on the 5-level Sedov). Stop loudly instead.
             if is_main_process:
-                print(f"  STALLED: dt_avg={(t - t_prev) / taken:.3e} at t={t:.6f}"
-                      f" -- stopping (positivity/vacuum suspected)", flush=True)
+                print(
+                    f"  STALLED: dt_avg={(t - t_prev) / taken:.3e} at t={t:.6f}"
+                    f" -- stopping (positivity/vacuum suspected)",
+                    flush=True,
+                )
             break
         nstep += taken
         cu_total += cu_step * taken
@@ -852,26 +993,44 @@ def run_simulation_amr(cfg, init=None, is_main_process=True):
                 # replicated peak that OOM'd at 6 levels), topology replicated;
                 # returns the hierarchy already sharded, no separate reshard.
                 hierarchy = shard.regrid_sharded(
-                    hierarchy, acfg, sk.mesh, thresholds=ro.thresholds,
-                    periodic=ro.periodic, bucket=ro.bucket, pad_to=ro.pad_to,
-                    criterion=ro.criterion, max_blocks=ro.max_blocks)
+                    hierarchy,
+                    acfg,
+                    sk.mesh,
+                    thresholds=ro.thresholds,
+                    periodic=ro.periodic,
+                    bucket=ro.bucket,
+                    pad_to=ro.pad_to,
+                    criterion=ro.criterion,
+                    max_blocks=ro.max_blocks,
+                )
             else:
-                hierarchy = driver.regrid(hierarchy, acfg, thresholds=ro.thresholds,
-                                          periodic=ro.periodic, bucket=ro.bucket,
-                                          pad_to=ro.pad_to, criterion=ro.criterion,
-                                          max_blocks=ro.max_blocks)
+                hierarchy = driver.regrid(
+                    hierarchy,
+                    acfg,
+                    thresholds=ro.thresholds,
+                    periodic=ro.periodic,
+                    bucket=ro.bucket,
+                    pad_to=ro.pad_to,
+                    criterion=ro.criterion,
+                    max_blocks=ro.max_blocks,
+                )
             if _ldbg:
                 jax.block_until_ready(hierarchy[0].data)
                 print(f"[loop] p{_pi} it{_lit}: regrid OK", flush=True)
-            halo_plans = _build_halo_plans(hierarchy, acfg, sk, _sparse_halo,
-                                           reflux=cfg.amr_reflux)  # topology changed
+            halo_plans = _build_halo_plans(
+                hierarchy, acfg, sk, _sparse_halo, reflux=cfg.amr_reflux
+            )  # topology changed
             cu_step = _cu_per_base_step(hierarchy, acfg, ho.subcycle)  # block counts changed
             if is_main_process:
                 counts = " ".join(
                     f"L{L}={int(l.n_active)}/{l.data.shape[0]}"
-                    + (" AT-CAP" if ro.max_blocks and L > 0
-                       and int(l.n_active) >= ro.max_blocks - 1 else "")
-                    for L, l in enumerate(hierarchy))
+                    + (
+                        " AT-CAP"
+                        if ro.max_blocks and L > 0 and int(l.n_active) >= ro.max_blocks - 1
+                        else ""
+                    )
+                    for L, l in enumerate(hierarchy)
+                )
                 extra = ""
                 if cosmo_kit is not None:
                     a_now = float(np.interp(t, cosmo_kit["tau_tab"], cosmo_kit["a_tab"]))
@@ -884,8 +1043,11 @@ def run_simulation_amr(cfg, init=None, is_main_process=True):
             # cell-updates over the interval / interval wall-time.
             perf = (cu_total - cu_last) / max(now - perf_t, 1e-9) / 1e6
             dt_avg = (t - t_prev) / max(taken, 1)
-            print(f"Step {nstep:5d}, t = {t:.5f}, dt = {dt_avg:.5e}, perf = {perf:.2f} Mcells/s "
-                  f"(AMR active), {nstep / (now - t0):.1f} steps/s", flush=True)
+            print(
+                f"Step {nstep:5d}, t = {t:.5f}, dt = {dt_avg:.5e}, perf = {perf:.2f} Mcells/s "
+                f"(AMR active), {nstep / (now - t0):.1f} steps/s",
+                flush=True,
+            )
             cu_last, perf_t = cu_total, now
         _lit += 1
 
@@ -895,16 +1057,22 @@ def run_simulation_amr(cfg, init=None, is_main_process=True):
         si += 1
 
     # per-device peak memory: the "memory-lean" claim measured on every run
-    peak = max((d.memory_stats() or {}).get("peak_bytes_in_use", 0)
-               for d in jax.local_devices()) / 1e9
+    peak = (
+        max((d.memory_stats() or {}).get("peak_bytes_in_use", 0) for d in jax.local_devices()) / 1e9
+    )
     if is_main_process:
         elapsed = time.time() - t0
         avg = cu_total / max(elapsed, 1e-9) / 1e6
         print(f"AMR run done: {nstep} steps to t={t:.5f} in {elapsed:.1f}s")
-        print(f"✓ Average performance: {avg:.4g} Mcells/s (AMR active cell-updates over the "
-              "whole wall time, compile included)")
+        print(
+            f"✓ Average performance: {avg:.4g} Mcells/s (AMR active cell-updates over the "
+            "whole wall time, compile included)"
+        )
         print(f"✓ Peak GPU memory: {peak:.2f} GB/device (rank-0 local max)")
         if face_totals:
-            print(f"[amr] run total: {face_totals['n']} first-order faces (C8) in {face_totals['chunks']} "
-                  "chunks", flush=True)
+            print(
+                f"[amr] run total: {face_totals['n']} first-order faces (C8) in {face_totals['chunks']} "
+                "chunks",
+                flush=True,
+            )
     return t, nstep, cfg.output_dir

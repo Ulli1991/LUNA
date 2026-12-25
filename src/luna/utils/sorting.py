@@ -2,6 +2,7 @@
 
 Some ROCm jax builds return wrong device sorts; this needs only cumsum.
 """
+
 import jax.numpy as jnp
 
 
@@ -10,8 +11,8 @@ def _stable_partition(order, bit):
     ones = bit.astype(jnp.int32)
     n = order.shape[0]
     n_zero = n - jnp.sum(ones)
-    pos_zero = jnp.cumsum(1 - ones) - 1                # rank among the zeros
-    pos_one = n_zero + jnp.cumsum(ones) - 1            # rank among the ones
+    pos_zero = jnp.cumsum(1 - ones) - 1  # rank among the zeros
+    pos_one = n_zero + jnp.cumsum(ones) - 1  # rank among the ones
     dest = jnp.where(bit, pos_one, pos_zero)
     return jnp.zeros_like(order).at[dest].set(order)
 
@@ -43,14 +44,17 @@ def native_argsort_ok(n=1 << 18):
     global _NATIVE_OK
     if _NATIVE_OK is None:
         import numpy as np
+
         rng = np.random.default_rng(0)
         key = jnp.asarray(rng.integers(0, 40000, size=n).astype(np.int32))
         o = np.asarray(jnp.argsort(key, stable=True))
         _NATIVE_OK = bool(np.array_equal(np.sort(o), np.arange(n)))
         if not _NATIVE_OK:
-            print(f"⚠ device argsort is not a permutation on this jax/ROCm build "
-                  f"(n={n}); using the cumsum radix argsort (20x slower per sort)",
-                  flush=True)
+            print(
+                f"⚠ device argsort is not a permutation on this jax/ROCm build "
+                f"(n={n}); using the cumsum radix argsort (20x slower per sort)",
+                flush=True,
+            )
     return _NATIVE_OK
 
 

@@ -1,4 +1,5 @@
 """The stiff chemistry integrator: method, linear algebra, DVODE trajectories, gradients, sharding."""
+
 from typing import NamedTuple
 
 import jax
@@ -15,8 +16,8 @@ from luna.chemistry import rates_net5  # noqa: E402
 from tools.chem_integrator import validate_net5 as val  # noqa: E402
 from tests._helpers import check  # noqa: E402
 
-TARGET, EQ_TARGET = 1e-3, 1e-4         # vs DVODE: every output / the equilibrium end state
-ONE_PASS = ig.Options(tiers=((None, 1),))   # one compiled pass, where tiers do not matter
+TARGET, EQ_TARGET = 1e-3, 1e-4  # vs DVODE: every output / the equilibrium end state
+ONE_PASS = ig.Options(tiers=((None, 1),))  # one compiled pass, where tiers do not matter
 
 
 # --------------------------------------------------------------------------
@@ -36,7 +37,7 @@ def test_rodas3_linear_order_and_l_stability():
     for which, order in ((0, 3), (1, 2)):
         e = [abs(_stab(-z)[which] - np.exp(-z)) for z in (1e-1, 1e-2)]
         assert 0.7 * 10 ** (order + 1) < e[0] / e[1] < 1.3 * 10 ** (order + 1)
-        assert abs(_stab(-1e8)[which]) < 1e-7 and abs(_stab(-1e4)[which]) < 1e-3   # L-stable
+        assert abs(_stab(-1e8)[which]) < 1e-7 and abs(_stab(-1e4)[which]) < 1e-3  # L-stable
         assert max(abs(_stab(1j * y)[which]) for y in np.logspace(-3, 8, 300)) <= 1 + 1e-12
 
 
@@ -46,10 +47,18 @@ class Pair(NamedTuple):
 
 def test_rodas3_nonlinear_order_3():
     """Local error of one step on a nonlinear 2x2 system scales as h^4."""
+
     def rhs(y, p):
         return jnp.stack([-p.a * y[0] * y[1] - y[0] ** 2, y[0] - 0.5 * y[1] ** 3]), {}
-    net = ig.Network(rhs=rhs, rtol=1e-6, atol=(1e-12,) * 2, safety=(0.1,) * 2,
-                     ymax=lambda p: jnp.full(2, jnp.inf), ctrl_floor=lambda p: jnp.zeros(2))
+
+    net = ig.Network(
+        rhs=rhs,
+        rtol=1e-6,
+        atol=(1e-12,) * 2,
+        safety=(0.1,) * 2,
+        ymax=lambda p: jnp.full(2, jnp.inf),
+        ctrl_floor=lambda p: jnp.zeros(2),
+    )
     p = Pair(a=3.0)
 
     @jax.jit
@@ -61,6 +70,7 @@ def test_rodas3_nonlinear_order_3():
         for _ in range(k):
             y = step(y, h / k)
         return y
+
     y0 = jnp.array([1.0, 0.7])
     err = [float(jnp.max(jnp.abs(step(y0, h) - fine(y0, h)))) for h in (0.1, 0.05)]
     assert 12 < err[0] / err[1] < 20, err
@@ -72,13 +82,13 @@ def test_lu_matches_numpy():
         for k in range(20):
             m = rng.normal(size=(n, n)) * 10.0 ** rng.uniform(-6, 6, size=(n, 1))
             if k == 0:
-                m[0, 0] = 0.0                      # needs a row swap
+                m[0, 0] = 0.0  # needs a row swap
             rhs = rng.normal(size=(n, 3))
             x = ig.lu_solve(ig.lu_factor(jnp.asarray(m)), jnp.asarray(rhs))
             assert np.allclose(np.asarray(x), np.linalg.solve(m, rhs), rtol=1e-9, atol=0)
 
 
-CHAIN_SUM = 1e-13         # measured 5.6e-16 (CPU), 1.0e-15 (A100)
+CHAIN_SUM = 1e-13  # measured 5.6e-16 (CPU), 1.0e-15 (A100)
 
 
 class LinParams(NamedTuple):
@@ -90,17 +100,23 @@ def _chain(n=8):
     lam = np.concatenate([np.logspace(-3, 6, n - 1), [0.0]])
     m = np.diag(-lam) + np.diag(lam[:-1], -1)
     mj = jnp.asarray(m)
-    net = ig.Network(rhs=lambda y, p: (p.k * (mj @ y), {}), rtol=1e-8, atol=(1e-14,) * n,
-                     safety=(0.1,) * n, ymax=lambda p: jnp.full(n, jnp.inf),
-                     ctrl_floor=lambda p: jnp.zeros(n))
+    net = ig.Network(
+        rhs=lambda y, p: (p.k * (mj @ y), {}),
+        rtol=1e-8,
+        atol=(1e-14,) * n,
+        safety=(0.1,) * n,
+        ymax=lambda p: jnp.full(n, jnp.inf),
+        ctrl_floor=lambda p: jnp.zeros(n),
+    )
     return net, m, lam
 
 
 def test_linear_stiff_chain_8x8_value_and_gradients():
     from scipy.linalg import expm
+
     net, m, lam = _chain()
     y0 = np.random.default_rng(4).uniform(0.5, 1.5, size=(3, 8))
-    for i in range(3, 7):                          # the fast species start quasi-steady
+    for i in range(3, 7):  # the fast species start quasi-steady
         y0[:, i] = lam[i - 1] * y0[:, i - 1] / lam[i]
     dt, k = 30.0, 1.3
     opt = ig.Options(diff_fields=("k",))
@@ -109,7 +125,11 @@ def test_linear_stiff_chain_8x8_value_and_gradients():
     assert not np.any(np.asarray(r.failed))
     assert np.max(np.abs(np.asarray(r.y) - y0 @ e.T) / (y0 @ e.T)) < 1e-6
     # the chain's columns sum to 0: sum y is a linear invariant, kept by a Rosenbrock step up to its linear solves
-    check("decay chain |d sum y| / sum y", float(np.max(np.abs(np.asarray(r.y).sum(1) / y0.sum(1) - 1.0))), CHAIN_SUM)
+    check(
+        "decay chain |d sum y| / sum y",
+        float(np.max(np.abs(np.asarray(r.y).sum(1) / y0.sum(1) - 1.0))),
+        CHAIN_SUM,
+    )
 
     w = np.random.default_rng(5).normal(size=(3, 8))
     loss = lambda y, kk: jnp.sum(w * ig.integrate(y, LinParams(k=kk), dt, net=net, opt=opt).y)  # noqa: E731
@@ -117,8 +137,9 @@ def test_linear_stiff_chain_8x8_value_and_gradients():
     assert np.allclose(np.asarray(gy), w @ e, rtol=1e-5, atol=1e-8)
     exact_k = np.sum(w * (y0 @ (m * dt @ e).T))
     assert abs(float(gk) - exact_k) < 1e-5 * abs(exact_k)
-    gdt = jax.grad(lambda d: jnp.sum(w * ig.integrate(y0, LinParams(k=k), d, net=net,
-                                                         opt=opt).y))(dt)
+    gdt = jax.grad(lambda d: jnp.sum(w * ig.integrate(y0, LinParams(k=k), d, net=net, opt=opt).y))(
+        dt
+    )
     exact_dt = np.sum(w * (y0 @ (k * m @ e).T))
     assert abs(float(gdt) - exact_dt) < 1e-5 * abs(exact_dt)
 
@@ -197,7 +218,7 @@ def test_teeth_trajectories(brk, reference, monkeypatch):
 # gradients against central differences
 # --------------------------------------------------------------------------
 
-GRAD_CASES = [70, 115, 145]         # n = 1e2 (no field), 1e4 (A_V 5), 1e5 (A_V 1): CO matters
+GRAD_CASES = [70, 115, 145]  # n = 1e2 (no field), 1e4 (A_V 5), 1e5 (A_V 1): CO matters
 
 
 def _dust_jacobian_error():
@@ -205,7 +226,7 @@ def _dust_jacobian_error():
     names, cp, t, y0, ref = val.load(cases=GRAD_CASES)
     y = jnp.asarray(ref[:, 120, :4])
     p = ig.broadcast_params(val.params(cp), 3)._replace(dust_rtol=jnp.full(3, 1e-12))
-    p = p._replace(tdust=rates_net5.rhs(y, p)[1]["tdust"])     # warm start: already converged
+    p = p._replace(tdust=rates_net5.rhs(y, p)[1]["tdust"])  # warm start: already converged
     f = lambda yy, k: rates_net5.rhs(yy, jax.tree_util.tree_map(lambda a: a[k], p))[0]  # noqa: E731
     worst = 0.0
     for k in range(3):
@@ -228,6 +249,7 @@ def test_converged_dust_jacobian_matches_fd():
 def test_teeth_converged_dust_jacobian(monkeypatch):
     """Without the final Newton step the dust temperature carries no derivative."""
     from luna.chemistry import cooling
+
     monkeypatch.setattr(cooling, "_polish", lambda td, rtol, step: td)
     err = _dust_jacobian_error()
     print(f"without the polish: {err:.2e}")
@@ -248,7 +270,9 @@ def _fd_elasticities(f, y0, zeta):
         for j in range(5):
             e = np.zeros((y0.shape[0], 5))
             e[c, j] = 1e-3 * (y0[c, j] if j < 4 else float(zeta[c]))
-            out[c, j] = float(f(y0 + e[:, :4], zeta + e[:, 4]) - f(y0 - e[:, :4], zeta - e[:, 4])) / 2e-3
+            out[c, j] = (
+                float(f(y0 + e[:, :4], zeta + e[:, 4]) - f(y0 - e[:, :4], zeta - e[:, 4])) / 2e-3
+            )
     return out
 
 
@@ -262,9 +286,13 @@ def _elasticity_error(fd, y0, zeta, gy, gz):
 def test_gradient_matches_central_differences(monkeypatch):
     """Over dt = 1e3 and 1e5 yr (one compiled program, dt traced)."""
     names, cp, t, y0, ref = val.load(cases=GRAD_CASES[::2])
-    y0 = ref[:, 120, :4]                  # a mid-trajectory state: all four components matter
-    opt = ig.Options(rtol=1e-8, atol=tuple(1e-4 * a for a in networks.NET5.atol),
-                     diff_fields=("zeta",), tiers=ONE_PASS.tiers)
+    y0 = ref[:, 120, :4]  # a mid-trajectory state: all four components matter
+    opt = ig.Options(
+        rtol=1e-8,
+        atol=tuple(1e-4 * a for a in networks.NET5.atol),
+        diff_fields=("zeta",),
+        tiers=ONE_PASS.tiers,
+    )
     zeta = jnp.full(y0.shape[0], 3e-17)
     f = jax.jit(lambda y, z, dt: _objective(y, z, cp, dt, opt))
     grad = jax.jit(jax.grad(f, argnums=(0, 1)))
@@ -282,6 +310,7 @@ def test_gradient_matches_central_differences(monkeypatch):
     def frozen(net, opt, sens, *a):
         out, (s, fend) = real(net, opt, sens, *a)
         return out, (jnp.eye(*s.shape) if sens else s, fend)
+
     monkeypatch.setattr(ig, "_cell", frozen)
     jax.clear_caches()
     for dt, fd in fds.items():
@@ -296,6 +325,7 @@ def test_gradient_matches_central_differences(monkeypatch):
 def test_shard_map_equals_single_device():
     from jax.sharding import Mesh, PartitionSpec as P
     from luna.utils.shmap import shard_map
+
     if len(jax.devices()) < 2:
         pytest.skip("needs two devices")
     names, cp, t, y0, ref = val.load(cases=list(range(0, 168, 7)))
@@ -304,9 +334,14 @@ def test_shard_map_equals_single_device():
     dt = 1e5 * 3.15576e7
     mesh = Mesh(np.array(jax.devices()[:2]), ("x",))
     spec = P("x")
-    f = jax.jit(shard_map(lambda y, p: ig.integrate(y, p, dt, opt=ONE_PASS, net=networks.NET5).y, mesh=mesh,
-                          in_specs=(spec, jax.tree_util.tree_map(lambda _: spec, p)),
-                          out_specs=spec))
+    f = jax.jit(
+        shard_map(
+            lambda y, p: ig.integrate(y, p, dt, opt=ONE_PASS, net=networks.NET5).y,
+            mesh=mesh,
+            in_specs=(spec, jax.tree_util.tree_map(lambda _: spec, p)),
+            out_specs=spec,
+        )
+    )
     two = np.asarray(f(jnp.asarray(y), p))
     one = np.asarray(ig.integrate(y, p, dt, opt=ONE_PASS, net=networks.NET5).y)
     # XLA:CPU compiles the two programs differently (last-bit changes); bitwise equality
@@ -320,13 +355,14 @@ def test_shard_map_equals_single_device():
 # --------------------------------------------------------------------------
 def _first_call_under_jit():
     from luna.chemistry import cooling, thermo
+
     cooling._CACHE.clear()
     thermo._TEMP = thermo._GAMMA = None
     try:
         names, cp, t, y0, ref = val.load(cases=[5])
         p = val.params(cp)
-        jax.jit(lambda y, p: rates_net5.rhs(y, p))(jnp.asarray(y0), p)      # a fresh trace
-        return rates_net5.rhs(jnp.asarray(y0), p)[0]          # eager, from the cache
+        jax.jit(lambda y, p: rates_net5.rhs(y, p))(jnp.asarray(y0), p)  # a fresh trace
+        return rates_net5.rhs(jnp.asarray(y0), p)[0]  # eager, from the cache
     finally:
         cooling._CACHE.clear()
         thermo._TEMP = thermo._GAMMA = None
@@ -338,6 +374,7 @@ def test_tables_first_built_under_jit():
 
 def test_teeth_tables_first_built_under_jit(monkeypatch):
     import contextlib
+
     monkeypatch.setattr(jax, "ensure_compile_time_eval", contextlib.nullcontext)
     with pytest.raises(jax.errors.UnexpectedTracerError):
         _first_call_under_jit()
@@ -348,7 +385,7 @@ def test_teeth_tables_first_built_under_jit(monkeypatch):
 # --------------------------------------------------------------------------
 def test_skipping_empty_tiers_is_bitwise_neutral():
     names, cp, t, y0, ref = val.load(cases=list(range(0, 168, 7)))
-    y = ref[:, 1, :4]                    # early, transient states: some cells need every tier
+    y = ref[:, 1, :4]  # early, transient states: some cells need every tier
     p = ig.broadcast_params(val.params(cp), y.shape[0])
     dt = 1e5 * 3.15576e7
     a = ig.integrate(y, p, dt, net=networks.NET5)

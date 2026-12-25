@@ -119,6 +119,8 @@ jobs:
           pip install "ruff>=0.16"
       - name: ruff check
         run: ruff check .
+      - name: ruff format
+        run: ruff format --check .
 
   full-cpu8:
     # The whole CPU suite in 12 shards balanced by measured cost (tests/tiers.json).

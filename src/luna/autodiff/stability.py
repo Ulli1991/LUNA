@@ -2,6 +2,7 @@
 
 See docs/AUTODIFF.md, "Linear stability".
 """
+
 import math
 
 import numpy as np
@@ -18,11 +19,16 @@ def global_sum(like):
     if not (isinstance(sh, NamedSharding) and sh.mesh.size > 1):
         return jnp.sum
     from luna.utils.shmap import shard_map
+
     axes = []
     for a in sh.spec:
         axes += [] if a is None else ([a] if isinstance(a, str) else list(a))
-    return shard_map(lambda x: jax.lax.psum(jnp.sum(x), tuple(axes)),
-                     mesh=sh.mesh, in_specs=(sh.spec,), out_specs=P())
+    return shard_map(
+        lambda x: jax.lax.psum(jnp.sum(x), tuple(axes)),
+        mesh=sh.mesh,
+        in_specs=(sh.spec,),
+        out_specs=P(),
+    )
 
 
 def chu_norm(U, gamma):
@@ -36,8 +42,9 @@ def chu_norm(U, gamma):
         drho = dU[0]
         dv = (dU[1:-1] - v * drho) / rho
         dp = (gamma - 1.0) * (dU[-1] - jnp.sum(v * dU[1:-1], axis=0) + ke * drho)
-        return jnp.concatenate([(a_rho * drho)[None], a_v * dv,
-                                (a_s * (dp / p - drho / rho))[None]])
+        return jnp.concatenate(
+            [(a_rho * drho)[None], a_v * dv, (a_s * (dp / p - drho / rho))[None]]
+        )
 
     def from_z(z):
         drho = z[0] / a_rho
@@ -53,18 +60,22 @@ def chu_norm(U, gamma):
 def random_like(U, seed=0):
     """Unit-variance normal array with U's shape, dtype and sharding."""
     sh = getattr(U, "sharding", None)
-    gen = jax.jit(lambda k: jax.random.normal(k, U.shape, U.dtype),
-                  out_shardings=sh if isinstance(sh, NamedSharding) else None)
+    gen = jax.jit(
+        lambda k: jax.random.normal(k, U.shape, U.dtype),
+        out_shardings=sh if isinstance(sh, NamedSharding) else None,
+    )
     return gen(jax.random.PRNGKey(seed))
 
 
 def _tangent_map(prop, gamma):
     """B(z; U0, UT) = to_z_T(prop(U0 + from_z_0(z))), M in Chu-norm coordinates."""
+
     # States are arguments, not closure constants, which would be baked into the program.
     def B(z, U0, UT):
         _, from_in = chu_norm(U0, gamma)
         to_out, _ = chu_norm(UT, gamma)
         return to_out(prop(U0 + from_in(z)))
+
     return B
 
 
@@ -118,13 +129,19 @@ def optimal_perturbation(prop, U0, gamma, n_iter=40, rtol=1e-8, seed=0, n_vec=4,
         zero = jnp.zeros_like(z)
         return jax.vjp(f, zero)[1](jax.jvp(f, (zero,), (z,))[1])[0]
 
-    theta, vecs, hist = _subspace_iteration(lambda q: btb(q, U0, UT), U0, n_vec, n_iter,
-                                            rtol, seed, True, log, "svd s^2")
+    theta, vecs, hist = _subspace_iteration(
+        lambda q: btb(q, U0, UT), U0, n_vec, n_iter, rtol, seed, True, log, "svd s^2"
+    )
     sv = np.sqrt(np.abs(theta))
     z_in = vecs[0] / jnp.sqrt(total(vecs[0] ** 2))
     z_out = jvp(z_in, U0, UT) / sv[0]
-    return dict(s=float(sv[0]), singular_values=sv, z_in=z_in, z_out=z_out,
-                history=[float(np.sqrt(h)) for h in hist])
+    return dict(
+        s=float(sv[0]),
+        singular_values=sv,
+        z_in=z_in,
+        z_out=z_out,
+        history=[float(np.sqrt(h)) for h in hist],
+    )
 
 
 def leading_mode(prop, U0, gamma, n_iter=40, rtol=1e-8, seed=0, n_vec=4, log=print):
@@ -137,8 +154,9 @@ def leading_mode(prop, U0, gamma, n_iter=40, rtol=1e-8, seed=0, n_vec=4, log=pri
     def jvp(z, U0, UT):
         return jax.jvp(lambda z: B(z, U0, UT), (jnp.zeros_like(z),), (z,))[1]
 
-    theta, vecs, hist = _subspace_iteration(lambda q: jvp(q, U0, UT), U0, n_vec, n_iter,
-                                            rtol, seed, False, log, "eig |lambda|")
+    theta, vecs, hist = _subspace_iteration(
+        lambda q: jvp(q, U0, UT), U0, n_vec, n_iter, rtol, seed, False, log, "eig |lambda|"
+    )
     z = vecs[0] / jnp.sqrt(total(vecs[0] ** 2))
     return dict(lam=float(np.abs(theta[0])), eigenvalues=theta, z=z, history=hist)
 

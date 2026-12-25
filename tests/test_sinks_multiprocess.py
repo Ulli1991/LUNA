@@ -19,6 +19,7 @@ that forms a sink in the first step, to t_end (a handful of steps):
     equal the 1-process run to round-off; gas + sinks equals the initial gas
     mass to round-off in both
 """
+
 import ast
 import json
 import os
@@ -34,18 +35,24 @@ from tests._sinks_multiprocess_run import L, N, T_END, config
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DRIVER = os.path.join(ROOT, "tests", "_sinks_multiprocess_run.py")
-TIMEOUT = 180          # a run takes ~15 s on the CPU backend; a hang never ends
+TIMEOUT = 180  # a run takes ~15 s on the CPU backend; a hang never ends
 RTOL = 1e-12
 
 
 def _env(n_dev, n_proc, rank, port):
     env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
-    env.update(JAX_PLATFORMS="cpu", PYTHONUNBUFFERED="1",
-               XLA_FLAGS=f"--xla_force_host_platform_device_count={n_dev}",
-               SLURM_NTASKS=str(n_proc), SLURM_PROCID=str(rank),
-               JAX_COORDINATOR_ADDRESS=f"127.0.0.1:{port}")
+    env.update(
+        JAX_PLATFORMS="cpu",
+        PYTHONUNBUFFERED="1",
+        XLA_FLAGS=f"--xla_force_host_platform_device_count={n_dev}",
+        SLURM_NTASKS=str(n_proc),
+        SLURM_PROCID=str(rank),
+        JAX_COORDINATOR_ADDRESS=f"127.0.0.1:{port}",
+    )
     env["PYTHONPATH"] = os.pathsep.join(
-        [os.path.join(ROOT, "src"), ROOT] + [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p])
+        [os.path.join(ROOT, "src"), ROOT]
+        + [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
+    )
     return env
 
 
@@ -60,6 +67,7 @@ def _write_ic(d, centre):
     P = 0.1: the global potential minimum sits at `centre`."""
     from luna.ic_generation.ic import resolve
     from luna.ic_generation.ic_file import _fingerprint
+
     os.makedirs(d, exist_ok=True)
     x = (np.arange(N) + 0.5) * (L / N)
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
@@ -78,11 +86,27 @@ def _run(n_proc, n_dev, ic, out, rules="luna"):
     """Launch the driver on `n_proc` processes; rank 0's RESULT, or a failure
     with every rank's output tail (a hang: its stack) if any rank fails or hangs."""
     port = _free_port()
-    args = [sys.executable, DRIVER, f"ic_dir={ic}", f"output_dir={out}", "mesh=2,1,1", f"rules={rules}",
-            f"dump_after={TIMEOUT - 30}"]
-    procs = [subprocess.Popen(args, cwd=ROOT, env=_env(n_dev, n_proc, r, port),
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                              start_new_session=True) for r in range(n_proc)]
+    args = [
+        sys.executable,
+        DRIVER,
+        f"ic_dir={ic}",
+        f"output_dir={out}",
+        "mesh=2,1,1",
+        f"rules={rules}",
+        f"dump_after={TIMEOUT - 30}",
+    ]
+    procs = [
+        subprocess.Popen(
+            args,
+            cwd=ROOT,
+            env=_env(n_dev, n_proc, r, port),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            start_new_session=True,
+        )
+        for r in range(n_proc)
+    ]
     outs, hung = [], False
     for p in procs:
         try:
@@ -93,21 +117,23 @@ def _run(n_proc, n_dev, ic, out, rules="luna"):
                 if q.poll() is None:
                     os.killpg(q.pid, signal.SIGKILL)
             outs.append(p.communicate()[0])
-    tails = "\n".join(f"--- rank {r} (rc {p.returncode}) ---\n{o[-4000:]}"
-                      for r, (p, o) in enumerate(zip(procs, outs)))
+    tails = "\n".join(
+        f"--- rank {r} (rc {p.returncode}) ---\n{o[-4000:]}"
+        for r, (p, o) in enumerate(zip(procs, outs))
+    )
     if hung:
         pytest.fail(f"{n_proc}-process sink run hung (> {TIMEOUT} s):\n{tails}")
     for p in procs:
         assert p.returncode == 0, f"a rank failed:\n{tails}"
     line = next((ln for ln in outs[0].splitlines() if ln.startswith("RESULT ")), None)
     assert line is not None, f"no RESULT line:\n{tails}"
-    res = ast.literal_eval(line[len("RESULT "):])
+    res = ast.literal_eval(line[len("RESULT ") :])
     res["programs"] = []
     for r, o in enumerate(outs):
         tag = f"PROGRAMS {r} "
         got = [ln for ln in o.splitlines() if ln.startswith(tag)]
         assert len(got) == 1, f"no {tag}line:\n{tails}"
-        res["programs"].append(ast.literal_eval(got[0][len(tag):]))
+        res["programs"].append(ast.literal_eval(got[0][len(tag) :]))
     return res
 
 
@@ -117,8 +143,9 @@ def _run(n_proc, n_dev, ic, out, rules="luna"):
 # processes (psum/pmax of the windows, the candidates gathered), so every rank
 # has to compile the same programs here too
 @pytest.mark.parametrize("rules", ["luna", "flash"])
-@pytest.mark.parametrize("centre", [(0.26, 0.41, 0.59), (0.51, 0.41, 0.59)],
-                         ids=["rank0-only", "on-seam"])
+@pytest.mark.parametrize(
+    "centre", [(0.26, 0.41, 0.59), (0.51, 0.41, 0.59)], ids=["rank0-only", "on-seam"]
+)
 def test_sinks_two_processes_equal_one(centre, rules, tmp_path):
     ic = str(tmp_path / "ic")
     m0 = _write_ic(ic, centre)
@@ -131,7 +158,7 @@ def test_sinks_two_processes_equal_one(centre, rules, tmp_path):
     # a sink formed, and the run reached t_end
     assert one["n_sinks"] >= 1 and one["snap"] == "sinks_001.npz", one
     assert one["t"] == pytest.approx(T_END, rel=1e-12)
-    if centre[0] < 0.5:                             # and stayed in rank 0's block
+    if centre[0] < 0.5:  # and stayed in rank 0's block
         x = np.array(one["pos"])[np.array(one["active"]) > 0.5, 0]
         assert ((x > 4.0 / N) & (x < 0.5 - 4.0 / N)).all(), x
     # mass: gas + sinks is the initial gas, in each run
@@ -139,13 +166,19 @@ def test_sinks_two_processes_equal_one(centre, rules, tmp_path):
         assert (r["m_gas"] + r["m_sinks"]) == pytest.approx(m0, rel=RTOL, abs=0.0)
     # the same programs over both processes, in the same order, on each rank
     p0, p1 = two["programs"]
-    assert p0 and p0 == p1, ("ranks compiled different multi-process programs:\n"
-                             f"rank 0: {p0}\nrank 1: {p1}")
+    assert p0 and p0 == p1, (
+        f"ranks compiled different multi-process programs:\nrank 0: {p0}\nrank 1: {p1}"
+    )
     # 2 processes == 1 process
     assert two["n_steps"] == one["n_steps"] and two["snap"] == one["snap"]
     assert two["n_sinks"] == one["n_sinks"]
     assert two["active"] == one["active"]
     np.testing.assert_allclose(two["m_gas"], one["m_gas"], rtol=RTOL, atol=0.0)
     for k in ("mass", "pos", "vel"):
-        np.testing.assert_allclose(np.array(two[k]), np.array(one[k]), rtol=RTOL,
-                                   atol=RTOL * max(1.0, np.abs(one[k]).max()), err_msg=k)
+        np.testing.assert_allclose(
+            np.array(two[k]),
+            np.array(one[k]),
+            rtol=RTOL,
+            atol=RTOL * max(1.0, np.abs(one[k]).max()),
+            err_msg=k,
+        )

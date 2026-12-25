@@ -14,6 +14,7 @@ m = 1 (a drift of the blast centre) and m = 4 (grid orientation) Fourier amplitu
 m = 4 of the peak; L1(rho) / rho2 in the band BAND R_s. The estimator's own lattice floor is measured on an
 exactly isotropic field (`synthetic`). 3D: 48 equal-area wedges, minmod, on the GPU.
 Bounds, jobs, hardware: docs/TEST_PLAN.md (off-axis Sedov)."""
+
 import functools
 import math
 
@@ -23,12 +24,12 @@ import pytest
 from luna.hydro import exact_sedov as se
 from tests._helpers import accuracy_cfg, check, evolve, gpu_only
 
-G, RHO0, P_BG, E0, T = 1.4, 1.0, 1e-5, 1.0, 0.09     # R_s(T) = 0.301
-SIGMA = 0.004                                       # Gaussian width of the deposit
-XC_OFF = (0.4637, 0.5219, 0.5147)                   # off every grid point at every N (2D: x, y)
-XC_ON = (0.5, 0.5, 0.5)                                # the box centre: a cell corner, grid-symmetric
-NA = 32                                             # angle wedges
-BAND = (0.4, 1.2)                                   # L1 band in r / R_s
+G, RHO0, P_BG, E0, T = 1.4, 1.0, 1e-5, 1.0, 0.09  # R_s(T) = 0.301
+SIGMA = 0.004  # Gaussian width of the deposit
+XC_OFF = (0.4637, 0.5219, 0.5147)  # off every grid point at every N (2D: x, y)
+XC_ON = (0.5, 0.5, 0.5)  # the box centre: a cell corner, grid-symmetric
+NA = 32  # angle wedges
+BAND = (0.4, 1.2)  # L1 band in r / R_s
 LIMITERS = {0: "minmod", 1: "mc", 2: "vanleer"}
 
 
@@ -40,7 +41,7 @@ def initial(n, xc, ndim=2):
         phi = np.array([0.5 * math.erf((e - c) / (math.sqrt(2.0) * SIGMA)) for e in edges])
         d = np.diff(phi)
         w.append(d / d.sum())
-    e = E0 * functools.reduce(np.multiply.outer, w) * n ** ndim
+    e = E0 * functools.reduce(np.multiply.outer, w) * n**ndim
     rho = np.full(e.shape, RHO0)
     return np.stack([rho] + [np.zeros_like(rho)] * ndim + [P_BG / (G - 1.0) + e])
 
@@ -48,8 +49,15 @@ def initial(n, xc, ndim=2):
 def cfg_for(n, limiter=0, ndim=2):
     """The run's config: periodic unit box, HLLC, PLM with `limiter`, FP64 (the test's precision)."""
     grid = dict(Nx=n, Ny=n, Nz=n if ndim == 3 else 1)
-    return accuracy_cfg(test_problem="Sedov-Blast-3D" if ndim == 3 else "Gresho-Vortex-2D", SPATIAL_DIMENSION=ndim,
-                        BOUNDARY=0, gamma=G, LIMITER=limiter, t_end=T, **grid)
+    return accuracy_cfg(
+        test_problem="Sedov-Blast-3D" if ndim == 3 else "Gresho-Vortex-2D",
+        SPATIAL_DIMENSION=ndim,
+        BOUNDARY=0,
+        gamma=G,
+        LIMITER=limiter,
+        t_end=T,
+        **grid,
+    )
 
 
 def coords(n, xc, ndim=2):
@@ -133,7 +141,7 @@ def synthetic(n, xc, ndim=2, width=1.5):
     s = width / 0.02
     ker = np.exp(-0.5 * (np.arange(-int(5 * s), int(5 * s) + 1) / s) ** 2)
     pad = np.concatenate([prof[::-1], prof, np.full(ker.size, RHO0)])
-    sm = np.convolve(pad, ker / ker.sum(), mode="same")[prof.size:2 * prof.size]
+    sm = np.convolve(pad, ker / ker.sum(), mode="same")[prof.size : 2 * prof.size]
     r, _ = coords(n, xc, ndim)
     return np.interp(r, rr, sm, right=RHO0)[None]
 
@@ -150,8 +158,10 @@ def run(n, limiter=0, on_centre=False, ndim=2):
     """The metrics at T (cached)."""
     U, steps, xc = end_state(n, limiter, on_centre, ndim)
     m = analyse(U, n, xc, ndim)
-    print(f"MEASURED sedov-offaxis {ndim}D N={n} {LIMITERS[limiter]} {'on' if on_centre else 'off'}-centre "
-          f"steps={steps} " + " ".join(f"{a}={b:.6g}" for a, b in m.items()))
+    print(
+        f"MEASURED sedov-offaxis {ndim}D N={n} {LIMITERS[limiter]} {'on' if on_centre else 'off'}-centre "
+        f"steps={steps} " + " ".join(f"{a}={b:.6g}" for a, b in m.items())
+    )
     return m
 
 
@@ -169,37 +179,52 @@ MEAS_CPU = {
 }
 GPU_NS = (256, 512, 1024, 2048)
 MEAS_GPU = {
-    (0, False): {256: (0.983, 7.03e-4, 0.0228, 0.0139, 0.0373, 0.0318, 0.0229),
-                 512: (1.001, 4.09e-4, 0.0177, 0.00232, 0.0819, 0.0251, 0.0137),
-                 1024: (0.998, 4.04e-4, 0.0116, 0.00547, 0.174, 0.0164, 0.00766),
-                 2048: (0.951, 2.31e-4, 0.00997, 0.00667, 0.196, 0.0137, 0.00407)},
-    (0, True): {256: (0.999, 6.65e-4, 0.0236, 0.0, 0.0318, 0.0333, 0.0228),
-                512: (1.009, 1.77e-4, 0.0176, 0.0, 0.0330, 0.0248, 0.0136),
-                1024: (1.017, 4.34e-4, 0.0118, 0.0, 0.186, 0.0167, 0.00760),
-                2048: (0.939, 2.09e-4, 0.00794, 0.0, 0.180, 0.0112, 0.00401)},
-    (1, False): {256: (0.770, 8.86e-4, 0.0212, 0.0325, 0.0193, 0.0294, 0.0194),
-                 512: (0.748, 2.97e-4, 0.0142, 0.0101, 0.0586, 0.0200, 0.0110),
-                 1024: (0.689, 2.07e-4, 0.0110, 0.00504, 0.0764, 0.0152, 0.00582),
-                 2048: (0.593, 8.39e-5, 0.00864, 0.00293, 0.0112, 0.0117, 0.00286)},
-    (1, True): {256: (0.796, 8.18e-4, 0.0205, 0.0, 0.00268, 0.0284, 0.0195),
-                512: (0.752, 2.58e-4, 0.0135, 0.0, 0.0506, 0.0190, 0.0111),
-                1024: (0.688, 1.45e-4, 0.00939, 0.0, 0.0551, 0.0133, 0.00587),
-                2048: (0.591, 7.19e-5, 0.00672, 0.0, 0.00817, 0.00939, 0.00283)},
-    (2, False): {256: (0.824, 8.60e-4, 0.0214, 0.0266, 0.0421, 0.0298, 0.0203),
-                 512: (0.811, 4.09e-4, 0.0153, 0.00794, 0.0861, 0.0215, 0.0118),
-                 1024: (0.773, 3.46e-4, 0.0108, 0.00219, 0.148, 0.0151, 0.00631),
-                 2048: (0.686, 9.58e-5, 0.00853, 0.00493, 0.0711, 0.0115, 0.00318)},
-    (2, True): {256: (0.847, 7.43e-4, 0.0210, 0.0, 0.0221, 0.0293, 0.0203),
-                512: (0.814, 3.14e-4, 0.0145, 0.0, 0.0669, 0.0205, 0.0118),
-                1024: (0.778, 3.23e-4, 0.00956, 0.0, 0.141, 0.0135, 0.00632),
-                2048: (0.694, 1.13e-4, 0.00781, 0.0, 0.0916, 0.0108, 0.00318)},
+    (0, False): {
+        256: (0.983, 7.03e-4, 0.0228, 0.0139, 0.0373, 0.0318, 0.0229),
+        512: (1.001, 4.09e-4, 0.0177, 0.00232, 0.0819, 0.0251, 0.0137),
+        1024: (0.998, 4.04e-4, 0.0116, 0.00547, 0.174, 0.0164, 0.00766),
+        2048: (0.951, 2.31e-4, 0.00997, 0.00667, 0.196, 0.0137, 0.00407),
+    },
+    (0, True): {
+        256: (0.999, 6.65e-4, 0.0236, 0.0, 0.0318, 0.0333, 0.0228),
+        512: (1.009, 1.77e-4, 0.0176, 0.0, 0.0330, 0.0248, 0.0136),
+        1024: (1.017, 4.34e-4, 0.0118, 0.0, 0.186, 0.0167, 0.00760),
+        2048: (0.939, 2.09e-4, 0.00794, 0.0, 0.180, 0.0112, 0.00401),
+    },
+    (1, False): {
+        256: (0.770, 8.86e-4, 0.0212, 0.0325, 0.0193, 0.0294, 0.0194),
+        512: (0.748, 2.97e-4, 0.0142, 0.0101, 0.0586, 0.0200, 0.0110),
+        1024: (0.689, 2.07e-4, 0.0110, 0.00504, 0.0764, 0.0152, 0.00582),
+        2048: (0.593, 8.39e-5, 0.00864, 0.00293, 0.0112, 0.0117, 0.00286),
+    },
+    (1, True): {
+        256: (0.796, 8.18e-4, 0.0205, 0.0, 0.00268, 0.0284, 0.0195),
+        512: (0.752, 2.58e-4, 0.0135, 0.0, 0.0506, 0.0190, 0.0111),
+        1024: (0.688, 1.45e-4, 0.00939, 0.0, 0.0551, 0.0133, 0.00587),
+        2048: (0.591, 7.19e-5, 0.00672, 0.0, 0.00817, 0.00939, 0.00283),
+    },
+    (2, False): {
+        256: (0.824, 8.60e-4, 0.0214, 0.0266, 0.0421, 0.0298, 0.0203),
+        512: (0.811, 4.09e-4, 0.0153, 0.00794, 0.0861, 0.0215, 0.0118),
+        1024: (0.773, 3.46e-4, 0.0108, 0.00219, 0.148, 0.0151, 0.00631),
+        2048: (0.686, 9.58e-5, 0.00853, 0.00493, 0.0711, 0.0115, 0.00318),
+    },
+    (2, True): {
+        256: (0.847, 7.43e-4, 0.0210, 0.0, 0.0221, 0.0293, 0.0203),
+        512: (0.814, 3.14e-4, 0.0145, 0.0, 0.0669, 0.0205, 0.0118),
+        1024: (0.778, 3.23e-4, 0.00956, 0.0, 0.141, 0.0135, 0.00632),
+        2048: (0.694, 1.13e-4, 0.00781, 0.0, 0.0916, 0.0108, 0.00318),
+    },
 }
 # L1 order over GPU_NS, measured off / on: minmod 0.831 / 0.837, MC 0.921 / 0.926, van Leer 0.893 / 0.892
 ORDER_LO = {0: 0.78, 1: 0.87, 2: 0.84}
-L1_COST = 1.03          # L1 off-centre / on-centre at every GPU N; measured max 1.016 (minmod 2048)
+L1_COST = 1.03  # L1 off-centre / on-centre at every GPU N; measured max 1.016 (minmod 2048)
 # 3D minmod (dR, sR, sP, L1): 128^3 off / on, 256^3 off (on, recorded: 1.071, 8.01e-4, 0.0154, 0.0217)
-MEAS_3D = {(128, False): (1.001, 1.24e-3, 0.0204, 0.0327), (128, True): (1.003, 1.12e-3, 0.0194, 0.0326),
-           (256, False): (1.073, 8.93e-4, 0.0176, 0.0216)}
+MEAS_3D = {
+    (128, False): (1.001, 1.24e-3, 0.0204, 0.0327),
+    (128, True): (1.003, 1.12e-3, 0.0194, 0.0326),
+    (256, False): (1.073, 8.93e-4, 0.0176, 0.0216),
+}
 # Estimator floor: analyse() of synthetic() at 2048^2, (sR, m1, m4) off / on centre, measured
 FLOOR = {False: (1.52e-5, 0.00640, 0.00264), True: (1.74e-5, 0.0, 0.00734)}
 
@@ -218,7 +243,11 @@ def check_metrics(tag, m, meas, on_centre, keys=KEYS):
 @pytest.mark.parametrize("gamma, alpha", [(1.4, 0.9840), (5.0 / 3.0, 0.5643)])
 def test_exact_sedov_cylindrical_alpha(gamma, alpha):
     """The closed form's cylindrical (j = 2) alpha against Kamm & Timmes 2007 (LA-UR-07-2849)."""
-    check(f"Sedov j=2 alpha gamma={gamma:.4f} rel err", abs(se.sedov_alpha(gamma, 2) - alpha) / alpha, 2e-4)
+    check(
+        f"Sedov j=2 alpha gamma={gamma:.4f} rel err",
+        abs(se.sedov_alpha(gamma, 2) - alpha) / alpha,
+        2e-4,
+    )
 
 
 @pytest.mark.parametrize("on_centre", [False, True], ids=["off", "on"])
@@ -244,8 +273,12 @@ def test_sedov_offaxis_cpu(on_centre):
     """N = 64, minmod: shock radius, scatter over angle, L1; mass, energy, momentum to round-off (in evolve);
     on the box centre the m = 1 mode is round-off (mirror symmetry)."""
     m = run(CPU_N, 0, on_centre)
-    check_metrics(f"sedov-offaxis 2D N={CPU_N} minmod {'on' if on_centre else 'off'}", m,
-                  MEAS_CPU[0, on_centre], on_centre)
+    check_metrics(
+        f"sedov-offaxis 2D N={CPU_N} minmod {'on' if on_centre else 'off'}",
+        m,
+        MEAS_CPU[0, on_centre],
+        on_centre,
+    )
 
 
 def test_bound_catches_a_wrong_energy():
@@ -255,13 +288,18 @@ def test_bound_catches_a_wrong_energy():
     U[-1] = P_BG / (G - 1.0) + 1.05 * (U[-1] - P_BG / (G - 1.0))
     m = analyse(evolve(cfg_for(CPU_N), U, T)[0], CPU_N, xc)
     print(f"MEASURED sedov-offaxis teeth 1.05 E0 N={CPU_N}: dR={m['dR']:.4g} L1={m['L1']:.4g}")
-    check(f"sedov-offaxis teeth 1.05 E0 |dR - {MEAS_CPU[0, False][0]}| (cells)", abs(m["dR"] - MEAS_CPU[0, False][0]),
-          DR_TOL, lower=True)
+    check(
+        f"sedov-offaxis teeth 1.05 E0 |dR - {MEAS_CPU[0, False][0]}| (cells)",
+        abs(m["dR"] - MEAS_CPU[0, False][0]),
+        DR_TOL,
+        lower=True,
+    )
 
 
 def test_sedov_offaxis_sharded():
     """The off-centre N = 64 run on a (2, 4) mesh is bitwise the one-device run."""
     import jax
+
     if len(jax.devices()) < 8:
         pytest.skip("needs 8 devices (CPU: --xla_force_host_platform_device_count=8)")
     one = end_state(CPU_N)[0]
@@ -286,8 +324,10 @@ def test_sedov_offaxis_ladder_gpu(limiter):
         check(f"{tag} L1 order", order, ORDER_LO[limiter], lower=True)
     for n in GPU_NS:
         off, on = out[n, False], out[n, True]
-        print(f"MEASURED sedov-offaxis 2D {name} N={n} off/on: sR {off['sR'] / on['sR']:.3f} "
-              f"m4 {off['m4'] / on['m4']:.3f} L1 {off['L1'] / on['L1']:.4f}")
+        print(
+            f"MEASURED sedov-offaxis 2D {name} N={n} off/on: sR {off['sR'] / on['sR']:.3f} "
+            f"m4 {off['m4'] / on['m4']:.3f} L1 {off['L1'] / on['L1']:.4f}"
+        )
         check(f"sedov-offaxis 2D {name} N={n} L1 off / on", off["L1"] / on["L1"], L1_COST)
 
 
@@ -295,5 +335,10 @@ def test_sedov_offaxis_ladder_gpu(limiter):
 def test_sedov_offaxis_3d_gpu():
     """3D, minmod: 128^3 off and on centre, 256^3 off centre (48 equal-area wedges)."""
     for (n, on), meas in MEAS_3D.items():
-        check_metrics(f"sedov-offaxis 3D N={n} minmod {'on' if on else 'off'}", run(n, 0, on, 3), meas, on,
-                      keys=("dR", "sR", "sP", "L1"))
+        check_metrics(
+            f"sedov-offaxis 3D N={n} minmod {'on' if on else 'off'}",
+            run(n, 0, on, 3),
+            meas,
+            on,
+            keys=("dR", "sR", "sP", "L1"),
+        )

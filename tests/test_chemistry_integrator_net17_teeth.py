@@ -1,4 +1,5 @@
 """The stiff integrator driving network 17: teeth on the DVODE trajectories."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np

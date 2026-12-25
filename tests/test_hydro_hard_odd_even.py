@@ -1,6 +1,7 @@
 """Odd-even decoupling, Liska & Wendroff 2003 sec. 4.9: the Woodward-Colella blast on a thin 2D strip.
 
 LW run reflective x, periodic y; for y-uniform data reflective y is the same, so BOUNDARY=2 throughout."""
+
 import numpy as np
 import pytest
 
@@ -12,13 +13,35 @@ N, NY, T = 1024, 16, 0.038
 
 def strip(n, ny, solver):
     """Config and y-uniform IC of the WC blast on (0, 1) x (0, ny/n): square cells."""
-    cfg = accuracy_cfg(test_problem="Woodward-Colella", SPATIAL_DIMENSION=2, Nx=n, Ny=ny, Lx=1.0,
-                       Ly=ny / n, BOUNDARY=2, gamma=1.4, riemann_solver=solver)
-    one = accuracy_cfg(test_problem="Woodward-Colella", SPATIAL_DIMENSION=1, Nx=n, Lx=1.0,
-                       BOUNDARY=2, gamma=1.4, riemann_solver=solver)
+    cfg = accuracy_cfg(
+        test_problem="Woodward-Colella",
+        SPATIAL_DIMENSION=2,
+        Nx=n,
+        Ny=ny,
+        Lx=1.0,
+        Ly=ny / n,
+        BOUNDARY=2,
+        gamma=1.4,
+        riemann_solver=solver,
+    )
+    one = accuracy_cfg(
+        test_problem="Woodward-Colella",
+        SPATIAL_DIMENSION=1,
+        Nx=n,
+        Lx=1.0,
+        BOUNDARY=2,
+        gamma=1.4,
+        riemann_solver=solver,
+    )
     U1 = np.asarray(wc.woodward_colella(one))
-    U2 = np.stack([np.repeat(U1[0][:, None], ny, 1), np.repeat(U1[1][:, None], ny, 1),
-                   np.zeros((n, ny)), np.repeat(U1[2][:, None], ny, 1)])
+    U2 = np.stack(
+        [
+            np.repeat(U1[0][:, None], ny, 1),
+            np.repeat(U1[1][:, None], ny, 1),
+            np.zeros((n, ny)),
+            np.repeat(U1[2][:, None], ny, 1),
+        ]
+    )
     return cfg, one, U1, U2
 
 

@@ -15,6 +15,7 @@ bitwise bound means anything. Plus mass and energy, the diagonal jet at LW's 400
 - Regression only: against LUNA's own 6400^2 MC reference (tools/implosion_reference.py), and the late-time L1 against
   LUNA's 2048^2 (no AthenaK late reference: the late flow is not converged).
 Bounds, jobs and the CPU FMA finding: docs/TEST_PLAN.md (A10)."""
+
 import functools
 
 import jax
@@ -27,31 +28,61 @@ from tests._helpers import accuracy_cfg, check, evolve, evolve_staged, gpu_only
 
 G, L = 1.4, 0.3
 T_EARLY, T_LATE = 0.045, 2.5
-SCHEMES = {"hllc-minmod": ("hllc", 0), "hllc-mc": ("hllc", 1), "hllc-vl": ("hllc", 2),
-           "hll-minmod": ("hll", 0), "hll-mc": ("hll", 1), "hll-vl": ("hll", 2)}
+SCHEMES = {
+    "hllc-minmod": ("hllc", 0),
+    "hllc-mc": ("hllc", 1),
+    "hllc-vl": ("hllc", 2),
+    "hll-minmod": ("hll", 0),
+    "hll-mc": ("hll", 1),
+    "hll-vl": ("hll", 2),
+}
 REF = reference_path("luna/lw_implosion/lw_implosion_mc.npz")
 CPU = jax.default_backend() == "cpu"
 # XLA CPU contracts a*b + c*d into fma(a, b, c*d): the x and y terms of a cell are rounded differently, so the
 # mirror cell differs in the last bit (exactly 0 with --xla_cpu_max_isa=AVX, which has no FMA; TEST_PLAN A10).
-CPU_FMA = pytest.mark.xfail(CPU, strict=True, reason="XLA CPU FMA contraction breaks x <-> y bitwise symmetry "
-                            "(~1e-15 FP64, ~1e-6 FP32); exact on the GPU and on CPU without FMA")
-SYM_ROUNDOFF = {"fp64": 1e-14, "fp32": 5e-6}   # CPU N=64 to t=0.5, measured max 4.0e-15 / 2.15e-6 (FP32)
-CONSERVE = 1e-15                                # |dM|/M, |dE|/E; measured max 3.3e-16 (GPU, CPU)
+CPU_FMA = pytest.mark.xfail(
+    CPU,
+    strict=True,
+    reason="XLA CPU FMA contraction breaks x <-> y bitwise symmetry "
+    "(~1e-15 FP64, ~1e-6 FP32); exact on the GPU and on CPU without FMA",
+)
+SYM_ROUNDOFF = {
+    "fp64": 1e-14,
+    "fp32": 5e-6,
+}  # CPU N=64 to t=0.5, measured max 4.0e-15 / 2.15e-6 (FP32)
+CONSERVE = 1e-15  # |dM|/M, |dE|/E; measured max 3.3e-16 (GPU, CPU)
 
 
 def cfg_for(n, scheme, nz=None, **kw):
     """The implosion's config on n x n cells (a z-uniform n x n x nz slab if nz)."""
     solver, limiter = SCHEMES[scheme]
     grid = dict(SPATIAL_DIMENSION=3, Nz=nz, Lz=L * nz / n) if nz else dict(SPATIAL_DIMENSION=2)
-    return accuracy_cfg(test_problem="LW-Implosion", Nx=n, Ny=n, Lx=L, Ly=L, BOUNDARY=2, gamma=G,
-                        riemann_solver=solver, LIMITER=limiter, **grid, **kw)
+    return accuracy_cfg(
+        test_problem="LW-Implosion",
+        Nx=n,
+        Ny=n,
+        Lx=L,
+        Ly=L,
+        BOUNDARY=2,
+        gamma=G,
+        riemann_solver=solver,
+        LIMITER=limiter,
+        **grid,
+        **kw,
+    )
 
 
 def initial(n, nz=None):
     """The exact cell-average IC (4, n, n), or the z-uniform slab (5, n, n, nz)."""
     from luna.ic_generation.ic import initial_conditions
-    U = np.array(initial_conditions(accuracy_cfg(test_problem="LW-Implosion", SPATIAL_DIMENSION=2, Nx=n,
-                                                   Ny=n, Lx=L, Ly=L, gamma=G)))
+
+    U = np.array(
+        initial_conditions(
+            accuracy_cfg(
+                test_problem="LW-Implosion", SPATIAL_DIMENSION=2, Nx=n, Ny=n, Lx=L, Ly=L, gamma=G
+            )
+        )
+    )
     if not nz:
         return U
     U = np.repeat(U[..., None], nz, -1)
@@ -61,8 +92,10 @@ def initial(n, nz=None):
 def asym(U):
     """max |q - q^T| over rho, m_x <-> m_y, (m_z), E: x <-> y mirror error, 0 for an exactly symmetric state."""
     U = np.asarray(U)
-    T = lambda a: np.swapaxes(a, 0, 1)                    # noqa: E731
-    pairs = [(U[0], U[0]), (U[1], U[2]), (U[-1], U[-1])] + ([(U[3], U[3])] if U.shape[0] == 5 else [])
+    T = lambda a: np.swapaxes(a, 0, 1)  # noqa: E731
+    pairs = [(U[0], U[0]), (U[1], U[2]), (U[-1], U[-1])] + (
+        [(U[3], U[3])] if U.shape[0] == 5 else []
+    )
     return max(float(np.abs(a - T(b)).max()) for a, b in pairs)
 
 
@@ -90,13 +123,30 @@ def block(a, m):
 def reference():
     """{'early': rho (800, 800) at T_EARLY, 'late': rho (256, 256) at T_LATE} after checking what they are."""
     from tools.implosion_reference import untri
+
     with np.load(REF) as z:
-        assert str(z["problem"]) == "LW-Implosion" and float(z["gamma"]) == G and float(z["box"]) == L
-        assert int(z["boundary"]) == 2 and str(z["riemann_solver"]) == "hllc" and int(z["limiter"]) == 1
-        assert str(z["precision"]) == "fp64" and float(z["early_t"]) == T_EARLY and float(z["late_t"]) == T_LATE
-        check("implosion reference early self-convergence L1(rho)", float(z["early_self_l1_rho"]), REF_SELF_L1[0])
-        print(f"MEASURED implosion reference late self-difference L1(rho) = {float(z['late_self_l1_rho']):.6e} "
-              "(recorded, not bounded)")
+        assert (
+            str(z["problem"]) == "LW-Implosion" and float(z["gamma"]) == G and float(z["box"]) == L
+        )
+        assert (
+            int(z["boundary"]) == 2
+            and str(z["riemann_solver"]) == "hllc"
+            and int(z["limiter"]) == 1
+        )
+        assert (
+            str(z["precision"]) == "fp64"
+            and float(z["early_t"]) == T_EARLY
+            and float(z["late_t"]) == T_LATE
+        )
+        check(
+            "implosion reference early self-convergence L1(rho)",
+            float(z["early_self_l1_rho"]),
+            REF_SELF_L1[0],
+        )
+        print(
+            f"MEASURED implosion reference late self-difference L1(rho) = {float(z['late_self_l1_rho']):.6e} "
+            "(recorded, not bounded)"
+        )
         return {k: untri(np.asarray(z[f"{k}_rho"], np.float64)) for k in ("early", "late")}
 
 
@@ -110,7 +160,9 @@ def early_errors(n, scheme, ref=None, **kw):
 def late_l1(n, scheme):
     """L1(rho) at T_LATE against the reference, both averaged onto min(n, 256)^2 cells."""
     m = min(n, 256)
-    return float(np.abs(block(run(n, scheme, TIMES_SYM)[-1][0], m) - block(reference()["late"], m)).mean())
+    return float(
+        np.abs(block(run(n, scheme, TIMES_SYM)[-1][0], m) - block(reference()["late"], m)).mean()
+    )
 
 
 # Measured diagonal profiles at t = 2.5 (128..1024^2): the background between the core and the reflected-shock
@@ -133,6 +185,7 @@ NS_FAST, TIMES_FAST = 64, (T_EARLY, 0.5)
 def test_initial_state_is_the_cell_average():
     """Exact cell averages: symmetric, N^2/8 cells inside, the half cells, restriction to N/2, luna_ic round trip."""
     from tools import luna_ic
+
     U, U2 = initial(64), initial(128)
     check("implosion IC asymmetry", asym(U), 0.0)
     f = (1.0 - U[0]) / (1.0 - 0.125)
@@ -140,8 +193,16 @@ def test_initial_state_is_the_cell_average():
     i = np.arange(64)
     half = (i[:, None] + i[None, :]) == 31
     check("implosion IC half cells |rho - 0.5625|", float(np.abs(U[0][half] - 0.5625).max()), 0.0)
-    check("implosion IC |block(2N) - N|", float(np.abs(U2.reshape(4, 64, 2, 64, 2).mean((2, 4)) - U).max()), 1e-15)
-    check("implosion IC luna_ic round trip", float(np.abs(luna_ic.from_luna5(luna_ic.to_luna5(U), 2) - U).max()), 0.0)
+    check(
+        "implosion IC |block(2N) - N|",
+        float(np.abs(U2.reshape(4, 64, 2, 64, 2).mean((2, 4)) - U).max()),
+        1e-15,
+    )
+    check(
+        "implosion IC luna_ic round trip",
+        float(np.abs(luna_ic.from_luna5(luna_ic.to_luna5(U), 2) - U).max()),
+        0.0,
+    )
 
 
 @CPU_FMA
@@ -185,13 +246,20 @@ def test_symmetry_is_exact_mixed(scheme):
     """recon32 (3-D only): the z-uniform 64 x 64 x 4 slab stays z-uniform and x <-> y symmetric."""
     for t, U in zip(TIMES_FAST, run(NS_FAST, scheme, TIMES_FAST, nz=4, hydro_recon32=True)):
         check(f"implosion mixed slab {scheme} t={t} asymmetry", asym(U), 0.0)
-        check(f"implosion mixed slab {scheme} t={t} z spread", float(np.abs(U - U[..., :1]).max()), 0.0)
+        check(
+            f"implosion mixed slab {scheme} t={t} z spread",
+            float(np.abs(U - U[..., :1]).max()),
+            0.0,
+        )
 
 
 def test_production_loop_is_the_test_loop():
     """evolve_staged (assemble, timestep, step) equals evolve bitwise, so its symmetry is the step's."""
-    for t, a, b in zip(TIMES_FAST, evolve_staged(cfg_for(NS_FAST, "hllc-mc"), initial(NS_FAST), TIMES_FAST),
-                       run(NS_FAST, "hllc-mc", TIMES_FAST)):
+    for t, a, b in zip(
+        TIMES_FAST,
+        evolve_staged(cfg_for(NS_FAST, "hllc-mc"), initial(NS_FAST), TIMES_FAST),
+        run(NS_FAST, "hllc-mc", TIMES_FAST),
+    ):
         check(f"implosion staged - evolve t={t}", float(np.abs(a - b).max()), 0.0)
 
 
@@ -203,7 +271,11 @@ def test_sharded_equals_one_device(mesh):
     n, times = (NS_FAST, TIMES_FAST) if CPU else (400, (T_EARLY, 0.5, T_LATE))
     for sc in ("hllc-mc", "hll-minmod"):
         for t, a, b in zip(times, run(n, sc, times, mesh_shape=mesh), run(n, sc, times)):
-            check(f"implosion {sc} N={n} mesh {mesh} - one device t={t}", float(np.abs(a - b).max()), 0.0)
+            check(
+                f"implosion {sc} N={n} mesh {mesh} - one device t={t}",
+                float(np.abs(a - b).max()),
+                0.0,
+            )
 
 
 def test_symmetry_check_sees_shifted_coordinates():
@@ -228,7 +300,7 @@ def test_symmetry_check_sees_a_seed_above_cpu_roundoff():
 
 
 # ---------------------------------------------------------------- GPU tier
-NS_SYM, TIMES_SYM = 400, (T_EARLY, 0.5, T_LATE)          # LW's grid and times
+NS_SYM, TIMES_SYM = 400, (T_EARLY, 0.5, T_LATE)  # LW's grid and times
 
 
 @gpu_only
@@ -259,18 +331,27 @@ MODES = [pytest.param(m, marks=pytest.mark.precision(m)) for m in ("fp64", "fp32
 def test_pallas_kernel_is_symmetric(mode, scheme, monkeypatch):
     """The Pallas kernel (3-D, minmod) on a 128 x 128 x 4 slab to t = 2.5: exact x <-> y, z-uniform, as XLA."""
     from luna.hydro import muscl_hancock_pallas as mhp
+
     calls = []
     divergence = mhp.divergence
     monkeypatch.setattr(mhp, "divergence", lambda *a, **k: calls.append(1) or divergence(*a, **k))
     kw = dict(enable_x64=mode != "fp32", hydro_recon32=mode == "mixed")
     pal = run(128, scheme, TIMES_SYM, nz=4, hydro_kernel="pallas", **kw)
-    assert calls, "hydro_kernel='pallas' did not reach the Pallas kernel: XLA equals it bitwise, so check the path"
+    assert calls, (
+        "hydro_kernel='pallas' did not reach the Pallas kernel: XLA equals it bitwise, so check the path"
+    )
     monkeypatch.setattr(mhp, "divergence", divergence)
     xla = run(128, scheme, TIMES_SYM, nz=4, hydro_kernel="xla", **kw)
     for t, a, b in zip(TIMES_SYM, pal, xla):
         check(f"implosion pallas {mode} {scheme} t={t} asymmetry", asym(a), 0.0)
-        check(f"implosion pallas {mode} {scheme} t={t} z spread", float(np.abs(a - a[..., :1]).max()), 0.0)
-        print(f"MEASURED implosion pallas - xla {mode} {scheme} t={t} = {float(np.abs(a - b).max()):.6e} (printed)")
+        check(
+            f"implosion pallas {mode} {scheme} t={t} z spread",
+            float(np.abs(a - a[..., :1]).max()),
+            0.0,
+        )
+        print(
+            f"MEASURED implosion pallas - xla {mode} {scheme} t={t} = {float(np.abs(a - b).max()):.6e} (printed)"
+        )
 
 
 @gpu_only
@@ -279,6 +360,7 @@ def test_pallas_kernel_is_symmetric(mode, scheme, monkeypatch):
 def test_pallas_2d_kernel_is_symmetric(mode, scheme, monkeypatch):
     """The 2-D Pallas kernel (any limiter) at LW's 400^2 to t = 2.5: exact x <-> y, as XLA."""
     from luna.hydro import muscl_hancock_pallas as mhp
+
     calls = []
     divergence = mhp.divergence
     monkeypatch.setattr(mhp, "divergence", lambda *a, **k: calls.append(1) or divergence(*a, **k))
@@ -289,8 +371,10 @@ def test_pallas_2d_kernel_is_symmetric(mode, scheme, monkeypatch):
     xla = run(NS_SYM, scheme, TIMES_SYM, **kw)
     for t, a, b in zip(TIMES_SYM, pal, xla):
         check(f"implosion pallas 2-D {mode} {scheme} t={t} asymmetry", asym(a), 0.0)
-        print(f"MEASURED implosion pallas 2-D - xla {mode} {scheme} t={t} = "
-              f"{float(np.abs(a - b).max()):.6e} (printed)")
+        print(
+            f"MEASURED implosion pallas 2-D - xla {mode} {scheme} t={t} = "
+            f"{float(np.abs(a - b).max()):.6e} (printed)"
+        )
 
 
 @gpu_only
@@ -308,17 +392,47 @@ NS_EARLY = (100, 200, 400, 800)
 # (A100 FP64, job 31110359);
 # orders measured -0.1 .. +0.3 (shock and contact: L1 2/3..1, L2 1/3..1/2)
 EARLY = {
-    "hllc-minmod": {100: (0.0051, 0.017), 200: (0.003, 0.012), 400: (0.0018, 0.0098), 800: (0.00098, 0.0075)},
+    "hllc-minmod": {
+        100: (0.0051, 0.017),
+        200: (0.003, 0.012),
+        400: (0.0018, 0.0098),
+        800: (0.00098, 0.0075),
+    },
     # measured (0.00391, 0.0124), (0.00225, 0.00942), (0.00132, 0.00753), (0.000751, 0.00573); orders L1 0.79, L2 0.37
-    "hllc-mc": {100: (0.0035, 0.012), 200: (0.0019, 0.0091), 400: (0.0011, 0.0071), 800: (0.00058, 0.0053)},
+    "hllc-mc": {
+        100: (0.0035, 0.012),
+        200: (0.0019, 0.0091),
+        400: (0.0011, 0.0071),
+        800: (0.00058, 0.0053),
+    },
     # measured (0.00264, 0.00952), (0.00146, 0.00695), (0.00082, 0.00543), (0.000439, 0.00404); orders L1 0.86, L2 0.41
-    "hllc-vl": {100: (0.0038, 0.014), 200: (0.0021, 0.0098), 400: (0.0012, 0.0077), 800: (0.00064, 0.0058)},
+    "hllc-vl": {
+        100: (0.0038, 0.014),
+        200: (0.0021, 0.0098),
+        400: (0.0012, 0.0077),
+        800: (0.00064, 0.0058),
+    },
     # measured (0.00287, 0.0101), (0.00157, 0.00748), (0.000893, 0.0059), (0.000485, 0.00439); orders L1 0.85, L2 0.39
-    "hll-minmod": {100: (0.0068, 0.02), 200: (0.0039, 0.016), 400: (0.0024, 0.012), 800: (0.0014, 0.0098)},
+    "hll-minmod": {
+        100: (0.0068, 0.02),
+        200: (0.0039, 0.016),
+        400: (0.0024, 0.012),
+        800: (0.0014, 0.0098),
+    },
     # measured (0.00516, 0.0153), (0.00299, 0.0116), (0.0018, 0.00941), (0.00107, 0.00749); orders L1 0.75, L2 0.34
-    "hll-mc": {100: (0.0047, 0.017), 200: (0.0026, 0.012), 400: (0.0015, 0.0094), 800: (0.00081, 0.0071)},
+    "hll-mc": {
+        100: (0.0047, 0.017),
+        200: (0.0026, 0.012),
+        400: (0.0015, 0.0094),
+        800: (0.00081, 0.0071),
+    },
     # measured (0.00361, 0.0125), (0.002, 0.00921), (0.00114, 0.00719), (0.000621, 0.00545); orders L1 0.84, L2 0.39
-    "hll-vl": {100: (0.0051, 0.017), 200: (0.0028, 0.013), 400: (0.0016, 0.0099), 800: (0.0009, 0.0076)},
+    "hll-vl": {
+        100: (0.0051, 0.017),
+        200: (0.0028, 0.013),
+        400: (0.0016, 0.0099),
+        800: (0.0009, 0.0076),
+    },
     # measured (0.00388, 0.013), (0.00211, 0.00958), (0.00122, 0.00757), (0.000686, 0.00584); orders L1 0.83, L2 0.38
 }
 EARLY_ORDER = {
@@ -329,7 +443,7 @@ EARLY_ORDER = {
     "hll-mc": ((0.74, 1.14), (0.29, 0.69)),
     "hll-vl": ((0.73, 1.13), (0.28, 0.68)),
 }
-REF_SELF_L1 = (1e-4,)                 # early: 6400 vs 3200 on 800^2, measured 8.0e-5 (job 31110659)
+REF_SELF_L1 = (1e-4,)  # early: 6400 vs 3200 on 800^2, measured 8.0e-5 (job 31110659)
 
 
 @gpu_only
@@ -363,36 +477,83 @@ def test_early_bound_catches_a_short_run():
 # 31699123). For scale, AthenaK's own L1 against it at 100..800: PLM 3.11e-3, 1.73e-3, 9.87e-4, 5.45e-4; PPMX 2.27e-3,
 # 1.27e-3, 6.75e-4, 3.57e-4; EPS_REF 8.68e-5.
 AK_EARLY = {
-    "hllc-minmod": {100: (0.0051, 0.017), 200: (0.003, 0.013), 400: (0.0018, 0.0097), 800: (0.00098, 0.0074)},
+    "hllc-minmod": {
+        100: (0.0051, 0.017),
+        200: (0.003, 0.013),
+        400: (0.0018, 0.0097),
+        800: (0.00098, 0.0074),
+    },
     # measured (0.00392, 0.0124), (0.00225, 0.00938), (0.00132, 0.00741), (0.000753, 0.00568)
-    "hllc-mc": {100: (0.0035, 0.013), 200: (0.0019, 0.009), 400: (0.0011, 0.0069), 800: (0.00058, 0.0052)},
+    "hllc-mc": {
+        100: (0.0035, 0.013),
+        200: (0.0019, 0.009),
+        400: (0.0011, 0.0069),
+        800: (0.00058, 0.0052),
+    },
     # measured (0.00264, 0.00950), (0.00146, 0.00689), (0.000816, 0.00529), (0.000444, 0.00400)
-    "hllc-vl": {100: (0.0038, 0.014), 200: (0.0021, 0.0097), 400: (0.0012, 0.0075), 800: (0.00064, 0.0057)},
+    "hllc-vl": {
+        100: (0.0038, 0.014),
+        200: (0.0021, 0.0097),
+        400: (0.0012, 0.0075),
+        800: (0.00064, 0.0057),
+    },
     # measured (0.00288, 0.0101), (0.00157, 0.00742), (0.000889, 0.00577), (0.000490, 0.00435)
-    "hll-minmod": {100: (0.0068, 0.02), 200: (0.0039, 0.016), 400: (0.0024, 0.013), 800: (0.0014, 0.0097)},
+    "hll-minmod": {
+        100: (0.0068, 0.02),
+        200: (0.0039, 0.016),
+        400: (0.0024, 0.013),
+        800: (0.0014, 0.0097),
+    },
     # measured (0.00516, 0.0154), (0.00299, 0.0116), (0.00180, 0.00929), (0.00107, 0.00740)
-    "hll-mc": {100: (0.0048, 0.017), 200: (0.0026, 0.012), 400: (0.0015, 0.0092), 800: (0.00082, 0.007)},
+    "hll-mc": {
+        100: (0.0048, 0.017),
+        200: (0.0026, 0.012),
+        400: (0.0015, 0.0092),
+        800: (0.00082, 0.007),
+    },
     # measured (0.00362, 0.0125), (0.00200, 0.00916), (0.00113, 0.00705), (0.000624, 0.00537)
-    "hll-vl": {100: (0.0051, 0.017), 200: (0.0028, 0.013), 400: (0.0016, 0.0097), 800: (0.0009, 0.0075)},
+    "hll-vl": {
+        100: (0.0051, 0.017),
+        200: (0.0028, 0.013),
+        400: (0.0016, 0.0097),
+        800: (0.0009, 0.0075),
+    },
     # measured (0.00389, 0.0130), (0.00211, 0.00954), (0.00122, 0.00743), (0.000689, 0.00576)
 }
-EPS_REF_BOUND = 1.1e-4      # max(AthenaK 6400 vs 3200 8.68e-5, vs LUNA 6400 5.92e-5) on 800^2, stored by the reduction
+EPS_REF_BOUND = 1.1e-4  # max(AthenaK 6400 vs 3200 8.68e-5, vs LUNA 6400 5.92e-5) on 800^2, stored by the reduction
 
 
 @functools.lru_cache(maxsize=None)
 def athenak():
     """AthenaK PPMX 6400^2 rho on 800^2 at T_EARLY, its own error EPS_REF, AthenaK PLM's L1 against it per N."""
     from tools.implosion_reference import untri
-    kw = dict(reconstruct="ppmx", integrator="rk4", rsolver="hllc", cfl_number=0.4, nx1=6400, nx2=6400,
-              tlim=T_EARLY, gamma=G, dfloor="1e-08", pfloor="1e-08")
+
+    kw = dict(
+        reconstruct="ppmx",
+        integrator="rk4",
+        rsolver="hllc",
+        cfl_number=0.4,
+        nx1=6400,
+        nx2=6400,
+        tlim=T_EARLY,
+        gamma=G,
+        dfloor="1e-08",
+        pfloor="1e-08",
+    )
     z, _ = load_athenak("lw_implosion/a10_ppmx_rk4_6400.npz", "a10_ppmx_rk4_N6400_ne", **kw)
-    plm, _ = load_athenak("lw_implosion/a10_plm_rk2_1024.npz", "a10_plm_rk2_N800_ne", **(kw | dict(
-        reconstruct="plm", integrator="rk2", nx1=800, nx2=800)))
+    plm, _ = load_athenak(
+        "lw_implosion/a10_plm_rk2_1024.npz",
+        "a10_plm_rk2_N800_ne",
+        **(kw | dict(reconstruct="plm", integrator="rk2", nx1=800, nx2=800)),
+    )
     assert float(z["ref_N"]) == 6400 and float(z["ref_nofma"]) == 1.0
     eps = max(float(z["ref_L1_self"]), float(z["ref_L1_vs_luna"]))
     check("implosion AthenaK reference own error EPS_REF (L1 rho on 800^2)", eps, EPS_REF_BOUND)
-    return dict(rho=untri(np.asarray(z["ref_rho"], np.float64)), eps=eps,
-                plm={n: float(plm[f"N{n}_ne_L1_akppmx"]) for n in NS_EARLY})
+    return dict(
+        rho=untri(np.asarray(z["ref_rho"], np.float64)),
+        eps=eps,
+        plm={n: float(plm[f"N{n}_ne_L1_akppmx"]) for n in NS_EARLY},
+    )
 
 
 @gpu_only
@@ -412,8 +573,11 @@ def test_vanleer_matches_athenak_plm():
     (measured 2.88e-3, 1.57e-3, 8.89e-4, 4.90e-4 against bounds 3.28e-3, 1.90e-3, 1.16e-3, 7.19e-4)."""
     ak = athenak()
     for n in NS_EARLY:
-        check(f"implosion hllc-vl N={n} L1 rho vs AthenaK (AthenaK PLM {ak['plm'][n]:.4e} + 2 EPS_REF)",
-              early_errors(n, "hllc-vl", ak["rho"])[0], ak["plm"][n] + 2 * ak["eps"])
+        check(
+            f"implosion hllc-vl N={n} L1 rho vs AthenaK (AthenaK PLM {ak['plm'][n]:.4e} + 2 EPS_REF)",
+            early_errors(n, "hllc-vl", ak["rho"])[0],
+            ak["plm"][n] + 2 * ak["eps"],
+        )
 
 
 @gpu_only
@@ -432,9 +596,14 @@ NS_LATE = (128, 256, 512, 1024)
 # job 31663850: hllc-minmod 0.01341 0.01209 0.01421 0.01534; hllc-mc 0.01158 0.01797 0.01587 0.01232; hllc-vl
 # 0.01180 0.01551 0.01500 0.01202; hll-minmod 0.01384 0.01179 0.01094 0.01527; hll-mc 0.01106 0.01132 0.01555
 # 0.01394; hll-vl 0.01159 0.01131 0.01667 0.01470. HLLC-MC 128^2 stopped at 0.95 t reads 0.106 (teeth).
-LATE = {"hllc-minmod": (0.0174, 0.0157, 0.0185, 0.0199), "hllc-mc": (0.0151, 0.0234, 0.0206, 0.0160),
-        "hllc-vl": (0.0153, 0.0202, 0.0195, 0.0156), "hll-minmod": (0.0180, 0.0153, 0.0142, 0.0199),
-        "hll-mc": (0.0144, 0.0147, 0.0202, 0.0181), "hll-vl": (0.0151, 0.0147, 0.0217, 0.0191)}
+LATE = {
+    "hllc-minmod": (0.0174, 0.0157, 0.0185, 0.0199),
+    "hllc-mc": (0.0151, 0.0234, 0.0206, 0.0160),
+    "hllc-vl": (0.0153, 0.0202, 0.0195, 0.0156),
+    "hll-minmod": (0.0180, 0.0153, 0.0142, 0.0199),
+    "hll-mc": (0.0144, 0.0147, 0.0202, 0.0181),
+    "hll-vl": (0.0151, 0.0147, 0.0217, 0.0191),
+}
 
 
 @gpu_only
@@ -442,7 +611,9 @@ LATE = {"hllc-minmod": (0.0174, 0.0157, 0.0185, 0.0199), "hllc-mc": (0.0151, 0.0
 def test_late_l1(scheme):
     """Regression only: L1(rho) at t = 2.5 against the 2048^2 LUNA reference on min(N, 256)^2, per N."""
     for n, b in zip(NS_LATE, LATE[scheme]):
-        check(f"implosion {scheme} N={n} t={T_LATE} L1 rho on {min(n, 256)}^2", late_l1(n, scheme), b)
+        check(
+            f"implosion {scheme} N={n} t={T_LATE} L1 rho on {min(n, 256)}^2", late_l1(n, scheme), b
+        )
 
 
 @gpu_only
@@ -460,8 +631,14 @@ def test_late_bound_catches_a_short_run():
 # separates the schemes: jet hllc-mc 0.198, hllc-vl 0.133, hll-mc 0.121; none hllc-minmod 0.077, hll-minmod 0.084,
 # hll-vl 0.088 (job 31169063). Bounds: {scheme: (lower, upper)} of the median, near measurement; values printed.
 JET_TIMES = (2.40, 2.45, 2.50, 2.55, 2.60)
-JET = {"hllc-mc": (0.18, None), "hllc-vl": (0.12, None), "hll-mc": (0.11, None),
-       "hllc-minmod": (None, 0.10), "hll-minmod": (None, 0.10), "hll-vl": (None, 0.10)}
+JET = {
+    "hllc-mc": (0.18, None),
+    "hllc-vl": (0.12, None),
+    "hll-mc": (0.11, None),
+    "hllc-minmod": (None, 0.10),
+    "hll-minmod": (None, 0.10),
+    "hll-vl": (None, 0.10),
+}
 
 
 @gpu_only
@@ -469,8 +646,11 @@ JET = {"hllc-mc": (0.18, None), "hllc-vl": (0.12, None), "hll-mc": (0.11, None),
 def test_jet(scheme):
     """Median of s_jet over t = 2.40..2.60 on LW's 400^2: above 0.10 for the schemes with a jet, below for the rest."""
     vals = [s_jet(U[0]) for U in run(NS_SYM, scheme, JET_TIMES)]
-    print(f"MEASURED implosion {scheme} N={NS_SYM} s_jet at t = {JET_TIMES}: "
-          + ", ".join(f"{v:.4f}" for v in vals) + " (printed; t = 2.5 is a regression value, not a bound)")
+    print(
+        f"MEASURED implosion {scheme} N={NS_SYM} s_jet at t = {JET_TIMES}: "
+        + ", ".join(f"{v:.4f}" for v in vals)
+        + " (printed; t = 2.5 is a regression value, not a bound)"
+    )
     med = float(np.median(vals))
     lo, hi = JET[scheme]
     if lo is not None:

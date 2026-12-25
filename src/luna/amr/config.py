@@ -48,7 +48,9 @@ class AMRConfig:
     # extrema; "centered" is conservative unlimited centered-linear = 2nd order at
     # smooth extrema (for smooth-flow refinement) but may overshoot at shocks.
     prolong_limiter: str = "minmod"
-    reflux: str = "repl"          # coarse-fine reflux mode, from Config.amr_reflux ('repl' | 'sharded' | 'iface')
+    reflux: str = (
+        "repl"  # coarse-fine reflux mode, from Config.amr_reflux ('repl' | 'sharded' | 'iface')
+    )
 
     def __post_init__(self):
         nd = self.ndim
@@ -64,7 +66,8 @@ class AMRConfig:
         if self.boundary == 2:
             raise NotImplementedError(
                 "AMR boundary=2 (reflective) is not implemented: the halo fill "
-                "treats it as zero-gradient (mass leaves through the wall)")
+                "treats it as zero-gradient (mass leaves through the wall)"
+            )
         for d in range(nd):
             if self.base_grid[d] % self.block_shape[d] != 0:
                 raise ValueError(
@@ -92,17 +95,17 @@ class AMRConfig:
     @cached_property
     def children_per_block(self) -> int:
         """A refined block splits into ``2**ndim`` children."""
-        return self.refinement_ratio ** self.ndim
+        return self.refinement_ratio**self.ndim
 
     def base_dx(self) -> tuple[float, ...]:
         return tuple(self.box[d] / self.base_grid[d] for d in range(self.ndim))
 
     def level_dx(self, level: int) -> tuple[float, ...]:
         """Cell size per dim at a given refinement level."""
-        f = float(self.refinement_ratio ** level)
+        f = float(self.refinement_ratio**level)
         return tuple(self.box[d] / self.base_grid[d] / f for d in range(self.ndim))
 
     def n_blocks_per_dim(self, level: int) -> tuple[int, ...]:
         """Total possible blocks per dim at a level (if fully refined)."""
-        f = self.refinement_ratio ** level
+        f = self.refinement_ratio**level
         return tuple(self.base_blocks[d] * f for d in range(self.ndim))

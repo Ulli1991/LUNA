@@ -1,4 +1,5 @@
 """Render 2D density maps from single-file or sharded HDF5 snapshots."""
+
 import os
 import re
 

@@ -5,6 +5,7 @@ is resolved by fewer than N_J cells (lambda_J < N_J dx). These tests pin the
 formula to its analytic threshold, check the toggle is sharp, and confirm the
 gamma/G config dependence is correct -- so an AMR collapse run is defensible.
 """
+
 import numpy as np
 import jax.numpy as jnp
 
@@ -20,26 +21,33 @@ BS = 16
 def _uniform_U(rho, P, n=N):
     U = np.zeros((5, n, n, n))
     U[0] = rho
-    U[4] = P / (GAMMA - 1.0)                 # v=0 -> E = e_int
+    U[4] = P / (GAMMA - 1.0)  # v=0 -> E = e_int
     return jnp.asarray(U)
 
 
 def _cfg(G=1.0, levels=0):
-    return AMRConfig(ndim=3, box=(BOX,) * 3, base_grid=(N,) * 3,
-                     block_shape=(BS,) * 3, max_levels=levels, boundary=0,
-                     gamma=GAMMA, grav_G=G)
+    return AMRConfig(
+        ndim=3,
+        box=(BOX,) * 3,
+        base_grid=(N,) * 3,
+        block_shape=(BS,) * 3,
+        max_levels=levels,
+        boundary=0,
+        gamma=GAMMA,
+        grav_G=G,
+    )
 
 
 def _P_for_lambda(lamJ, rho, G):
     """P giving a target Jeans length: lambda_J^2 = pi gamma P/(G rho^2)."""
-    return lamJ ** 2 * G * rho ** 2 / (np.pi * GAMMA)
+    return lamJ**2 * G * rho**2 / (np.pi * GAMMA)
 
 
 def _flags(cfg, U, NJ):
     h = driver.build_hierarchy(U, cfg, thresholds=[], periodic=True)
     lvl = h[0]
     f = driver.flag_jeans(lvl.data, lvl.neighbors, lvl.n_active, cfg, NJ, 0)
-    return np.asarray(f)[:int(lvl.n_active)]
+    return np.asarray(f)[: int(lvl.n_active)]
 
 
 def test_uniform_underresolved_flags_all():
@@ -88,14 +96,21 @@ def test_spatial_core_flags_center_only():
     inner blocks and the corner blocks stay well-resolved -- a 2x2x2 grid can't
     isolate a centred feature (the domain centre is the shared block corner)."""
     n = 64
-    cfg = AMRConfig(ndim=3, box=(BOX,) * 3, base_grid=(n,) * 3,
-                    block_shape=(BS,) * 3, max_levels=0, boundary=0,
-                    gamma=GAMMA, grav_G=1.0)
+    cfg = AMRConfig(
+        ndim=3,
+        box=(BOX,) * 3,
+        base_grid=(n,) * 3,
+        block_shape=(BS,) * 3,
+        max_levels=0,
+        boundary=0,
+        gamma=GAMMA,
+        grav_G=1.0,
+    )
     dx = BOX / n
     x = (np.arange(n) + 0.5) / n * BOX
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
     r2 = (X - 0.5) ** 2 + (Y - 0.5) ** 2 + (Z - 0.5) ** 2
-    core = np.exp(-r2 / (2 * 0.06 ** 2))             # tight central core
+    core = np.exp(-r2 / (2 * 0.06**2))  # tight central core
     rho = 1.0 + 50.0 * core
     # cold, low-P core -> tiny lambda_J there; warm envelope well-resolved
     P = _P_for_lambda(10.0 * dx, 1.0, 1.0) * (1.0 - 0.999 * core)
@@ -104,10 +119,12 @@ def test_spatial_core_flags_center_only():
     U[4] = P / (GAMMA - 1.0)
     h = driver.build_hierarchy(jnp.asarray(U), cfg, thresholds=[], periodic=True)
     lvl = h[0]
-    flags = np.asarray(driver.flag_jeans(lvl.data, lvl.neighbors, lvl.n_active,
-                                         cfg, 4.0, 0))[:int(lvl.n_active)]
-    assert flags.any() and not flags.all(), \
+    flags = np.asarray(driver.flag_jeans(lvl.data, lvl.neighbors, lvl.n_active, cfg, 4.0, 0))[
+        : int(lvl.n_active)
+    ]
+    assert flags.any() and not flags.all(), (
         f"core-only refinement expected, got {flags.sum()}/{flags.size} blocks"
+    )
 
 
 def test_sentinel_cells_never_flag():
@@ -115,9 +132,8 @@ def test_sentinel_cells_never_flag():
     False and never flag -- no spurious refinement from padding."""
     cfg = _cfg(levels=1)
     dx = BOX / N
-    U = _uniform_U(1.0, _P_for_lambda(2.0 * dx, 1.0, 1.0))     # everything under-resolved
-    h = driver.build_hierarchy(U, cfg, thresholds=[2.0], criterion="overdensity",
-                               periodic=True)
+    U = _uniform_U(1.0, _P_for_lambda(2.0 * dx, 1.0, 1.0))  # everything under-resolved
+    h = driver.build_hierarchy(U, cfg, thresholds=[2.0], criterion="overdensity", periodic=True)
     lvl = h[0]
     f = np.asarray(driver.flag_jeans(lvl.data, lvl.neighbors, lvl.n_active, cfg, 4.0, 0))
     n_act = int(lvl.n_active)

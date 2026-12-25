@@ -20,11 +20,9 @@ def make_halo_shardmap(mesh, spatial_dim):
     def halo(U_local, boundary, sdim, width=1, axes=None):
         """Pad U_local with `width` ghosts; `axes` (spatial indices) limits them to those axes."""
         if sdim != spatial_dim:
-            raise ValueError(
-                f"halo built for spatial_dim={spatial_dim}, called with {sdim}")
+            raise ValueError(f"halo built for spatial_dim={spatial_dim}, called with {sdim}")
         if boundary not in (0, 1, 2, 4):
-            raise NotImplementedError(
-                f"shard_map halo supports boundary 0/1/2/4; got {boundary}")
+            raise NotImplementedError(f"shard_map halo supports boundary 0/1/2/4; got {boundary}")
         periodic = boundary == 0
         if axes is not None:
             if boundary not in (0, 1):
@@ -32,9 +30,14 @@ def make_halo_shardmap(mesh, spatial_dim):
             U = U_local
             for d in axes:
                 axis, name = array_axes[d], axis_names[d]
-                left, right = _axis_ghosts(U, axis=axis, axis_name=name,
-                                           n_proc=n_proc[name], periodic=periodic,
-                                           width=width)
+                left, right = _axis_ghosts(
+                    U,
+                    axis=axis,
+                    axis_name=name,
+                    n_proc=n_proc[name],
+                    periodic=periodic,
+                    width=width,
+                )
                 U = jnp.concatenate([left, U, right], axis=axis)
             return U
         # fill ghosts in place x -> y -> z, reading earlier axes' ghosts, so corners are filled
@@ -44,9 +47,15 @@ def make_halo_shardmap(mesh, spatial_dim):
             view = [slice(None)] * U.ndim
             for later in array_axes[k:]:
                 view[later] = slice(w, -w)
-            left, right = _axis_ghosts(U[tuple(view)], axis=axis, axis_name=name,
-                                       n_proc=n_proc[name], periodic=periodic, width=w,
-                                       mirror=boundary == 2)
+            left, right = _axis_ghosts(
+                U[tuple(view)],
+                axis=axis,
+                axis_name=name,
+                n_proc=n_proc[name],
+                periodic=periodic,
+                width=w,
+                mirror=boundary == 2,
+            )
             # barrier: else XLA copies the whole buffer to read an edge slab while writing into it
             left, right = jax.lax.optimization_barrier((left, right))
             view[axis] = slice(0, w)
@@ -56,12 +65,26 @@ def make_halo_shardmap(mesh, spatial_dim):
         # reflective / diode: correct the outer ghost on boundary shards after edge-filling
         if boundary == 2:
             for axis, name in zip(array_axes, axis_names):
-                U = _fix_face(U, axis=axis, axis_name=name, n_proc=n_proc[name],
-                              comp=axis, op="reflect", width=w)
+                U = _fix_face(
+                    U,
+                    axis=axis,
+                    axis_name=name,
+                    n_proc=n_proc[name],
+                    comp=axis,
+                    op="reflect",
+                    width=w,
+                )
         elif boundary == 4:
             for axis, name in zip(array_axes, axis_names):
-                U = _fix_face(U, axis=axis, axis_name=name, n_proc=n_proc[name],
-                              comp=axis, op="diode", width=w)
+                U = _fix_face(
+                    U,
+                    axis=axis,
+                    axis_name=name,
+                    n_proc=n_proc[name],
+                    comp=axis,
+                    op="diode",
+                    width=w,
+                )
         return U
 
     return halo
@@ -82,8 +105,9 @@ def _set_slab(U, axis, lo, val, width=1):
 
 def _pad_axis(U, *, axis, axis_name, n_proc, periodic, width=1):
     """Concatenate a `width`-cell halo along array `axis` (1..3); `axis_name` is the mesh axis."""
-    left_ghost, right_ghost = _axis_ghosts(U, axis=axis, axis_name=axis_name,
-                                           n_proc=n_proc, periodic=periodic, width=width)
+    left_ghost, right_ghost = _axis_ghosts(
+        U, axis=axis, axis_name=axis_name, n_proc=n_proc, periodic=periodic, width=width
+    )
     return jnp.concatenate([left_ghost, U, right_ghost], axis=axis)
 
 

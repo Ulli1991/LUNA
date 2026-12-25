@@ -4,6 +4,7 @@ R_s(t) = (E0 / (alpha rho0))^(1/(j+2)) t^(2/(j+2)) and the interior profiles.
 
 A reference solution for tests and validation; the hydro step never calls it. Checked against Kamm & Timmes
 2007 Tables 1-5 in tests/test_reference_solvers.py."""
+
 import numpy as np
 
 
@@ -19,14 +20,17 @@ def _similarity_dv(dV, gamma, j):
     a = (j + 2) * (gamma + 1) / 4.0
     b = (gamma + 1) / (gamma - 1)
     c = (j + 2) * gamma / 2.0
-    d = ((j + 2) * (gamma + 1)
-         / ((j + 2) * (gamma + 1) - 2.0 * (2.0 + j * (gamma - 1))))
+    d = (j + 2) * (gamma + 1) / ((j + 2) * (gamma + 1) - 2.0 * (2.0 + j * (gamma - 1)))
     e = (2.0 + j * (gamma - 1)) / 2.0
 
     a0 = 2.0 / (j + 2)
     a2 = -(gamma - 1) / (2.0 * (gamma - 1) + j)
-    a1 = ((j + 2) * gamma / (2.0 + j * (gamma - 1))
-          * (2.0 * j * (2.0 - gamma) / (gamma * (j + 2) ** 2) - a2))
+    a1 = (
+        (j + 2)
+        * gamma
+        / (2.0 + j * (gamma - 1))
+        * (2.0 * j * (2.0 - gamma) / (gamma * (j + 2) ** 2) - a2)
+    )
     a3 = j / (2.0 * (gamma - 1) + j)
     a4 = a1 * (j + 2) / (2.0 - gamma)
     a5 = -2.0 / (2.0 - gamma)
@@ -38,7 +42,7 @@ def _similarity_dv(dV, gamma, j):
 
     lam = x1 ** (-a0) * x2 ** (-a2) * x3 ** (-a1)
     f = x1 * lam
-    g = x2 ** a3 * x3 ** a4 * x4 ** a5
+    g = x2**a3 * x3**a4 * x4**a5
     h = x1 ** (a0 * j) * x3 ** (a4 - 2.0 * a1) * x4 ** (1.0 + a5)
     return lam, f, g, h
 
@@ -63,25 +67,40 @@ def energy_integrals(gamma, j=3):
     """(kinetic, thermal) parts of alpha by quadrature in sigma, V = V0 + (V2 - V0) sigma^m, m = 1 / |a2|:
     lam ~ sigma at the origin, so the integrand is regular on [0, 1] (a lam grid misses lam < s_min^|a2|)."""
     from scipy.integrate import quad
+
     if j not in _ALPHA_PREFACTOR:
         raise NotImplementedError(f"j={j}: the energy integral is implemented for j = 1, 2, 3")
     V0, V2 = v_range(gamma, j)
     a2 = -(gamma - 1) / (2.0 * (gamma - 1) + j)
-    a1 = ((j + 2) * gamma / (2.0 + j * (gamma - 1))
-          * (2.0 * j * (2.0 - gamma) / (gamma * (j + 2) ** 2) - a2))
+    a1 = (
+        (j + 2)
+        * gamma
+        / (2.0 + j * (gamma - 1))
+        * (2.0 * j * (2.0 - gamma) / (gamma * (j + 2) ** 2) - a2)
+    )
     e, m = (2.0 + j * (gamma - 1)) / 2.0, -1.0 / a2
 
     def dens(sig, part):
-        dV = (V2 - V0) * sig ** m
+        dV = (V2 - V0) * sig**m
         lam, f, g, h = _similarity_dv(dV, gamma, j)
         V = V0 + dV
         # d lam / d sigma = lam (dln lam / dV) dV/dsigma; the x2 term -a2 / dV times dV/dsigma is -a2 m / sigma
-        dlam = lam * ((-2.0 / (j + 2) / V + a1 * e / (1.0 - e * V)) * (V2 - V0) * m * sig ** (m - 1) - a2 * m / sig)
-        w = (0.5 * (gamma + 1) / (gamma - 1) * g * (2.0 / (gamma + 1)) ** 2 * f ** 2 if part == 0
-             else (2.0 / (gamma + 1)) / (gamma - 1) * h)
+        dlam = lam * (
+            (-2.0 / (j + 2) / V + a1 * e / (1.0 - e * V)) * (V2 - V0) * m * sig ** (m - 1)
+            - a2 * m / sig
+        )
+        w = (
+            0.5 * (gamma + 1) / (gamma - 1) * g * (2.0 / (gamma + 1)) ** 2 * f**2
+            if part == 0
+            else (2.0 / (gamma + 1)) / (gamma - 1) * h
+        )
         return w * lam ** (j - 1) * dlam
-    return tuple(_ALPHA_PREFACTOR[j] * quad(dens, 0.0, 1.0, args=(k,), epsabs=0.0, epsrel=1e-13, limit=400)[0]
-                 for k in (0, 1))
+
+    return tuple(
+        _ALPHA_PREFACTOR[j]
+        * quad(dens, 0.0, 1.0, args=(k,), epsabs=0.0, epsrel=1e-13, limit=400)[0]
+        for k in (0, 1)
+    )
 
 
 def sedov_alpha(gamma, j=3):
@@ -103,7 +122,7 @@ def solution(r, t, E0, rho0, gamma, j=3):
     U = (2.0 / (j + 2)) * Rs / t
     v2 = 2.0 * U / (gamma + 1.0)
     rho2 = rho0 * (gamma + 1.0) / (gamma - 1.0)
-    p2 = 2.0 * rho0 * U ** 2 / (gamma + 1.0)
+    p2 = 2.0 * rho0 * U**2 / (gamma + 1.0)
 
     lam, f, g, h = _sedov_profiles(gamma, j)
     x = r / Rs
@@ -113,10 +132,10 @@ def solution(r, t, E0, rho0, gamma, j=3):
     gv = np.interp(x, lam, g, right=1.0)
     small = (x < lam[0]) & (x > 0)
     if lam[1] > lam[0] and g[0] > 0 and g[1] > 0:
-        slope = np.log(g[1] / g[0]) / np.log(lam[1] / lam[0])      # rho power law
+        slope = np.log(g[1] / g[0]) / np.log(lam[1] / lam[0])  # rho power law
         gv = np.where(small, g[0] * (x / lam[0]) ** slope, gv)
     hv = np.interp(x, lam, h, right=1.0)
-    hv = np.where(x < lam[0], h[0], hv)                            # p flat at centre
+    hv = np.where(x < lam[0], h[0], hv)  # p flat at centre
 
     rho = np.where(inside, rho2 * gv, rho0)
     v_r = np.where(inside, v2 * fv, 0.0)

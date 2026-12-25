@@ -3,6 +3,7 @@
 psi(mu) = exp(a0 + a1 mu + a2 mu^2); multipliers by damped Newton on a convex potential.
 See docs/RADIATION.md.
 """
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -22,8 +23,10 @@ def normalised_moments(ab):
     zmax = jnp.max(z)
     w = jnp.exp(z - zmax) * _W
     s = jnp.sum(w)
-    return (jnp.stack([jnp.sum(_MU * w), jnp.sum(_MU ** 2 * w),
-                       jnp.sum(_MU ** 3 * w)]) / s, zmax + jnp.log(s))
+    return (
+        jnp.stack([jnp.sum(_MU * w), jnp.sum(_MU**2 * w), jnp.sum(_MU**3 * w)]) / s,
+        zmax + jnp.log(s),
+    )
 
 
 def _residual(ab, fg):
@@ -47,6 +50,7 @@ _BACKTRACK = jnp.array([1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125])
 
 def solve_multipliers(fg, iters=30):
     """Return multipliers (a, b) by fixed-count damped Newton on Psi from the isotropic start."""
+
     def body(ab, _):
         r = _residual(ab, fg)
         J = jax.jacfwd(_residual)(ab, fg)
@@ -75,7 +79,7 @@ def _closure_jvp(primals, tangents):
     """Implicit derivative dh = (dh/da) (dr/da)^-1 d(f,g); a JVP so JAX transposes it for reverse mode."""
     (fg,), (dfg,) = primals, tangents
     ab = solve_multipliers(fg)
-    J = jax.jacfwd(_residual)(ab, fg)          # dr/da, symmetric positive
+    J = jax.jacfwd(_residual)(ab, fg)  # dr/da, symmetric positive
     dh_da = jax.grad(_third)(ab)
     return _third(ab), jnp.dot(dh_da, jnp.linalg.solve(J, dfg))
 
@@ -108,8 +112,7 @@ def flux(U, chat, closure_fn=None):
 
 
 def _minmod(a, b):
-    return jnp.where(a * b > 0, jnp.sign(a) * jnp.minimum(jnp.abs(a),
-                                                          jnp.abs(b)), 0.0)
+    return jnp.where(a * b > 0, jnp.sign(a) * jnp.minimum(jnp.abs(a), jnp.abs(b)), 0.0)
 
 
 def realizable(U):
@@ -132,8 +135,7 @@ def transport_step(U, dt, dx, *, chat, boundary=1, order=2, closure_fn=None):
         UR = (Uc - 0.5 * slope)[:, 1:]
     else:
         UL, UR = C[:, :-1], C[:, 1:]
-    face = (0.5 * (flux(UL, chat, closure_fn) + flux(UR, chat, closure_fn))
-            - 0.5 * chat * (UR - UL))
+    face = 0.5 * (flux(UL, chat, closure_fn) + flux(UR, chat, closure_fn)) - 0.5 * chat * (UR - UL)
     return U - dt / dx * (face[:, 1:] - face[:, :-1])
 
 

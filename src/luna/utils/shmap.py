@@ -2,14 +2,16 @@
 
 The check is a typing rule: the multigrid smoother's scan carries start replicated and become varying.
 """
+
 import inspect
 
 import jax
 from jax.experimental.shard_map import shard_map as _shard_map
 
 _params = inspect.signature(_shard_map).parameters
-_CHECK_KW = ("check_vma" if "check_vma" in _params
-             else "check_rep" if "check_rep" in _params else None)
+_CHECK_KW = (
+    "check_vma" if "check_vma" in _params else "check_rep" if "check_rep" in _params else None
+)
 
 
 def _needs_bypass():

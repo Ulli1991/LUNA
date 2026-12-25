@@ -1,12 +1,13 @@
 """Kelvin-Helmholtz linear theory of a periodic double tanh shear layer: the compressible eigenproblem
 (Fourier collocation in y), its fastest mode, and periodic cell averages. Checked against Michalke 1964
 in tools/kh_stability.py; the reference of tests/test_hydro_accuracy_kh.py. The hydro step never calls it."""
+
 import math
 
 import numpy as np
 
-K_MICHALKE = 0.4446        # most unstable k*d of u = tanh(y/d) (Michalke 1964)
-SIGMA_MICHALKE = 0.1897    # its growth rate in units of U/d, u in [-U, U]
+K_MICHALKE = 0.4446  # most unstable k*d of u = tanh(y/d) (Michalke 1964)
+SIGMA_MICHALKE = 0.1897  # its growth rate in units of U/d, u in [-U, U]
 
 
 def profile(y, Ly, d, dU):
@@ -18,8 +19,17 @@ def geometry(dU=1.0, cs=2.0, gamma=5.0 / 3.0):
     """Box and base-state constants: d from Lx = 1 at Michalke's k."""
     Lx = 1.0
     d = K_MICHALKE * Lx / (2.0 * math.pi)
-    return dict(Lx=Lx, Ly=2.0 * Lx, d=d, dU=dU, cs=cs, gamma=gamma, rho=1.0,
-                p=cs * cs / gamma, k=2.0 * math.pi / Lx)
+    return dict(
+        Lx=Lx,
+        Ly=2.0 * Lx,
+        d=d,
+        dU=dU,
+        cs=cs,
+        gamma=gamma,
+        rho=1.0,
+        p=cs * cs / gamma,
+        k=2.0 * math.pi / Lx,
+    )
 
 
 def linear_theory(k, Ly, d, dU, cs, gamma, ny, rho=1.0):
@@ -36,10 +46,13 @@ def linear_theory(k, Ly, d, dU, cs, gamma, ny, rho=1.0):
     du = D @ u
     I = np.eye(ny)
     ik = 1j * k
-    A = np.block([
-        [-ik * np.diag(u), -np.diag(du), -ik * I / rho],
-        [0 * I, -ik * np.diag(u), -D / rho],
-        [-gamma * p * ik * I, -gamma * p * D, -ik * np.diag(u)]])
+    A = np.block(
+        [
+            [-ik * np.diag(u), -np.diag(du), -ik * I / rho],
+            [0 * I, -ik * np.diag(u), -D / rho],
+            [-gamma * p * ik * I, -gamma * p * D, -ik * np.diag(u)],
+        ]
+    )
     return float(np.max(np.linalg.eigvals(A).real))
 
 
@@ -56,10 +69,13 @@ def linear_mode(g, ny=1024):
     u = profile(y, Ly, d, dU)
     I = np.eye(ny)
     ik = 1j * k
-    A = np.block([
-        [-ik * np.diag(u), -np.diag(D @ u), -ik * I / rho],
-        [0 * I, -ik * np.diag(u), -D / rho],
-        [-gamma * p * ik * I, -gamma * p * D, -ik * np.diag(u)]])
+    A = np.block(
+        [
+            [-ik * np.diag(u), -np.diag(D @ u), -ik * I / rho],
+            [0 * I, -ik * np.diag(u), -D / rho],
+            [-gamma * p * ik * I, -gamma * p * D, -ik * np.diag(u)],
+        ]
+    )
     w, V = np.linalg.eig(A)
     j = int(np.argmax(w.real))
     q = V[:, j].reshape(3, ny)

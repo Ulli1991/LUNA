@@ -1,6 +1,7 @@
 """The density floor (cosmo_rho_floor) takes the mass it adds from the floored cells' 3x3x3
 neighbours, any shortfall from the whole grid: mass conserved to round-off on one device and
 on a (2,2,2) mesh; a state the floor does not touch comes back bitwise."""
+
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -18,7 +19,7 @@ from tests._helpers import _build_cfg_for_test  # noqa: E402
 
 GAMMA = 5.0 / 3.0
 N = 8
-RO = 1e-14          # round-off, of the total mass
+RO = 1e-14  # round-off, of the total mass
 
 
 def _uniform(rho=1.0, v=(0.3, -0.2, 0.1), P=1.0):
@@ -31,20 +32,34 @@ def _uniform(rho=1.0, v=(0.3, -0.2, 0.1), P=1.0):
 
 
 def _floors(periodic=True, mesh=None, floor_frac=1e-3, buffer=1.0, rho_bar=1.0):
-    return CosmoFloors(gamma=GAMMA, coeff_fac=1.0, dx=1.0 / N, rho_bar=rho_bar, p_floor=0.0,
-                       jeans_ncell=0.0, T_floor=10.0, T_max=0.0, v_max=0.0, mu=2.3,
-                       rho_floor_frac=floor_frac, floor_buffer=buffer, mesh=mesh,
-                       periodic=periodic)
+    return CosmoFloors(
+        gamma=GAMMA,
+        coeff_fac=1.0,
+        dx=1.0 / N,
+        rho_bar=rho_bar,
+        p_floor=0.0,
+        jeans_ncell=0.0,
+        T_floor=10.0,
+        T_max=0.0,
+        v_max=0.0,
+        mu=2.3,
+        rho_floor_frac=floor_frac,
+        floor_buffer=buffer,
+        mesh=mesh,
+        periodic=periodic,
+    )
 
 
 def _mesh8():
     from jax.experimental import mesh_utils
     from jax.sharding import Mesh
+
     return Mesh(mesh_utils.create_device_mesh((2, 2, 2), jax.devices()[:8]), ("x", "y", "z"))
 
 
 def _on(mesh, U):
     from jax.sharding import NamedSharding, PartitionSpec as P
+
     return jax.device_put(jnp.asarray(U), NamedSharding(mesh, P(None, "x", "y", "z")))
 
 
@@ -63,7 +78,7 @@ def test_the_neighbours_pay_for_a_floored_cell():
     nb[4, 4, 4] = False
     give = (floor + 2e-3) / 26.0
     np.testing.assert_allclose(U[0][nb] - V[0][nb], give, rtol=1e-12)
-    for k in range(1, 5):                     # velocity and specific energy kept
+    for k in range(1, 5):  # velocity and specific energy kept
         np.testing.assert_allclose(V[k][nb] / V[0][nb], U[k][nb] / U[0][nb], rtol=1e-14)
     far = ~nb
     far[4, 4, 4] = False
@@ -74,7 +89,7 @@ def test_a_hole_too_deep_for_its_neighbours_borrows_from_the_grid():
     """A 4^3 block of vacuum: its inner cells have no donors; the grid covers them, no cell under the floor."""
     U = _uniform(rho=0.05)
     U[0, 2:6, 2:6, 2:6] = 1e-9
-    fl = _floors(floor_frac=1.0, rho_bar=0.04)        # the floor 0.04 of a 0.05 box
+    fl = _floors(floor_frac=1.0, rho_bar=0.04)  # the floor 0.04 of a 0.05 box
     V = np.asarray(fl(jnp.asarray(U), 1.0))
     np.testing.assert_allclose(V[0].sum(), U[0].sum(), rtol=RO)
     assert V[0].min() >= fl.rho_floor * (1.0 - 1e-14)
@@ -92,9 +107,9 @@ def test_no_donation_through_a_wall():
     V = np.asarray(_floors(periodic=False)(jnp.asarray(U), 1.0))
     np.testing.assert_array_equal(V[:, N - 1], U[:, N - 1])
     np.testing.assert_allclose(V[0].sum(), U[0].sum(), rtol=RO)
-    assert np.all(V[0, 0:2, 3:6, 3:6] < 1.0)                 # 17 neighbours inside the box gave
+    assert np.all(V[0, 0:2, 3:6, 3:6] < 1.0)  # 17 neighbours inside the box gave
     W = np.asarray(_floors(periodic=True)(jnp.asarray(U), 1.0))
-    assert np.all(W[0, N - 1, 3:6, 3:6] < 1.0)               # periodic: the far face gives
+    assert np.all(W[0, N - 1, 3:6, 3:6] < 1.0)  # periodic: the far face gives
 
 
 def test_untouched_state_is_bitwise():
@@ -124,15 +139,32 @@ def test_sharded_is_one_device(periodic):
 
 def _sedov(**kw):
     cfg = _build_cfg_for_test(
-        test_problem="Sedov-Blast-3D", SPATIAL_DIMENSION=3, BOUNDARY=0, Nx=16, Ny=16, Nz=16,
-        Lx=1.0, Ly=1.0, Lz=1.0, gamma=GAMMA, ORDER=2, LIMITER=0, enable_x64=True,
-        write_snapshots=False, t_end=1.0, cosmo_rho_floor=0.3, cosmo_T_floor=1e-6, cosmo_mu=1.0)
+        test_problem="Sedov-Blast-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=16,
+        Ny=16,
+        Nz=16,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=GAMMA,
+        ORDER=2,
+        LIMITER=0,
+        enable_x64=True,
+        write_snapshots=False,
+        t_end=1.0,
+        cosmo_rho_floor=0.3,
+        cosmo_T_floor=1e-6,
+        cosmo_mu=1.0,
+    )
     return replace(cfg, **kw)
 
 
 def _run(cfg, steps=40):
     """(initial mass, final mass, floor, lowest density seen, cell-steps on the floor)."""
     from amuse_luna.stepper import build
+
     st = build(cfg)
     dV = (cfg.Lx / cfg.Nx) ** 3
     m0 = float(jnp.sum(st.U[0])) * dV
@@ -150,8 +182,8 @@ def _run(cfg, steps=40):
 def test_a_blast_on_the_floor_conserves_mass():
     """Sedov in a periodic box on a (2,2,2) mesh, the floor at 0.3 of the mean: the interior sits on it, no mass appears."""
     m0, m1, floor, low, n_hit = _run(_sedov(MESH_SHAPE=(2, 2, 2)))
-    assert low >= floor * (1.0 - 1e-12)                        # the floor holds
-    assert n_hit > 100                                         # cell-steps at the floor
+    assert low >= floor * (1.0 - 1e-12)  # the floor holds
+    assert n_hit > 100  # cell-steps at the floor
     assert abs(m1 - m0) <= RO * m0, (m1 - m0) / m0
 
 
@@ -160,8 +192,9 @@ def test_the_projection_built_for_a_run_is_conservative():
     cfg = _sedov(BOUNDARY=1)
     U = _uniform()
     U[0, 0, 0, 0] = 1e-9
-    proj = build_projections(cfg, make_clock(cfg), None, GAS, SimpleNamespace(U=jnp.asarray(U)),
-                             None, is_main=False)
+    proj = build_projections(
+        cfg, make_clock(cfg), None, GAS, SimpleNamespace(U=jnp.asarray(U)), None, is_main=False
+    )
     (fl,) = [p for p in proj if isinstance(p, CosmoFloors)]
     V = np.asarray(fl(jnp.asarray(U), 1.0))
     np.testing.assert_allclose(V[0].sum(), U[0].sum(), rtol=RO)

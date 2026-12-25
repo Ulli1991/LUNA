@@ -1,6 +1,7 @@
 """Per-part wall time of a step and the profiler label of each part (docs/RUNNING.md, Performance).
 
 `part(name)` labels work for the profilers; a timed step (cfg.timing_every) waits after each part."""
+
 import contextlib
 import functools
 import json
@@ -11,7 +12,7 @@ import jax
 import numpy as np
 
 JSONL = "step_timing.jsonl"
-_ACTIVE = []           # the StepTimer of the step being timed, if any
+_ACTIVE = []  # the StepTimer of the step being timed, if any
 _ROCTX = None
 
 
@@ -22,6 +23,7 @@ def _roctx():
         _ROCTX = False
         if "rocprofiler" in os.environ.get("LD_PRELOAD", "") or os.environ.get("LUNA_ROCTX"):
             import ctypes
+
             for lib in ("librocprofiler-sdk-roctx.so", "libroctx64.so"):
                 try:
                     _ROCTX = ctypes.CDLL(lib)
@@ -63,12 +65,14 @@ def run_part(name, fn, timer=None):
 
 def labelled(name, fn):
     """`fn` labelled `name`, timed as a sub-part of the current part on a timed step."""
+
     @functools.wraps(fn)
     def call(*args, **kw):
         if not _ACTIVE:
             with part(name):
                 return fn(*args, **kw)
         return _ACTIVE[-1].call(name, lambda: fn(*args, **kw), inputs=(args, kw))
+
     return call
 
 
@@ -122,10 +126,11 @@ def _allgather_json(obj):
     if jax.process_count() == 1:
         return [obj]
     from jax.experimental import multihost_utils
+
     raw = np.frombuffer(json.dumps(obj).encode(), np.uint8)
     n = int(np.max(multihost_utils.process_allgather(np.array([raw.size]))))
     buf = np.zeros(n, np.uint8)
-    buf[:raw.size] = raw
+    buf[: raw.size] = raw
     every = np.asarray(multihost_utils.process_allgather(buf)).reshape(-1, n)
     return [json.loads(bytes(r).rstrip(b"\0").decode()) for r in every]
 
@@ -157,12 +162,23 @@ class StepTiming:
         mine = {"parts": timer.ms, "count": timer.count, "total": timer.total_ms}
         ranks = _allgather_json(mine)
         names = tree_order(list(dict.fromkeys(k for r in ranks for k in r["parts"])))
-        parts = {k: [min(r["parts"].get(k, 0.0) for r in ranks),
-                     max(r["parts"].get(k, 0.0) for r in ranks)] for k in names}
+        parts = {
+            k: [
+                min(r["parts"].get(k, 0.0) for r in ranks),
+                max(r["parts"].get(k, 0.0) for r in ranks),
+            ]
+            for k in names
+        }
         total = [min(r["total"] for r in ranks), max(r["total"] for r in ranks)]
-        rec = {"step": int(timer.step), "t": float(state.t), "dt": float(dt),
-               "ranks": len(ranks), "total_ms": total, "parts_ms": parts,
-               "calls": timer.count}
+        rec = {
+            "step": int(timer.step),
+            "t": float(state.t),
+            "dt": float(dt),
+            "ranks": len(ranks),
+            "total_ms": total,
+            "parts_ms": parts,
+            "calls": timer.count,
+        }
         if untimed_ms is not None:
             rec["untimed_ms_per_step"] = untimed_ms
         if self.is_main:
@@ -188,7 +204,9 @@ def tree_order(names, prefix=""):
 def over_hydro(parts):
     """The top-level parts that cost more than the hydro step (max over ranks)."""
     hydro = parts.get("hydro", [0.0, 0.0])[1]
-    return [k for k, v in parts.items() if "/" not in k and k != "hydro" and hydro > 0 and v[1] > hydro]
+    return [
+        k for k, v in parts.items() if "/" not in k and k != "hydro" and hydro > 0 and v[1] > hydro
+    ]
 
 
 def format_table(rec):
@@ -196,8 +214,10 @@ def format_table(rec):
     parts, total = rec["parts_ms"], rec["total_ms"][1]
     slow = set(over_hydro(parts))
     top = sum(v[1] for k, v in parts.items() if "/" not in k)
-    rows = [f"⏱ step {rec['step']} timed part by part ({rec['ranks']} rank(s), ms = max over ranks)",
-            f"  {'part':<34}{'ms':>10}{'min ms':>10}{'%':>7}"]
+    rows = [
+        f"⏱ step {rec['step']} timed part by part ({rec['ranks']} rank(s), ms = max over ranks)",
+        f"  {'part':<34}{'ms':>10}{'min ms':>10}{'%':>7}",
+    ]
     for k, (lo, hi) in parts.items():
         depth = k.count("/")
         name = "  " * depth + k.rsplit("/", 1)[-1]
@@ -205,8 +225,12 @@ def format_table(rec):
         flag = "  > hydro" if k in slow else ""
         rows.append(f"  {name:<34}{hi:10.2f}{mn}{100 * hi / max(total, 1e-9):7.1f}{flag}")
     between = rec.get("between_ms", max(total - top, 0.0))
-    rows.append(f"  {'(between parts)':<34}{between:10.2f}{'':10}{100 * between / max(total, 1e-9):7.1f}")
+    rows.append(
+        f"  {'(between parts)':<34}{between:10.2f}{'':10}{100 * between / max(total, 1e-9):7.1f}"
+    )
     rows.append(f"  {'step total':<34}{total:10.2f}{'':10}{100.0:7.1f}")
     if "untimed_ms_per_step" in rec:
-        rows.append(f"  untimed steps since the last timed one: {rec['untimed_ms_per_step']:.2f} ms/step")
+        rows.append(
+            f"  untimed steps since the last timed one: {rec['untimed_ms_per_step']:.2f} ms/step"
+        )
     return "\n".join(rows)

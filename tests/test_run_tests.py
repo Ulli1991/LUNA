@@ -1,4 +1,5 @@
 """tools/run_tests.py itself: per-test counting on tiny fixture files, and --check-coverage. No jax."""
+
 import json
 import textwrap
 
@@ -7,30 +8,53 @@ import pytest
 from tools import run_tests as rt
 
 FIXTURES = {
-    "pass": ("def test_a():\n    pass\n\ndef test_b():\n    pass\n",
-             "pass", {"passed": 2}),
-    "skip": ("import pytest\n\n@pytest.mark.skip(reason='x')\ndef test_a():\n    pass\n\n"
-             "def test_b():\n    pytest.skip('y')\n",
-             "skip", {"skipped": 2}),
-    "modskip": ("import pytest\npytest.skip('no devices', allow_module_level=True)\n\n"
-                "def test_a():\n    pass\n",
-                "skip", {"skipped": 1}),
-    "partial": ("import pytest\n\ndef test_a():\n    pass\n\n"
-                "@pytest.mark.skipif(True, reason='x')\ndef test_b():\n    pass\n",
-                "partial", {"passed": 1, "skipped": 1}),
-    "xfail": ("import pytest\n\n@pytest.mark.xfail(reason='known')\ndef test_a():\n    assert 0\n\n"
-              "@pytest.mark.xfail(reason='known', strict=False)\ndef test_b():\n    pass\n",
-              "pass", {"xfailed": 1, "xpassed": 1}),
-    "xpass_strict": ("import pytest\n\n@pytest.mark.xfail(reason='known', strict=True)\n"
-                     "def test_a():\n    pass\n",
-                     "fail", {"failed": 1}),
-    "fail": ("def test_a():\n    pass\n\ndef test_b():\n    assert 1 == 2\n",
-             "fail", {"passed": 1, "failed": 1}),
-    "setup_error": ("import pytest\n\n@pytest.fixture\ndef broken():\n    raise RuntimeError\n\n"
-                    "def test_a(broken):\n    pass\n",
-                    "fail", {"error": 1}),
-    "collect_error": ("import no_such_module_xyz\n\ndef test_a():\n    pass\n",
-                      "fail", {"error": 1}),
+    "pass": ("def test_a():\n    pass\n\ndef test_b():\n    pass\n", "pass", {"passed": 2}),
+    "skip": (
+        "import pytest\n\n@pytest.mark.skip(reason='x')\ndef test_a():\n    pass\n\n"
+        "def test_b():\n    pytest.skip('y')\n",
+        "skip",
+        {"skipped": 2},
+    ),
+    "modskip": (
+        "import pytest\npytest.skip('no devices', allow_module_level=True)\n\n"
+        "def test_a():\n    pass\n",
+        "skip",
+        {"skipped": 1},
+    ),
+    "partial": (
+        "import pytest\n\ndef test_a():\n    pass\n\n"
+        "@pytest.mark.skipif(True, reason='x')\ndef test_b():\n    pass\n",
+        "partial",
+        {"passed": 1, "skipped": 1},
+    ),
+    "xfail": (
+        "import pytest\n\n@pytest.mark.xfail(reason='known')\ndef test_a():\n    assert 0\n\n"
+        "@pytest.mark.xfail(reason='known', strict=False)\ndef test_b():\n    pass\n",
+        "pass",
+        {"xfailed": 1, "xpassed": 1},
+    ),
+    "xpass_strict": (
+        "import pytest\n\n@pytest.mark.xfail(reason='known', strict=True)\n"
+        "def test_a():\n    pass\n",
+        "fail",
+        {"failed": 1},
+    ),
+    "fail": (
+        "def test_a():\n    pass\n\ndef test_b():\n    assert 1 == 2\n",
+        "fail",
+        {"passed": 1, "failed": 1},
+    ),
+    "setup_error": (
+        "import pytest\n\n@pytest.fixture\ndef broken():\n    raise RuntimeError\n\n"
+        "def test_a(broken):\n    pass\n",
+        "fail",
+        {"error": 1},
+    ),
+    "collect_error": (
+        "import no_such_module_xyz\n\ndef test_a():\n    pass\n",
+        "fail",
+        {"error": 1},
+    ),
     "empty": ("x = 1\n", "fail", {}),
     # exit code 0 without a finished session: the old runner called this a pass
     "crash": ("import os\n\ndef test_a():\n    os._exit(0)\n", "fail", {}),
@@ -57,9 +81,18 @@ def test_counting(fixture_dir, name):
 
 def test_fully_skipped_is_not_ok_as_pass(fixture_dir, tmp_path):
     """The report counts a fully skipped file as skip, not pass, and sums the test outcomes."""
-    recs = [rt.run_one(f"test_{n}.py", 120, cwd=str(fixture_dir)) for n in ("pass", "skip", "partial")]
+    recs = [
+        rt.run_one(f"test_{n}.py", 120, cwd=str(fixture_dir)) for n in ("pass", "skip", "partial")
+    ]
     rec = rt.write_report(str(tmp_path / "r.json"), "files", recs, "now", "fixture")
-    assert rec["counts"] == {"pass": 1, "partial": 1, "skip": 1, "fail": 0, "known": 0, "timeout": 0}
+    assert rec["counts"] == {
+        "pass": 1,
+        "partial": 1,
+        "skip": 1,
+        "fail": 0,
+        "known": 0,
+        "timeout": 0,
+    }
     assert rec["tests"]["passed"] == 3 and rec["tests"]["skipped"] == 3
     assert rec["ok"]
 
@@ -75,16 +108,22 @@ def _report(path, label, files):
 def two_configs(tmp_path):
     """Two configs: a.py::t1 skipped in both, a.py::t2 runs in one, b.py skipped at module
     level in one and run in the other."""
-    cpu = _report(tmp_path / "cpu.json", "cpu", {
-        "a.py": {"a.py::t1": "skipped", "a.py::t2": "skipped"}, "b.py": {"b.py": "skipped"}})
-    gpu = _report(tmp_path / "gpu.json", "gpu", {
-        "a.py": {"a.py::t1": "skipped", "a.py::t2": "passed"}, "b.py": {"b.py::t": "xfailed"}})
+    cpu = _report(
+        tmp_path / "cpu.json",
+        "cpu",
+        {"a.py": {"a.py::t1": "skipped", "a.py::t2": "skipped"}, "b.py": {"b.py": "skipped"}},
+    )
+    gpu = _report(
+        tmp_path / "gpu.json",
+        "gpu",
+        {"a.py": {"a.py::t1": "skipped", "a.py::t2": "passed"}, "b.py": {"b.py::t": "xfailed"}},
+    )
     return [cpu, gpu]
 
 
 def _allow(tmp_path, tests):
     """An allow-list file with these entries."""
-    p =tmp_path / "allow.json"
+    p = tmp_path / "allow.json"
     p.write_text(json.dumps({"tests": tests}))
     return str(p)
 
@@ -111,8 +150,13 @@ def test_coverage_allowlist_needs_reason(two_configs, tmp_path):
 
 def test_coverage_stale_allowlist(two_configs, tmp_path, capsys):
     """An allow-listed test that runs somewhere is stale: the check fails."""
-    allow = _allow(tmp_path, {"a.py::t1": "needs hardware no standard config has",
-                              "a.py::t2": "needs hardware no standard config has"})
+    allow = _allow(
+        tmp_path,
+        {
+            "a.py::t1": "needs hardware no standard config has",
+            "a.py::t2": "needs hardware no standard config has",
+        },
+    )
     assert rt.check_coverage(two_configs, allow, ["a.py", "b.py"]) == 1
     assert "STALE ALLOW-LIST ENTRY (it passes)  a.py::t2" in capsys.readouterr().out
 
@@ -147,13 +191,15 @@ def test_coverage_end_to_end(fixture_dir, tmp_path):
     rt.write_report(a, "files", run, "now", "a")
     files = ["test_pass.py", "test_skip.py"]
     assert rt.check_coverage([a, a], _allow(tmp_path, {}), files) == 1
-    (fixture_dir / "test_skip.py").write_text(textwrap.dedent("""
+    (fixture_dir / "test_skip.py").write_text(
+        textwrap.dedent("""
         def test_a():
             pass
 
         def test_b():
             pass
-    """))
+    """)
+    )
     b = str(tmp_path / "b.json")
     rt.write_report(b, "files", [rt.run_one("test_skip.py", 120, cwd=str(fixture_dir))], "now", "b")
     assert rt.check_coverage([a, b], _allow(tmp_path, {}), files) == 0
@@ -161,8 +207,14 @@ def test_coverage_end_to_end(fixture_dir, tmp_path):
 
 def test_shard_partition_and_balance(monkeypatch):
     """Shards partition the files, keep X_a/X_b together, and the largest stays alone."""
-    costs = {"t_big.py": 100.0, "t_r_a.py": 10.0, "t_r_b.py": 10.0, "t_1.py": 30.0, "t_2.py": 30.0,
-             "t_3.py": 25.0}
+    costs = {
+        "t_big.py": 100.0,
+        "t_r_a.py": 10.0,
+        "t_r_b.py": 10.0,
+        "t_1.py": 30.0,
+        "t_2.py": 30.0,
+        "t_3.py": 25.0,
+    }
     monkeypatch.setattr(rt, "load_costs", lambda: costs)
     files = sorted(costs)
     parts = [rt.shard(files, i, 3) for i in (1, 2, 3)]
@@ -276,25 +328,37 @@ def test_xfails_are_strict():
     """pyproject makes every xfail strict and no test opts out, which is what lets xfailed count as covered."""
     import pathlib
     import tomllib
+
     root = pathlib.Path(rt.ROOT)
-    assert tomllib.loads((root / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]["xfail_strict"]
-    lax = [str(p) for p in sorted((root / "tests").glob("*.py"))
-           if p.name != "test_run_tests.py" and "strict=False" in p.read_text()]
+    assert tomllib.loads((root / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"][
+        "xfail_strict"
+    ]
+    lax = [
+        str(p)
+        for p in sorted((root / "tests").glob("*.py"))
+        if p.name != "test_run_tests.py" and "strict=False" in p.read_text()
+    ]
     assert not lax, lax
 
 
 def test_coverage_ignores_ids_no_longer_in_the_tree(tmp_path, capsys):
     """An id of an older report whose test (or parametrisation) left the tree is named and ignored; teeth: an id
     still in the tree that is skipped everywhere fails, and without tree ids the old id still counts."""
-    old = _report(tmp_path / "old.json", "gpu", {"a.py": {"a.py::t[gone]": "failed", "a.py::u": "skipped"}})
-    new = _report(tmp_path / "new.json", "cpu", {"a.py": {"a.py::t[kept]": "passed", "a.py::u": "passed"}})
+    old = _report(
+        tmp_path / "old.json", "gpu", {"a.py": {"a.py::t[gone]": "failed", "a.py::u": "skipped"}}
+    )
+    new = _report(
+        tmp_path / "new.json", "cpu", {"a.py": {"a.py::t[kept]": "passed", "a.py::u": "passed"}}
+    )
     tree = rt.tree_ids_from_reports([new])
     assert tree == {"a.py::t[kept]", "a.py::u"}
     assert rt.check_coverage([old, new], _allow(tmp_path, {}), ["a.py"], tree_ids=tree) == 0
     assert "NOT IN THE TREE (ignored)  a.py::t[gone]" in capsys.readouterr().out
-    assert rt.check_coverage([old, new], _allow(tmp_path, {}), ["a.py"]) == 1      # no tree ids: judged
+    assert rt.check_coverage([old, new], _allow(tmp_path, {}), ["a.py"]) == 1  # no tree ids: judged
     capsys.readouterr()
-    skip = _report(tmp_path / "skip.json", "cpu", {"a.py": {"a.py::t[kept]": "skipped", "a.py::u": "passed"}})
+    skip = _report(
+        tmp_path / "skip.json", "cpu", {"a.py": {"a.py::t[kept]": "skipped", "a.py::u": "passed"}}
+    )
     assert rt.check_coverage([old, skip], _allow(tmp_path, {}), ["a.py"], tree_ids=tree) == 1
     assert "SKIPPED EVERYWHERE  a.py::t[kept]" in capsys.readouterr().out
 
@@ -303,7 +367,12 @@ def test_coverage_keeps_ids_of_files_with_unknown_tree_ids(tmp_path, capsys):
     """A file with no known tree ids (module-level skip or collection error in the tree's reports) keeps every id."""
     old = _report(tmp_path / "old.json", "gpu", {"b.py": {"b.py::t": "failed"}})
     new = _report(tmp_path / "new.json", "cpu", {"b.py": {"b.py": "skipped"}})
-    assert rt.check_coverage([old, new], _allow(tmp_path, {}), ["b.py"], tree_ids=rt.tree_ids_from_reports([new])) == 1
+    assert (
+        rt.check_coverage(
+            [old, new], _allow(tmp_path, {}), ["b.py"], tree_ids=rt.tree_ids_from_reports([new])
+        )
+        == 1
+    )
     assert "NEVER PASSED  b.py::t" in capsys.readouterr().out
 
 

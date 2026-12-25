@@ -14,10 +14,10 @@ import numpy as np
 import pytest
 
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.radiation import m2                                 # noqa: E402
+from luna.radiation import m2  # noqa: E402
 
 pytestmark = pytest.mark.fast
 
@@ -26,16 +26,17 @@ CHAT = 1.0
 _ROCM_SKIP = pytest.mark.skipif(
     jax.default_backend() != "cpu",
     reason="the entropy solve on a grid segfaults ROCm 7.2 unless every "
-           "kernel launch is serialized -- more than two evaluations of "
-           "it in one executable is enough (docs/RADIATION.md). The maths "
-           "is backend-independent and the suite default is CPU, where "
-           "this runs; it is the cluster GPU nightly that skips it.")
+    "kernel launch is serialized -- more than two evaluations of "
+    "it in one executable is enough (docs/RADIATION.md). The maths "
+    "is backend-independent and the suite default is CPU, where "
+    "this runs; it is the cluster GPU nightly that skips it.",
+)
 
 
 def _realizable_samples(n=24, seed=0):
     rng = np.random.default_rng(seed)
     f = rng.uniform(-0.95, 0.95, size=n)
-    g = f ** 2 + rng.uniform(0.02, 0.98, size=n) * (1.0 - f ** 2)
+    g = f**2 + rng.uniform(0.02, 0.98, size=n) * (1.0 - f**2)
     return np.stack([f, g], axis=1)
 
 
@@ -54,11 +55,11 @@ def test_the_closure_hits_the_limits_it_must():
     """Isotropic, free-streaming and two-beam are the three states whose
     answer is known without solving anything."""
     h_iso = float(m2.closure(jnp.array([0.0, 1.0 / 3.0])))
-    assert abs(h_iso) < 1e-12                       # symmetric: m3 = 0
+    assert abs(h_iso) < 1e-12  # symmetric: m3 = 0
     h_beam = float(m2.closure(jnp.array([0.999, 0.999])))
-    assert h_beam > 0.99                            # all of it at mu = 1
+    assert h_beam > 0.99  # all of it at mu = 1
     h_two = float(m2.closure(jnp.array([0.0, 0.999])))
-    assert abs(h_two) < 1e-10                       # +1 and -1 cancel
+    assert abs(h_two) < 1e-10  # +1 and -1 cancel
     # and the parity of the distribution carries to the closure
     for f, g in ((0.4, 0.5), (0.8, 0.9), (0.2, 0.3)):
         a = float(m2.closure(jnp.array([f, g])))
@@ -93,6 +94,7 @@ def test_the_implicit_gradient_matches_differentiating_the_solver():
     """The other honest route: unroll the Newton iterations and let AD walk
     them. Same answer, much more tape -- which is the argument for the
     implicit one."""
+
     def unrolled(fg):
         return m2._third(m2.solve_multipliers(fg))
 
@@ -112,8 +114,8 @@ def test_the_closure_transposes():
         fg = jnp.asarray(fg)
         u = jnp.asarray(rng.normal(size=2))
         v = float(rng.normal())
-        jv = jax.jvp(m2.closure, (fg,), (u,))[1]          # J u  (scalar)
-        jt = jax.grad(m2.closure)(fg)                     # J^T (as a vector)
+        jv = jax.jvp(m2.closure, (fg,), (u,))[1]  # J u  (scalar)
+        jt = jax.grad(m2.closure)(fg)  # J^T (as a vector)
         lhs = v * float(jv)
         rhs = float(jnp.dot(jt, u)) * v
         assert abs(lhs - rhs) <= 1e-9 * max(abs(lhs), 1e-9)
@@ -136,19 +138,20 @@ def test_two_beams_cross_under_m2_and_collide_under_m1():
     x, U = _two_beam_state(n, sigma)
     dx = 1.0 / n
     dt = 0.4 * dx / CHAT
-    steps = 75                                      # c t = 0.15
+    steps = 75  # c t = 0.15
     # chunked: a step inlines four entropy solves and more than two in one
     # executable segfaults ROCm 7.2 (this test did, on GPU, in the suite)
-    closure = lambda u: m2.third_moment(u, chunk=64)          # noqa: E731
-    m2_step = jax.jit(lambda u: m2.step(u, dt, dx, chat=CHAT, boundary=1,
-                                        order=2, closure_fn=closure))
+    closure = lambda u: m2.third_moment(u, chunk=64)  # noqa: E731
+    m2_step = jax.jit(
+        lambda u: m2.step(u, dt, dx, chat=CHAT, boundary=1, order=2, closure_fn=closure)
+    )
     for _ in range(steps):
         U = m2_step(U)
     E2 = np.asarray(U[0])
 
     from luna.radiation.m1 import m1_step
-    R = jnp.asarray(np.stack([np.exp(-0.5 * (x / sigma) ** 2),
-                              np.zeros(n)]))       # same energy, F = 0
+
+    R = jnp.asarray(np.stack([np.exp(-0.5 * (x / sigma) ** 2), np.zeros(n)]))  # same energy, F = 0
     m1_j = jax.jit(lambda r: m1_step(r, dt, dx, chat=CHAT, boundary=1, order=2))
     for _ in range(steps):
         R = m1_j(R)
@@ -156,15 +159,15 @@ def test_two_beams_cross_under_m2_and_collide_under_m1():
 
     ct = CHAT * dt * steps
     w2, w1 = E2 / E2.sum(), E1 / E1.sum()
-    spread2 = float(np.sqrt(np.sum(w2 * x ** 2)))
-    spread1 = float(np.sqrt(np.sum(w1 * x ** 2)))
+    spread2 = float(np.sqrt(np.sum(w2 * x**2)))
+    spread1 = float(np.sqrt(np.sum(w1 * x**2)))
     # Both have an answer to compare against, and they are different
     # answers: two beams at +- c t give sqrt((ct)^2 + sigma^2), while an
     # isotropic field spreads at c/sqrt(3) and gives sqrt((ct/sqrt3)^2 +
     # sigma^2). Measured 2026-09-21: M2 0.158 against 0.158 predicted,
     # M1 0.106 against 0.102.
-    expect2 = np.sqrt(ct ** 2 + sigma ** 2)
-    expect1 = np.sqrt((ct / np.sqrt(3.0)) ** 2 + sigma ** 2)
+    expect2 = np.sqrt(ct**2 + sigma**2)
+    expect1 = np.sqrt((ct / np.sqrt(3.0)) ** 2 + sigma**2)
     assert abs(spread2 - expect2) < 0.10 * expect2, (spread2, expect2)
     assert abs(spread1 - expect1) < 0.10 * expect1, (spread1, expect1)
     assert spread2 > 1.4 * spread1, (spread2, spread1)
@@ -179,11 +182,10 @@ def test_a_single_beam_still_streams_at_the_light_speed():
     n, sigma = 200, 0.05
     x = (np.arange(n) + 0.5) / n - 0.3
     m0 = np.exp(-0.5 * (x / sigma) ** 2)
-    U = jnp.asarray(np.stack([m0, m0, m0]))          # f = 1, g = 1: one beam
+    U = jnp.asarray(np.stack([m0, m0, m0]))  # f = 1, g = 1: one beam
     dx, steps = 1.0 / n, 75
     dt = 0.4 * dx / CHAT
-    stepf = jax.jit(lambda u: m2.step(u, dt, dx, chat=CHAT, boundary=1,
-                                      order=2))
+    stepf = jax.jit(lambda u: m2.step(u, dt, dx, chat=CHAT, boundary=1, order=2))
     c0 = float(np.sum(m0 * x) / np.sum(m0))
     for _ in range(steps):
         U = stepf(U)

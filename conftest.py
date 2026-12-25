@@ -9,6 +9,7 @@ Usage:
     pytest -m "not slow"       # the fast tier (a measured wall-clock budget)
     python tools/run_tests.py  # the same tiers, one process per file, report
 """
+
 import os
 import sys
 
@@ -33,6 +34,7 @@ def _fast_files():
     together cost less than a minute."""
     try:
         from tools.run_tests import select
+
         budget = float(os.environ.get("LUNA_TEST_BUDGET_S", 120))
         return {os.path.basename(f) for f in select("fast", budget)}
     except Exception:
@@ -48,4 +50,3 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if os.path.basename(str(item.fspath)) not in fast:
             item.add_marker(slow)
-

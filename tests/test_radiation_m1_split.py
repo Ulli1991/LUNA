@@ -9,13 +9,14 @@ problem (kappa = 120, t = 0.1), spread against analytic: +10.1% at 96^3,
 +2.0% at 128^3, -3.7% at 192^3 (unsplit: +3.0, -2.0, -5.6); anisotropy
 2.8e-7, 9.4e-8, 2.2e-8. So the gate is at 128^3, with the unsplit bounds.
 """
+
 import numpy as np
 import pytest
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
-from luna.radiation.m1 import m1_damp, m1_step                # noqa: E402
+from luna.radiation.m1 import m1_damp, m1_step  # noqa: E402
 from tests.test_radiation_m1_3d import CHAT, _blob, _centroid, _grid  # noqa: E402
 
 pytestmark = pytest.mark.fast
@@ -38,6 +39,7 @@ def _run(R, t, dx, kappa=None):
         if kappa is not None:
             r = m1_damp(r, dt, chat=CHAT, kappa=kappa)
         return r
+
     step = jax.jit(one)
     for _ in range(steps):
         R = step(R)
@@ -70,7 +72,7 @@ def test_a_diagonal_beam_keeps_its_direction_and_its_local_flux():
     assert abs(dist - CHAT * t) < 2.0 * np.sqrt(3.0) * dx
     E, F = np.asarray(R[0, 0]), np.asarray(R[0, 1:])
     core = E > 0.1 * E.max()
-    f = np.sqrt((F ** 2).sum(axis=0))[core] / (CHAT * E[core])
+    f = np.sqrt((F**2).sum(axis=0))[core] / (CHAT * E[core])
     assert f.min() > 0.95
     nhat = F[:, core] / np.sqrt((F[:, core] ** 2).sum(axis=0))
     assert (nhat * d[:, None]).sum(axis=0).min() > 0.999
@@ -82,7 +84,7 @@ def test_the_diffusion_limit_is_at_the_analytic_rate_and_isotropic():
     kappa, sigma0 = 120.0, 0.10
     X, Y, Z = _grid(n)
     R = np.zeros((1, 4, n, n, n))
-    R[0, 0] = np.exp(-0.5 * ((X - .5) ** 2 + (Y - .5) ** 2 + (Z - .5) ** 2) / sigma0 ** 2)
+    R[0, 0] = np.exp(-0.5 * ((X - 0.5) ** 2 + (Y - 0.5) ** 2 + (Z - 0.5) ** 2) / sigma0**2)
     R, t = _run(jnp.asarray(R), 0.1, dx, kappa=kappa)
     E = np.asarray(R[0, 0])
     x = (np.arange(n) + 0.5) / n
@@ -92,7 +94,7 @@ def test_the_diffusion_limit_is_at_the_analytic_rate_and_isotropic():
         p = w.sum(axis=keep)
         mu = float((p * x).sum())
         var.append(float((p * (x - mu) ** 2).sum()))
-    spread = float(np.mean(var)) - sigma0 ** 2
+    spread = float(np.mean(var)) - sigma0**2
     expect = 2.0 * CHAT / (3.0 * kappa) * t
     assert abs(spread - expect) / expect < 0.10, f"{(spread - expect) / expect * 100:+.1f}%"
     assert (max(var) - min(var)) / np.mean(var) < 1e-6, f"anisotropic: {var}"
@@ -106,7 +108,7 @@ def test_mirror_symmetry_is_exact():
     dx = 1.0 / n
     X, Y, Z = _grid(n)
     R = np.zeros((1, 4, n, n, n))
-    R[0, 0] = np.exp(-0.5 * ((X - .5) ** 2 + (Y - .5) ** 2 + (Z - .5) ** 2) / 0.06 ** 2)
+    R[0, 0] = np.exp(-0.5 * ((X - 0.5) ** 2 + (Y - 0.5) ** 2 + (Z - 0.5) ** 2) / 0.06**2)
     R, _ = _run(jnp.asarray(R), 42 * CFL * dx / (3.0 * CHAT), dx)
     E = np.asarray(R[0, 0])
     for a in range(3):

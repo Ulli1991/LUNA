@@ -14,28 +14,28 @@ from dataclasses import dataclass, field
 # ============================================================================
 # CGS Physical Constants
 # ============================================================================
-GRAVITY_CGS = 6.67430e-8          # cm^3 g^-1 s^-2
-BOLTZMANN_CGS = 1.380649e-16      # erg K^-1 (CODATA exact)
-PROTON_MASS_CGS = 1.6726219e-24   # g (CODATA)
+GRAVITY_CGS = 6.67430e-8  # cm^3 g^-1 s^-2
+BOLTZMANN_CGS = 1.380649e-16  # erg K^-1 (CODATA exact)
+PROTON_MASS_CGS = 1.6726219e-24  # g (CODATA)
 # kB/mp in (km/s)^2 per K — the T <-> specific-energy factor used by
 # the cosmo floors/ceilings everywhere.
 KB_OVER_MP_KMS2_PER_K = BOLTZMANN_CGS / PROTON_MASS_CGS / 1e10
-ELECTRON_MASS_CGS = 9.10938e-28   # g
-SPEED_OF_LIGHT_CGS = 2.99792e10   # cm s^-1
-THOMPSON_CGS = 6.65246e-25        # cm^2
-STEFAN_BOLTZMANN_CGS = 5.67037e-5 # erg cm^-2 s^-1 K^-4
+ELECTRON_MASS_CGS = 9.10938e-28  # g
+SPEED_OF_LIGHT_CGS = 2.99792e10  # cm s^-1
+THOMPSON_CGS = 6.65246e-25  # cm^2
+STEFAN_BOLTZMANN_CGS = 5.67037e-5  # erg cm^-2 s^-1 K^-4
 RADIATION_CONSTANT_CGS = 7.56577e-15  # erg cm^-3 K^-4
 
 # Astronomical constants in CGS
-SOLAR_MASS_CGS = 1.98892e33       # g
-SOLAR_LUM_CGS = 3.846e33          # erg s^-1
-PARSEC_CGS = 3.08568e18           # cm
-KILOPARSEC_CGS = 3.08568e21       # cm
-MEGAPARSEC_CGS = 3.08568e24       # cm
+SOLAR_MASS_CGS = 1.98892e33  # g
+SOLAR_LUM_CGS = 3.846e33  # erg s^-1
+PARSEC_CGS = 3.08568e18  # cm
+KILOPARSEC_CGS = 3.08568e21  # cm
+MEGAPARSEC_CGS = 3.08568e24  # cm
 ASTRONOMICAL_UNIT_CGS = 1.49598e13  # cm
-SEC_PER_YEAR = 3.15576e7          # s
-SEC_PER_MEGAYEAR = 3.15576e13     # s
-HYDROGEN_MASSFRAC = 0.76          # primordial hydrogen mass fraction
+SEC_PER_YEAR = 3.15576e7  # s
+SEC_PER_MEGAYEAR = 3.15576e13  # s
+HYDROGEN_MASSFRAC = 0.76  # primordial hydrogen mass fraction
 GAMMA_DEFAULT = 5.0 / 3.0
 
 
@@ -55,6 +55,7 @@ class UnitSystem:
 
     All derived units and constants in code units are computed automatically.
     """
+
     UnitLength_in_cm: float = 0.0
     UnitMass_in_g: float = 0.0
     UnitVelocity_in_cm_per_s: float = 0.0
@@ -75,9 +76,11 @@ class UnitSystem:
     @property
     def is_enabled(self) -> bool:
         """True if physical units are configured (all three base units nonzero)."""
-        return (self.UnitLength_in_cm != 0.0 and
-                self.UnitMass_in_g != 0.0 and
-                self.UnitVelocity_in_cm_per_s != 0.0)
+        return (
+            self.UnitLength_in_cm != 0.0
+            and self.UnitMass_in_g != 0.0
+            and self.UnitVelocity_in_cm_per_s != 0.0
+        )
 
     def __post_init__(self):
         if not self.is_enabled:
@@ -95,8 +98,8 @@ class UnitSystem:
         self.UnitCoolingRate_in_cgs = self.UnitEnergy_in_cgs / self.UnitTime_in_s
 
         # Physical constants in code units
-        self.GravityConstant = (GRAVITY_CGS / (L**3) * M * (self.UnitTime_in_s**2))
-        self.BoltzmannConstant = (BOLTZMANN_CGS / self.UnitEnergy_in_cgs)
+        self.GravityConstant = GRAVITY_CGS / (L**3) * M * (self.UnitTime_in_s**2)
+        self.BoltzmannConstant = BOLTZMANN_CGS / self.UnitEnergy_in_cgs
         self.ProtonMass = PROTON_MASS_CGS / M
         self.SpeedOfLight = SPEED_OF_LIGHT_CGS / V
 
@@ -231,9 +234,11 @@ def arepo_unit_system():
     """The Arepo convention (kpc, 1e10 Msun, km/s). Single source of truth for
     the code-unit G: modules that used to carry their own 43007.1 literal now
     take it from here, so all of them move together if a constant changes."""
-    return UnitSystem(UnitLength_in_cm=KILOPARSEC_CGS,
-                      UnitMass_in_g=1e10 * SOLAR_MASS_CGS,
-                      UnitVelocity_in_cm_per_s=1e5)
+    return UnitSystem(
+        UnitLength_in_cm=KILOPARSEC_CGS,
+        UnitMass_in_g=1e10 * SOLAR_MASS_CGS,
+        UnitVelocity_in_cm_per_s=1e5,
+    )
 
 
 def ramses_floors(units, smallr=None, smallc=None):

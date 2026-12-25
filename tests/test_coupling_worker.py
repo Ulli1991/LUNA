@@ -20,9 +20,18 @@ from amuse_luna.worker import LunaWorker  # noqa: E402
 
 def _cfg(N=8):
     return _build_cfg_for_test(
-        test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0, gamma=1.4,
-        ORDER=1, LIMITER=1,
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=1.4,
+        ORDER=1,
+        LIMITER=1,
     )
 
 
@@ -61,7 +70,7 @@ def test_grid_state_roundtrip_preserves_internal_energy():
     rhovx = rng.standard_normal(shape)
     rhovy = rng.standard_normal(shape)
     rhovz = rng.standard_normal(shape)
-    rhoen = 1.0 + 0.5 * rng.random(shape)   # internal energy density > 0
+    rhoen = 1.0 + 0.5 * rng.random(shape)  # internal energy density > 0
 
     w.set_grid_state(i, j, k, rho, rhovx, rhovy, rhovz, rhoen)
     g_rho, g_mx, g_my, g_mz, g_eint = w.get_grid_state(i, j, k)
@@ -75,13 +84,13 @@ def test_grid_state_roundtrip_preserves_internal_energy():
 
 def test_total_energy_stored_includes_kinetic():
     """The worker must store TOTAL energy internally (internal + kinetic)."""
-    w = _init_worker(8)          # divisible by the suite's 8 virtual devices
+    w = _init_worker(8)  # divisible by the suite's 8 virtual devices
     i, j, k = w._all_indices()
     rho = np.full(i.shape, 2.0)
-    rhovx = np.full(i.shape, 4.0)   # vx = 2
+    rhovx = np.full(i.shape, 4.0)  # vx = 2
     rhovy = np.zeros(i.shape)
     rhovz = np.zeros(i.shape)
-    rhoen = np.full(i.shape, 3.0)   # internal energy density
+    rhoen = np.full(i.shape, 3.0)  # internal energy density
     w.set_grid_state(i, j, k, rho, rhovx, rhovy, rhovz, rhoen)
     # E_total = rhoen + 0.5*|mom|^2/rho = 3 + 0.5*16/2 = 7
     E = np.asarray(w.state.U[4])
@@ -115,15 +124,31 @@ def test_evolve_model_advances_time_and_conserves_mass():
 
 def _uniform_worker(t_end):
     """A 32^3 uniform medium at rest (P = 1) that ends at `t_end`."""
-    w = LunaWorker(_build_cfg_for_test(
-        test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, BOUNDARY=0, Nx=32, Ny=32, Nz=32,
-        Lx=1.0, Ly=1.0, Lz=1.0, gamma=1.4, ORDER=1, LIMITER=0, CFL=0.4, t_end=t_end))
+    w = LunaWorker(
+        _build_cfg_for_test(
+            test_problem="Soundwave-3D",
+            SPATIAL_DIMENSION=3,
+            BOUNDARY=0,
+            Nx=32,
+            Ny=32,
+            Nz=32,
+            Lx=1.0,
+            Ly=1.0,
+            Lz=1.0,
+            gamma=1.4,
+            ORDER=1,
+            LIMITER=0,
+            CFL=0.4,
+            t_end=t_end,
+        )
+    )
     w.initialize_code()
     w.commit_parameters()
     i, j, k = w._all_indices()
     zeros = np.zeros(i.shape)
-    w.set_grid_state(i, j, k, np.ones(i.shape), zeros, zeros, zeros,
-                     np.full(i.shape, 1.0 / (w.gamma - 1.0)))
+    w.set_grid_state(
+        i, j, k, np.ones(i.shape), zeros, zeros, zeros, np.full(i.shape, 1.0 / (w.gamma - 1.0))
+    )
     return w
 
 

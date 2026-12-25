@@ -1,7 +1,5 @@
 """Particle -> block map on the AMR hierarchy (amr/particles.py, DM kernel 1)."""
 
-
-
 import jax.numpy as jnp
 import numpy as np
 
@@ -20,8 +18,9 @@ def _blob_U(n):
 
 def test_locate_particles_containment_and_finest():
     cfg = cfg3d(N, max_levels=2, boundary=0)
-    h = driver.build_hierarchy(_blob_U(N), cfg, thresholds=[1.5, 2.5],
-                               criterion="overdensity", periodic=True)
+    h = driver.build_hierarchy(
+        _blob_U(N), cfg, thresholds=[1.5, 2.5], criterion="overdensity", periodic=True
+    )
     assert int(h[1].n_active) > 0 and int(h[2].n_active) > 0
 
     rng = np.random.default_rng(7)
@@ -31,31 +30,32 @@ def test_locate_particles_containment_and_finest():
     p = np.asarray(pos)
 
     # host-side reference: active block coord sets per level
-    active_coords = [set(map(tuple, np.asarray(l.coords[: int(l.n_active)])))
-                     for l in h]
+    active_coords = [set(map(tuple, np.asarray(l.coords[: int(l.n_active)]))) for l in h]
 
     for i in range(p.shape[0]):
         L, s = int(lev[i]), int(slot[i])
-        w = BOX / (2 * (2 ** L))                       # base_blocks=2 per dim
+        w = BOX / (2 * (2**L))  # base_blocks=2 per dim
         c = np.asarray(h[L].coords[s])
         # 1) containment: the assigned block covers the particle
-        assert np.all(c * w <= p[i]) and np.all(p[i] < (c + 1) * w), \
+        assert np.all(c * w <= p[i]) and np.all(p[i] < (c + 1) * w), (
             f"particle {i} not inside its level-{L} block"
+        )
         # 2) the assigned slot is active
         assert s < int(h[L].n_active)
         # 3) finest: no ACTIVE block at any finer level contains the particle
         for Lf in range(L + 1, len(h)):
-            wf = BOX / (2 * (2 ** Lf))
+            wf = BOX / (2 * (2**Lf))
             cf = tuple((p[i] // wf).astype(int))
-            assert cf not in active_coords[Lf], \
+            assert cf not in active_coords[Lf], (
                 f"particle {i} owned at L{L} but L{Lf} block {cf} is active"
+            )
 
 
 def test_locate_particles_l0_always_owns():
     cfg = cfg3d(N, max_levels=0, boundary=0)
     h = driver.build_hierarchy(_blob_U(N), cfg, thresholds=[], periodic=True)
     rng = np.random.default_rng(3)
-    pos = jnp.asarray(rng.uniform(-0.3, 1.3, size=(2000, 3)))   # incl. wrap
+    pos = jnp.asarray(rng.uniform(-0.3, 1.3, size=(2000, 3)))  # incl. wrap
     lev, slot = locate_particles(pos, h, cfg)
     assert np.all(np.asarray(lev) == 0)
     assert np.all(np.asarray(slot) < int(h[0].n_active))
@@ -80,8 +80,7 @@ def test_gather_cic_matches_dense_pm():
     phi = jnp.sin(k * X) * jnp.cos(2 * k * Y) * jnp.sin(k * Z)
 
     # dense reference
-    dcfg = replace(Config(), SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N,
-                   Lx=BOX, Ly=BOX, Lz=BOX)
+    dcfg = replace(Config(), SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N, Lx=BOX, Ly=BOX, Lz=BOX)
     pm = ParticleMeshGravity(dcfg)
     rng = np.random.default_rng(11)
     dx = BOX / N
@@ -110,8 +109,9 @@ def test_gather_cic_two_level_smoke():
     from luna.amr.poisson import _ghost_phi, solve_phi_hierarchy
 
     cfg = cfg3d(N, max_levels=1, boundary=0)
-    h = driver.build_hierarchy(_blob_U(N), cfg, thresholds=[1.5],
-                               criterion="overdensity", periodic=True)
+    h = driver.build_hierarchy(
+        _blob_U(N), cfg, thresholds=[1.5], criterion="overdensity", periodic=True
+    )
     assert int(h[1].n_active) > 0
     phis = solve_phi_hierarchy(h, cfg, fourpiG=4 * np.pi, boundary=0)
     fields, _gws = [], []
@@ -123,14 +123,15 @@ def test_gather_cic_two_level_smoke():
             coarse_g = gw
 
     rng = np.random.default_rng(5)
-    pos = jnp.asarray(0.45 + 0.1 * rng.uniform(size=(500, 3)))   # centre blob
+    pos = jnp.asarray(0.45 + 0.1 * rng.uniform(size=(500, 3)))  # centre blob
     lev, slot = locate_particles(pos, h, cfg)
-    assert int((np.asarray(lev) == 1).sum()) > 0                 # fine-owned exist
+    assert int((np.asarray(lev) == 1).sum()) > 0  # fine-owned exist
     a = gather_cic(fields, h, pos, lev, slot, cfg)
     assert np.all(np.isfinite(np.asarray(a)))
     # coarse-only comparison: sample everything from L0
-    a0 = gather_cic(fields[:1], h[:1], pos, jnp.zeros_like(lev),
-                    locate_particles(pos, h[:1], cfg)[1], cfg)
+    a0 = gather_cic(
+        fields[:1], h[:1], pos, jnp.zeros_like(lev), locate_particles(pos, h[:1], cfg)[1], cfg
+    )
     rel = float(jnp.max(jnp.abs(a - a0)) / (jnp.max(jnp.abs(a0)) + 1e-30))
     assert rel < 0.2, f"fine vs coarse accel implausibly far: {rel:.3f}"
 
@@ -141,23 +142,23 @@ def test_deposit_cic_conserves_mass():
     from luna.amr.particles import deposit_cic
 
     cfg = cfg3d(N, max_levels=2, boundary=0)
-    h = driver.build_hierarchy(_blob_U(N), cfg, thresholds=[1.5, 2.5],
-                               criterion="overdensity", periodic=True)
+    h = driver.build_hierarchy(
+        _blob_U(N), cfg, thresholds=[1.5, 2.5], criterion="overdensity", periodic=True
+    )
     assert int(h[1].n_active) > 0 and int(h[2].n_active) > 0
 
     rng = np.random.default_rng(23)
     pos = jnp.asarray(rng.uniform(0, BOX, size=(20000, 3)))
     mass = jnp.asarray(rng.uniform(0.5, 1.5, size=(20000,)))
     lev, slot = locate_particles(pos, h, cfg)
-    assert int((np.asarray(lev) > 0).sum()) > 0          # refined-owned exist
+    assert int((np.asarray(lev) > 0).sum()) > 0  # refined-owned exist
 
     rhos = deposit_cic(pos, mass, h, lev, slot, cfg)
 
     # composite integral: overwrite coarse with fine where covered, so summing
     # the composite at finest resolution counts every gram exactly once.
-    comp = driver.composite_to_dense(
-        tuple(l._replace(data=r) for l, r in zip(h, rhos)), cfg)
-    dv = (BOX / (N * 4)) ** 3                            # finest cell volume
+    comp = driver.composite_to_dense(tuple(l._replace(data=r) for l, r in zip(h, rhos)), cfg)
+    dv = (BOX / (N * 4)) ** 3  # finest cell volume
     total = float(jnp.nansum(comp[0])) * dv
     ref = float(jnp.sum(mass))
     rel = abs(total - ref) / ref
@@ -185,8 +186,7 @@ def test_deposit_cic_uniform_matches_dense():
     rho_blk = deposit_cic(pos, mass, h, lev, slot, cfg)[0]
     rho_amr = np.asarray(assemble_base_level(rho_blk[:8], cfg)[0])
 
-    dcfg = replace(Config(), SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N,
-                   Lx=BOX, Ly=BOX, Lz=BOX)
+    dcfg = replace(Config(), SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N, Lx=BOX, Ly=BOX, Lz=BOX)
     pm = ParticleMeshGravity(dcfg)
     rho_ref = np.asarray(pm.cic_deposit(pos, mass, jnp.ones_like(mass)))
     err = np.max(np.abs(rho_amr - rho_ref))

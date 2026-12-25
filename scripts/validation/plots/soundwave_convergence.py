@@ -13,6 +13,7 @@ reference once a sample .athdf file is in place.
 
 Saves figures/soundwave_convergence.pdf.
 """
+
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
@@ -31,8 +32,8 @@ NX_SCAN = [32, 64, 128, 256, 512]
 LX = 1.0
 GAMMA = 5.0 / 3.0
 RHO0 = 1.0
-P0 = 0.6        # with γ=5/3 → cs² = 1, period = Lx (matches AthenaK setup)
-AMP = 1e-4      # eigenmode amplitude — must match ic_generation/soundwave.py
+P0 = 0.6  # with γ=5/3 → cs² = 1, period = Lx (matches AthenaK setup)
+AMP = 1e-4  # eigenmode amplitude — must match ic_generation/soundwave.py
 M = 1
 CS = np.sqrt(GAMMA * P0 / RHO0)
 T_END = LX / CS  # one acoustic period = 1.0
@@ -57,11 +58,10 @@ def main():
         ORDER=1,
         LIMITER=1,  # MonCen: doesn't clip slopes at smooth extrema (sine peaks)
         PLOT_AFTER_SIM=False,
-        enable_x64=True,       # float64: perturbation is small, need precision
+        enable_x64=True,  # float64: perturbation is small, need precision
         clear_output_dir=True,
     )
-    results = sweep(base, "Nx", NX_SCAN,
-                    output_dir_template="snapshots/soundwave_Nx{}")
+    results = sweep(base, "Nx", NX_SCAN, output_dir_template="snapshots/soundwave_Nx{}")
 
     l1s, l2s = [], []
     for Nx, outdir in results:
@@ -118,22 +118,28 @@ def main():
     _luna_conv = converging_slope(NX_SCAN, l1s)
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    ax.loglog(NX_SCAN, l1s, "o-", color="C0", lw=2.0, ms=7,
-              label="LUNA  PLM + MUSCL-Hancock + MonCen")
+    ax.loglog(
+        NX_SCAN, l1s, "o-", color="C0", lw=2.0, ms=7, label="LUNA  PLM + MUSCL-Hancock + MonCen"
+    )
 
     scheme_styles = {
-        "plm":  dict(color="C1", label="AthenaK  PLM + RK2"),
+        "plm": dict(color="C1", label="AthenaK  PLM + RK2"),
         "ppmx": dict(color="C3", label="AthenaK  PPMX + RK2"),
     }
     for scheme, (nx, ak_l1) in ak_results.items():
         s = scheme_styles[scheme]
-        ax.loglog(nx, ak_l1, "s-", color=s["color"], lw=1.5, ms=6,
-                  label=s["label"])
+        ax.loglog(nx, ak_l1, "s-", color=s["color"], lw=1.5, ms=6, label=s["label"])
 
     # 2nd-order reference, anchored to LUNA's first data point.
     nx_ref = np.array([NX_SCAN[0], 512], dtype=float)
-    ax.loglog(nx_ref, l1s[0] * (nx_ref / nx_ref[0]) ** -2,
-              color="0.5", linestyle="-", lw=1.0, label=r"slope $-2$ (2nd order)")
+    ax.loglog(
+        nx_ref,
+        l1s[0] * (nx_ref / nx_ref[0]) ** -2,
+        color="0.5",
+        linestyle="-",
+        lw=1.0,
+        label=r"slope $-2$ (2nd order)",
+    )
 
     # Annotate the nonlinear-physics plateau (no slope label, just a horizontal line)
     plateau = float(min(l1s))

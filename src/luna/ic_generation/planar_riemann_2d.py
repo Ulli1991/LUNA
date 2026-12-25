@@ -3,6 +3,7 @@
 Two rarefactions about a contact, uniform in y; exact solution: luna.hydro.exact_riemann. (Formerly
 registered as Double-Mach-Reflection, which it is not.)
 """
+
 import jax.numpy as jnp
 
 from ._grid import local_range
@@ -49,4 +50,5 @@ def double_mach_reflection(cfg, x_slice=None, y_slice=None):
         "Double-Mach-Reflection (Woodward & Colella 1984) needs per-face and time-dependent boundaries "
         "(a reflecting wall for x > 1/6, inflow, the exact shock on the top face), which LUNA does not "
         "have yet (docs/TEST_PLAN.md); the planar 2D Riemann problem formerly registered under this "
-        "name is Planar-Riemann-2D")
+        "name is Planar-Riemann-2D"
+    )

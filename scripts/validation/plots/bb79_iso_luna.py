@@ -5,6 +5,7 @@ isolated multipole-Dirichlet Poisson (no periodic image saddles) and
 outflow hydro replace the previous periodic setup; this is the
 apples-to-apples reference for AREPO's GRAVITY_NOT_PERIODIC run.
 """
+
 from __future__ import annotations
 import os
 import numpy as np
@@ -29,10 +30,10 @@ def main():
 
     S256_pos = np.maximum(S256, 1e-30)
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    im = ax.imshow(np.log10(S256_pos).T, origin="lower",
-                   extent=(0, L256, 0, L256), cmap="magma")
+    im = ax.imshow(np.log10(S256_pos).T, origin="lower", extent=(0, L256, 0, L256), cmap="magma")
     ax.grid(False)
-    ax.set_xlabel("x [pc]"); ax.set_ylabel("y [pc]")
+    ax.set_xlabel("x [pc]")
+    ax.set_ylabel("y [pc]")
     plt.colorbar(im, ax=ax, shrink=0.85, label=r"$\log_{10}\,\Sigma$")
     fig.tight_layout()
     out = f"code_paper_figs/bb79_256_column_density_Nx{S256.shape[0]}.png"

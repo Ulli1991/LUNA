@@ -6,6 +6,7 @@ t_f = 0.5. A strong shock and a contact to the right, a strong transonic rarefac
 Other papers use other states under the same name ([0, 9], x0 = 3, t = 6 with p_R = 1e-7, rho E_R
 = 1e-9 or e_R = 1e-10); they are Params away. Exact solution: luna.hydro.exact_riemann.
 """
+
 from dataclasses import dataclass
 
 import jax.numpy as jnp
@@ -16,6 +17,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """LeBlanc's parameters, cfg.problem."""
+
     rho_l: float = 1.0
     p_l: float = (2.0 / 3.0) * 1e-1
     rho_r: float = 1e-3
@@ -33,7 +35,7 @@ def leblanc(cfg, x_slice=None):
     Nx, dx = cfg.Nx, cfg.Lx / cfg.Nx
     x_start, x_end = local_range(Nx, x_slice)
     left_edge = jnp.arange(x_start, x_end) * dx
-    f = jnp.clip((pr.x0 - left_edge) / dx, 0.0, 1.0)            # fraction of each cell left of x0
+    f = jnp.clip((pr.x0 - left_edge) / dx, 0.0, 1.0)  # fraction of each cell left of x0
     g1 = cfg.gamma - 1.0
     rho = f * pr.rho_l + (1.0 - f) * pr.rho_r
     E = f * pr.p_l / g1 + (1.0 - f) * pr.p_r / g1

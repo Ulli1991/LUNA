@@ -38,11 +38,17 @@ GAS_REL = 1.0e-10
 
 def _cfg(**kw):
     from dataclasses import replace
+
     # MC's Hancock faces at the accretion shocks either side of the pancake (cold infall onto it, from a ~ 0.95,
     # step 115) go to p <= 0 (audit C8): first order there, counted and checked in _check_faces
-    return replace(build_cfg(), output_dir="snapshots/test_pancake_coupled",
-                   PLOT_AFTER_SIM=False, allow_first_order_faces=True,
-                   hydro_fused=True, **kw)   # seam-conservative kernel: GAS_REL gate
+    return replace(
+        build_cfg(),
+        output_dir="snapshots/test_pancake_coupled",
+        PLOT_AFTER_SIM=False,
+        allow_first_order_faces=True,
+        hydro_fused=True,
+        **kw,
+    )  # seam-conservative kernel: GAS_REL gate
 
 
 def _check_faces(text, cfg):
@@ -51,6 +57,7 @@ def _check_faces(text, cfg):
     The IC and the flow are uniform in y and z, so every face decision repeats over a plane: the count is a
     positive multiple of Ny Nz, and each listed cell lies within PLANES cells of x = 0 (periodic)."""
     import re
+
     total = re.findall(r"\[hydro\] run total: (\d+) first-order faces", text)
     assert total, "no first-order face: the opt-in is no longer needed"
     n = int(total[-1])
@@ -62,7 +69,7 @@ def _check_faces(text, cfg):
             assert min(int(i), cfg.Nx - 1 - int(i)) < PLANES, where
 
 
-PLANES = 6      # the accretion shocks sit 2-3 cells from x = 0 at a = 0.95-1 (A100, 64^3; 2x margin)
+PLANES = 6  # the accretion shocks sit 2-3 cells from x = 0 at a = 0.95-1 (A100, 64^3; 2x margin)
 
 
 def _gas_mass(U, cfg):
@@ -98,9 +105,9 @@ def _check(cfg, U0, state, n_dm):
     act = np.asarray(dm.active) > 0
     assert abs(_gas_mass(state.U, cfg) - _gas_mass(U0, cfg)) < GAS_REL * _gas_mass(U0, cfg)
     assert _gas_l1(state.U, state.a, cfg) < L1_GAS
-    assert int(act.sum()) == n_dm                       # count conserved
+    assert int(act.sum()) == n_dm  # count conserved
     assert _dm_sorted_x_l1(pos[act], state.a, cfg, n_dm) < L1_DM
-    assert state.step > 50                              # actually integrated
+    assert state.step > 50  # actually integrated
 
 
 def test_coupled_pancake_local(capsys):
@@ -118,7 +125,6 @@ def test_coupled_pancake_blocks(capsys):
         pytest.skip("needs >=2 devices")
     cfg = _cfg()
     dm_pos, dm_p, dm_mass = dm_zeldovich_ic(cfg)
-    U0, state = run_coupled(cfg, dm_pos, dm_p, dm_mass, devices=jax.devices()[:2],
-                            pdims=(2, 1, 1))
+    U0, state = run_coupled(cfg, dm_pos, dm_p, dm_mass, devices=jax.devices()[:2], pdims=(2, 1, 1))
     _check_faces(capsys.readouterr().out, cfg)
     _check(cfg, U0, state, dm_pos.shape[0])

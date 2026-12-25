@@ -1,4 +1,5 @@
 """The warm-started gravity solve through collapse (periodic and isolated), sink formation and a feedback burst."""
+
 import os
 
 import pytest

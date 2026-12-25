@@ -87,8 +87,23 @@ def _axis_bc_slabs(W_pad, d):
     return WL_bc, WR_bc
 
 
-def _muscl_hancock_3d(W_pad, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_dy, inv_dz, boundary,
-                      exact_wrap=False, recon32=False, wide=False, mass_flux=False, face_guard=False):
+def _muscl_hancock_3d(
+    W_pad,
+    dt,
+    *,
+    gamma,
+    limiter,
+    riemann_solver,
+    inv_dx,
+    inv_dy,
+    inv_dz,
+    boundary,
+    exact_wrap=False,
+    recon32=False,
+    wide=False,
+    mass_flux=False,
+    face_guard=False,
+):
     """3D unsplit MUSCL-Hancock divergence, built one direction at a time to bound memory.
 
     recon32: slopes, predictor and face states in FP32; fluxes and update in the state dtype.
@@ -104,7 +119,7 @@ def _muscl_hancock_3d(W_pad, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_
     Wc = Wp[:, 1:-1, 1:-1, 1:-1]
 
     n_cells = Wc.shape[1] * Wc.shape[2] * Wc.shape[3]
-    use_barrier = n_cells > 256 ** 3
+    use_barrier = n_cells > 256**3
 
     dWx = compute_slope_x_3d_from_padded(Wp, limiter)
     A_dW = apply_primitive_jacobian_3d_x(Wc, dWx * inv_dx, gamma)
@@ -128,8 +143,12 @@ def _muscl_hancock_3d(W_pad, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_
         if wide:
             slo, shi = [slice(1, -1)] * 3, [slice(1, -1)] * 3
             slo[d], shi[d] = slice(0, -1), slice(1, None)
-            F = flux_fn(Wr[(slice(None),) + tuple(slo)],
-                        Wl[(slice(None),) + tuple(shi)], axis=d, gamma=gamma)
+            F = flux_fn(
+                Wr[(slice(None),) + tuple(slo)],
+                Wl[(slice(None),) + tuple(shi)],
+                axis=d,
+                gamma=gamma,
+            )
             a, b = [slice(None)] * 4, [slice(None)] * 4
             a[1 + d], b[1 + d] = slice(0, -1), slice(1, None)
             dU_d = (F[tuple(a)] - F[tuple(b)]) * (inv_dx, inv_dy, inv_dz)[d]
@@ -146,10 +165,13 @@ def _muscl_hancock_3d(W_pad, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_
             WL_bc, WR_bc = _axis_bc_slabs(W_pad, d)
             F_l = flux_fn(WL_bc, Wl[first], axis=d, gamma=gamma)
             F_r = flux_fn(Wr[last], WR_bc, axis=d, gamma=gamma)
-        dU_d = jnp.concatenate(
-            [F_l - F_int[first], F_int[lo] - F_int[hi], F_int[last] - F_r],
-            axis=1 + d,
-        ) * (inv_dx, inv_dy, inv_dz)[d]
+        dU_d = (
+            jnp.concatenate(
+                [F_l - F_int[first], F_int[lo] - F_int[hi], F_int[last] - F_r],
+                axis=1 + d,
+            )
+            * (inv_dx, inv_dy, inv_dz)[d]
+        )
         if mass_flux:
             return dU_d, jnp.concatenate([F_l[0], F_int[0], F_r[0]], axis=d)
         return dU_d
@@ -170,18 +192,35 @@ def _muscl_hancock_3d(W_pad, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_
     return dU
 
 
-def domain_face_fluxes_3d(W_pad2, dt, *, gamma, limiter, riemann_solver,
-                          inv_dx, inv_dy, inv_dz, recon32=False, face_guard=False):
+def domain_face_fluxes_3d(
+    W_pad2,
+    dt,
+    *,
+    gamma,
+    limiter,
+    riemann_solver,
+    inv_dx,
+    inv_dy,
+    inv_dz,
+    recon32=False,
+    face_guard=False,
+):
     """Wide-step fluxes on the block's six outer faces, ((x_lo, x_hi), (y_lo, y_hi), (z_lo, z_hi)).
 
     Same arithmetic as ``_muscl_hancock_3d(wide=True)``; each flux is (n_vars, *transverse).
     """
     flux_fn = _pick_riemann(riemann_solver)
     guard = face_guard_fn(face_guard)
-    slopes = (compute_slope_x_3d_from_padded, compute_slope_y_3d_from_padded,
-              compute_slope_z_3d_from_padded)
-    jac = (apply_primitive_jacobian_3d_x, apply_primitive_jacobian_3d_y,
-           apply_primitive_jacobian_3d_z)
+    slopes = (
+        compute_slope_x_3d_from_padded,
+        compute_slope_y_3d_from_padded,
+        compute_slope_z_3d_from_padded,
+    )
+    jac = (
+        apply_primitive_jacobian_3d_x,
+        apply_primitive_jacobian_3d_y,
+        apply_primitive_jacobian_3d_z,
+    )
     inv = (inv_dx, inv_dy, inv_dz)
     out = []
     for d in range(3):
@@ -201,23 +240,27 @@ def domain_face_fluxes_3d(W_pad2, dt, *, gamma, limiter, riemann_solver,
             Wl = guard((W_half - 0.5 * dW).astype(slab.dtype), Wc, 4).astype(slab.dtype)
             lo, hi = [slice(1, -1)] * 3, [slice(1, -1)] * 3
             lo[d], hi[d] = slice(0, 1), slice(1, 2)
-            F = flux_fn(Wr[(slice(None),) + tuple(lo)], Wl[(slice(None),) + tuple(hi)],
-                        axis=d, gamma=gamma)
+            F = flux_fn(
+                Wr[(slice(None),) + tuple(lo)], Wl[(slice(None),) + tuple(hi)], axis=d, gamma=gamma
+            )
             pair.append(jnp.squeeze(F, axis=1 + d))
         out.append(tuple(pair))
     return tuple(out)
 
 
-def _muscl_hancock_3d_fused(W_pad2, dt, *, gamma, limiter, riemann_solver,
-                            inv_dx, inv_dy, inv_dz, face_guard=False):
+def _muscl_hancock_3d_fused(
+    W_pad2, dt, *, gamma, limiter, riemann_solver, inv_dx, inv_dy, inv_dz, face_guard=False
+):
     """Concat-free 3D MUSCL-Hancock divergence from a two-ghost pad (boundary 0/1 only)."""
     flux_fn = _pick_riemann(riemann_solver)
     guard = face_guard_fn(face_guard)
     inv = (inv_dx, inv_dy, inv_dz)
-    Wg = W_pad2[:, 1:-1, 1:-1, 1:-1]          # interior + one ghost ring
-    dWs = [compute_slope_x_3d_from_padded(W_pad2, limiter),
-           compute_slope_y_3d_from_padded(W_pad2, limiter),
-           compute_slope_z_3d_from_padded(W_pad2, limiter)]
+    Wg = W_pad2[:, 1:-1, 1:-1, 1:-1]  # interior + one ghost ring
+    dWs = [
+        compute_slope_x_3d_from_padded(W_pad2, limiter),
+        compute_slope_y_3d_from_padded(W_pad2, limiter),
+        compute_slope_z_3d_from_padded(W_pad2, limiter),
+    ]
     A_dW = apply_primitive_jacobian_3d_x(Wg, dWs[0] * inv_dx, gamma)
     A_dW = A_dW + apply_primitive_jacobian_3d_y(Wg, dWs[1] * inv_dy, gamma)
     A_dW = A_dW + apply_primitive_jacobian_3d_z(Wg, dWs[2] * inv_dz, gamma)
@@ -231,8 +274,9 @@ def _muscl_hancock_3d_fused(W_pad2, dt, *, gamma, limiter, riemann_solver,
         hi = [slice(1, -1)] * 3
         lo[d] = slice(0, -1)
         hi[d] = slice(1, None)
-        F = flux_fn(Wr[(slice(None),) + tuple(lo)],
-                    Wl[(slice(None),) + tuple(hi)], axis=d, gamma=gamma)
+        F = flux_fn(
+            Wr[(slice(None),) + tuple(lo)], Wl[(slice(None),) + tuple(hi)], axis=d, gamma=gamma
+        )
         a = [slice(None)] * 4
         b = [slice(None)] * 4
         a[1 + d] = slice(0, -1)
@@ -245,8 +289,9 @@ def _muscl_hancock_3d_fused(W_pad2, dt, *, gamma, limiter, riemann_solver,
 # Face-flux variants: per-axis (n_vars, N_d+1, ...) flux arrays, used by 1D/2D and AMR reflux.
 
 
-def _muscl_hancock_1d_fluxes(W_pad, dt, dWx, *, gamma, riemann_solver, inv_dx, boundary,
-                             wide=False, face_guard=False):
+def _muscl_hancock_1d_fluxes(
+    W_pad, dt, dWx, *, gamma, riemann_solver, inv_dx, boundary, wide=False, face_guard=False
+):
     """1D MUSCL-Hancock face fluxes ``(Fx,)``, Fx of shape (n_vars, N+1)."""
     flux_fn = _pick_riemann(riemann_solver)
     guard = face_guard_fn(face_guard)
@@ -269,8 +314,20 @@ def _muscl_hancock_1d_fluxes(W_pad, dt, dWx, *, gamma, riemann_solver, inv_dx, b
     return (Fx,)
 
 
-def _muscl_hancock_2d_fluxes(W_pad, dt, dWx, dWy, *, gamma, riemann_solver, inv_dx, inv_dy,
-                             boundary, wide=False, face_guard=False):
+def _muscl_hancock_2d_fluxes(
+    W_pad,
+    dt,
+    dWx,
+    dWy,
+    *,
+    gamma,
+    riemann_solver,
+    inv_dx,
+    inv_dy,
+    boundary,
+    wide=False,
+    face_guard=False,
+):
     """2D MUSCL-Hancock face fluxes (Fx, Fy)."""
     flux_fn = _pick_riemann(riemann_solver)
     guard = face_guard_fn(face_guard)
@@ -283,8 +340,10 @@ def _muscl_hancock_2d_fluxes(W_pad, dt, dWx, dWy, *, gamma, riemann_solver, inv_
     if wide:
         Wr_y = guard(W_half + 0.5 * dWy, Wc, 3)
         Wl_y = guard(W_half - 0.5 * dWy, Wc, 3)
-        return (flux_fn(Wr_x[:, :-1, 1:-1], Wl_x[:, 1:, 1:-1], axis=0, gamma=gamma),
-                flux_fn(Wr_y[:, 1:-1, :-1], Wl_y[:, 1:-1, 1:], axis=1, gamma=gamma))
+        return (
+            flux_fn(Wr_x[:, :-1, 1:-1], Wl_x[:, 1:, 1:-1], axis=0, gamma=gamma),
+            flux_fn(Wr_y[:, 1:-1, :-1], Wl_y[:, 1:-1, 1:], axis=1, gamma=gamma),
+        )
     if boundary == 0:
         WL_x_bc = Wr_x[:, -1:, :]
         WR_x_bc = Wl_x[:, 0:1, :]
@@ -310,8 +369,20 @@ def _muscl_hancock_2d_fluxes(W_pad, dt, dWx, dWy, *, gamma, riemann_solver, inv_
     return Fx, Fy
 
 
-def _muscl_hancock_3d_fluxes(W_pad, dt, *, gamma, limiter, riemann_solver,
-                             inv_dx, inv_dy, inv_dz, boundary, exact_wrap=False, face_guard=False):
+def _muscl_hancock_3d_fluxes(
+    W_pad,
+    dt,
+    *,
+    gamma,
+    limiter,
+    riemann_solver,
+    inv_dx,
+    inv_dy,
+    inv_dz,
+    boundary,
+    exact_wrap=False,
+    face_guard=False,
+):
     """3D face fluxes (Fx, Fy, Fz), each with N+1 faces along its axis; face_guard: slopes.face_guard_fn spec."""
     import jax.lax as lax
 
@@ -371,23 +442,47 @@ def muscl_hancock_face_fluxes(
     """Second-order face fluxes (Fx, Fy[, Fz]); Fd has N_d + 1 entries along axis d; face_guard: slopes.face_guard_fn spec."""
     if spatial_dim == 3:
         return _muscl_hancock_3d_fluxes(
-            W_pad, dt, gamma=gamma, limiter=limiter, riemann_solver=riemann_solver,
-            inv_dx=inv_dx, inv_dy=inv_dy, inv_dz=inv_dz, boundary=boundary,
-            exact_wrap=exact_wrap, face_guard=face_guard,
+            W_pad,
+            dt,
+            gamma=gamma,
+            limiter=limiter,
+            riemann_solver=riemann_solver,
+            inv_dx=inv_dx,
+            inv_dy=inv_dy,
+            inv_dz=inv_dz,
+            boundary=boundary,
+            exact_wrap=exact_wrap,
+            face_guard=face_guard,
         )
     if spatial_dim == 2:
         dWx, dWy, _ = compute_slopes_from_padded(W_pad, limiter)
         return _muscl_hancock_2d_fluxes(
-            W_pad, dt, dWx, dWy, gamma=gamma, riemann_solver=riemann_solver,
-            inv_dx=inv_dx, inv_dy=inv_dy, boundary=boundary, face_guard=face_guard,
+            W_pad,
+            dt,
+            dWx,
+            dWy,
+            gamma=gamma,
+            riemann_solver=riemann_solver,
+            inv_dx=inv_dx,
+            inv_dy=inv_dy,
+            boundary=boundary,
+            face_guard=face_guard,
         )
     if spatial_dim == 1:
         dWx, _, _ = compute_slopes_from_padded(W_pad, limiter)
         return _muscl_hancock_1d_fluxes(
-            W_pad, dt, dWx, gamma=gamma, riemann_solver=riemann_solver,
-            inv_dx=inv_dx, boundary=boundary, face_guard=face_guard,
+            W_pad,
+            dt,
+            dWx,
+            gamma=gamma,
+            riemann_solver=riemann_solver,
+            inv_dx=inv_dx,
+            boundary=boundary,
+            face_guard=face_guard,
         )
-    raise NotImplementedError(f"face-flux variant supports spatial_dim in (1,2,3); got {spatial_dim}")
+    raise NotImplementedError(
+        f"face-flux variant supports spatial_dim in (1,2,3); got {spatial_dim}"
+    )
 
 
 def riemann_face_flux(W_L, W_R, *, axis, gamma, riemann_solver):
@@ -396,7 +491,16 @@ def riemann_face_flux(W_L, W_R, *, axis, gamma, riemann_solver):
 
 
 def muscl_hancock_boundary_states(
-    W_pad, dt, *, gamma, limiter, spatial_dim, inv_dx, inv_dy, inv_dz, face_guard=False,
+    W_pad,
+    dt,
+    *,
+    gamma,
+    limiter,
+    spatial_dim,
+    inv_dx,
+    inv_dy,
+    inv_dz,
+    face_guard=False,
 ):
     """Reconstructed states ((L_d, R_d), ...) at the first/last interior cell along each axis.
 
@@ -490,8 +594,10 @@ def muscl_hancock_divergence(
 ):
     """dU/dt = -∇·F(U): MUSCL-Hancock, or first-order Godunov when order=0; mass_flux: (dU, face mass fluxes); face_guard: slopes.face_guard_fn spec on the face states."""
     if mass_flux and (order == 0 or fused or spatial_dim != 3):
-        raise NotImplementedError("face mass fluxes: the 3-D PLM step without hydro_fused only "
-                                  f"(got ORDER={order}, hydro_fused={fused}, SPATIAL_DIMENSION={spatial_dim})")
+        raise NotImplementedError(
+            "face mass fluxes: the 3-D PLM step without hydro_fused only "
+            f"(got ORDER={order}, hydro_fused={fused}, SPATIAL_DIMENSION={spatial_dim})"
+        )
     if order == 0:
         return first_order_divergence(
             W_pad,
@@ -507,9 +613,16 @@ def muscl_hancock_divergence(
         if spatial_dim != 3:
             raise NotImplementedError("fused path is 3D-only")
         return _muscl_hancock_3d_fused(
-            W_pad, dt, gamma=gamma, limiter=limiter,
+            W_pad,
+            dt,
+            gamma=gamma,
+            limiter=limiter,
             riemann_solver=riemann_solver,
-            inv_dx=inv_dx, inv_dy=inv_dy, inv_dz=inv_dz, face_guard=face_guard)
+            inv_dx=inv_dx,
+            inv_dy=inv_dy,
+            inv_dz=inv_dz,
+            face_guard=face_guard,
+        )
 
     if spatial_dim == 3:
         return _muscl_hancock_3d(

@@ -11,6 +11,7 @@ Usage:
   python -m scripts.cosmo.dm_powerspec arepo <snap_003.hdf5> [Ngrid]
   python -m scripts.cosmo.dm_powerspec plot  luna.npz arepo.npz   -> overlay fig
 """
+
 import sys
 
 import numpy as np
@@ -23,16 +24,17 @@ def _cic(pos, box, Ng):
     i = np.floor(f).astype(np.int64)
     d = (f - i).astype(np.float32)
     del f
-    rho = np.zeros(Ng ** 3, np.float64)
+    rho = np.zeros(Ng**3, np.float64)
     for dx in (0, 1):
         for dy in (0, 1):
             for dz in (0, 1):
-                w = ((d[:, 0] if dx else 1 - d[:, 0]) *
-                     (d[:, 1] if dy else 1 - d[:, 1]) *
-                     (d[:, 2] if dz else 1 - d[:, 2]))
-                idx = ((((i[:, 0] + dx) % Ng) * Ng + (i[:, 1] + dy) % Ng) * Ng
-                       + (i[:, 2] + dz) % Ng)
-                rho += np.bincount(idx, weights=w, minlength=Ng ** 3)
+                w = (
+                    (d[:, 0] if dx else 1 - d[:, 0])
+                    * (d[:, 1] if dy else 1 - d[:, 1])
+                    * (d[:, 2] if dz else 1 - d[:, 2])
+                )
+                idx = (((i[:, 0] + dx) % Ng) * Ng + (i[:, 1] + dy) % Ng) * Ng + (i[:, 2] + dz) % Ng
+                rho += np.bincount(idx, weights=w, minlength=Ng**3)
     return rho.reshape(Ng, Ng, Ng)
 
 
@@ -40,26 +42,29 @@ def pk_from_grid(rho, box, deconv_cic=True):
     """Shell-binned P(k) from a real density grid (any normalization)."""
     Ng = rho.shape[0]
     delta = rho / rho.mean() - 1.0
-    dk = np.fft.rfftn(delta) / Ng ** 3
+    dk = np.fft.rfftn(delta) / Ng**3
     kf = 2 * np.pi / box
     kx = np.fft.fftfreq(Ng, d=1.0 / Ng)
     kz = np.fft.rfftfreq(Ng, d=1.0 / Ng)
     KX, KY, KZ = np.meshgrid(kx, kx, kz, indexing="ij")
-    kmag = np.sqrt(KX ** 2 + KY ** 2 + KZ ** 2)            # in units of kf (integer modes)
-    P3 = (np.abs(dk) ** 2) * box ** 3
-    if deconv_cic:                                          # divide out CIC window^2
+    kmag = np.sqrt(KX**2 + KY**2 + KZ**2)  # in units of kf (integer modes)
+    P3 = (np.abs(dk) ** 2) * box**3
+    if deconv_cic:  # divide out CIC window^2
+
         def w1(k):
             x = np.pi * k / Ng
             return np.where(x == 0, 1.0, (np.sin(x) / x))
+
         W2 = (w1(KX) * w1(KY) * w1(KZ)) ** 2
-        P3 = P3 / W2 ** 2
+        P3 = P3 / W2**2
     kbins = np.arange(0.5, Ng // 2, 1.0)
     which = np.digitize(kmag, kbins)
     nk = np.bincount(which.ravel(), minlength=kbins.size + 1)
     pk = np.bincount(which.ravel(), weights=P3.ravel(), minlength=kbins.size + 1)
-    kcen = kf * np.array([kmag[which == b].mean() if (which == b).any() else np.nan
-                          for b in range(1, kbins.size)])
-    pkb = (pk[1:kbins.size] / np.maximum(nk[1:kbins.size], 1))
+    kcen = kf * np.array(
+        [kmag[which == b].mean() if (which == b).any() else np.nan for b in range(1, kbins.size)]
+    )
+    pkb = pk[1 : kbins.size] / np.maximum(nk[1 : kbins.size], 1)
     good = np.isfinite(kcen)
     return kcen[good], pkb[good]
 
@@ -67,11 +72,12 @@ def pk_from_grid(rho, box, deconv_cic=True):
 def main():
     mode = sys.argv[1]
     import h5py
+
     if mode == "luna":
         f = h5py.File(sys.argv[2], "r")
         rho = np.asarray(f["rho_dm"], np.float64)
         box = float(np.asarray(f.attrs["BoxSize"]).reshape(-1)[0])
-        k, P = pk_from_grid(rho, box, deconv_cic=False)    # rho_dm already CIC-deposited by LUNA
+        k, P = pk_from_grid(rho, box, deconv_cic=False)  # rho_dm already CIC-deposited by LUNA
         np.savez("code_paper_figs/pk_luna.npz", k=k, P=P, box=box)
         print(f"LUNA P(k): {len(k)} bins, k=[{k.min():.3e},{k.max():.3e}] h/Mpc-ish")
     elif mode in ("arepo", "parts"):
@@ -88,25 +94,36 @@ def main():
             out = "code_paper_figs/pk_arepo.npz"
             Ng = int(sys.argv[3]) if len(sys.argv) > 3 else 512
         rho = _cic(pos, box, Ng)
-        k, P = pk_from_grid(rho, box, deconv_cic=True)   # same estimator both sides
+        k, P = pk_from_grid(rho, box, deconv_cic=True)  # same estimator both sides
         np.savez(out, k=k, P=P, box=box)
-        print(f"P(k) [{out}]: N={len(pos)} -> {Ng}^3 CIC, {len(k)} bins, "
-              f"k=[{k.min():.3e},{k.max():.3e}]")
+        print(
+            f"P(k) [{out}]: N={len(pos)} -> {Ng}^3 CIC, {len(k)} bins, "
+            f"k=[{k.min():.3e},{k.max():.3e}]"
+        )
     elif mode == "plot":
         import matplotlib
+
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        L = np.load(sys.argv[2]); A = np.load(sys.argv[3])
+
+        L = np.load(sys.argv[2])
+        A = np.load(sys.argv[3])
         fig, ax = plt.subplots(1, 2, figsize=(10, 4.2))
-        ax[0].loglog(L["k"], L["P"], 'o-', ms=3, label='LUNA (PM)')
-        ax[0].loglog(A["k"], A["P"], 's-', ms=3, label='Arepo (TreePM)')
-        ax[0].set_xlabel('k'); ax[0].set_ylabel('P(k)'); ax[0].legend(frameon=False)
-        ax[0].set_title('DM power spectrum, $z=0$ (identical IC)')
+        ax[0].loglog(L["k"], L["P"], "o-", ms=3, label="LUNA (PM)")
+        ax[0].loglog(A["k"], A["P"], "s-", ms=3, label="Arepo (TreePM)")
+        ax[0].set_xlabel("k")
+        ax[0].set_ylabel("P(k)")
+        ax[0].legend(frameon=False)
+        ax[0].set_title("DM power spectrum, $z=0$ (identical IC)")
         Pi = np.interp(A["k"], L["k"], L["P"])
-        ax[1].semilogx(A["k"], A["P"] / Pi, 'o-', ms=3); ax[1].axhline(1, color='k', ls='--')
-        ax[1].set_xlabel('k'); ax[1].set_ylabel('Arepo / LUNA'); ax[1].set_ylim(0.7, 1.3)
-        ax[1].set_title('ratio')
-        fig.tight_layout(); fig.savefig("code_paper_figs/dm_powerspec_luna_vs_arepo.png", dpi=130)
+        ax[1].semilogx(A["k"], A["P"] / Pi, "o-", ms=3)
+        ax[1].axhline(1, color="k", ls="--")
+        ax[1].set_xlabel("k")
+        ax[1].set_ylabel("Arepo / LUNA")
+        ax[1].set_ylim(0.7, 1.3)
+        ax[1].set_title("ratio")
+        fig.tight_layout()
+        fig.savefig("code_paper_figs/dm_powerspec_luna_vs_arepo.png", dpi=130)
         print("wrote figures/dm_powerspec_luna_vs_arepo.png")
     else:
         print(__doc__)

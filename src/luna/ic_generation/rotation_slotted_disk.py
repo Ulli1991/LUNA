@@ -20,12 +20,13 @@ Why the Euler version was removed. Run as Euler, the gas has to carry the rotati
 A stable Euler rotation needs rigid rotation to the walls with ghosts held at the exact flow, which
 LUNA's boundaries do not offer yet (docs/TEST_PLAN.md).
 """
+
 import jax.numpy as jnp
 
 
 def slotted_cylinder(x, y):
     """The initial u of eq. 50: 1 inside the slotted cylinder, 0 outside."""
-    disk = x ** 2 + (y - 0.5) ** 2 < 0.3 ** 2
+    disk = x**2 + (y - 0.5) ** 2 < 0.3**2
     slot = (jnp.abs(x) < 0.025) & (y < 0.7)
     return jnp.where(disk & ~slot, 1.0, 0.0)
 
@@ -37,6 +38,8 @@ def rotation(x, y):
 
 def rotation_slotted_disk(cfg, x_slice=None, y_slice=None):
     """Refused: the rotating slotted cylinder is an advection test, see the module docstring."""
-    raise ValueError("Rotate-Slotted-Disk is a linear-advection benchmark with a prescribed velocity, "
-                     "not an Euler problem (no stable Euler setup in a walled box; see "
-                     "luna/ic_generation/rotation_slotted_disk.py). Run it with luna.hydro.advection.")
+    raise ValueError(
+        "Rotate-Slotted-Disk is a linear-advection benchmark with a prescribed velocity, "
+        "not an Euler problem (no stable Euler setup in a walled box; see "
+        "luna/ic_generation/rotation_slotted_disk.py). Run it with luna.hydro.advection."
+    )

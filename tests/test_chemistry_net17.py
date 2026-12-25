@@ -17,11 +17,16 @@ RTOL = 1e-10
 # mode -> (golden data, full trajectories, rhs keywords); the fixed Fortran keeps the energy
 # table (fix 5, the Newton EOS, is LUNA's own), so the comparison runs eos="table"
 MODES = {
-    "chemcool": (dict(np.load(tb.data_path("chemistry_net17_golden.npz"))),
-                 "net17_trajectories.npz", {}),
-    "fixed": (dict(np.load(tb.data_path("chemistry_net17_fixed_golden.npz"))),
-              "net17_fixed_trajectories.npz",
-              {"fixes17": "fixed", "eos": "table"}),
+    "chemcool": (
+        dict(np.load(tb.data_path("chemistry_net17_golden.npz"))),
+        "net17_trajectories.npz",
+        {},
+    ),
+    "fixed": (
+        dict(np.load(tb.data_path("chemistry_net17_fixed_golden.npz"))),
+        "net17_fixed_trajectories.npz",
+        {"fixes17": "fixed", "eos": "table"},
+    ),
 }
 G = MODES["chemcool"][0]
 
@@ -29,12 +34,22 @@ G = MODES["chemcool"][0]
 @pytest.fixture(autouse=True)
 def fresh_tables():
     """Every test starts (and ends) with clean table caches."""
+
     def clear():
         cooling._CACHE.clear()
         thermo._TEMP = thermo._GAMMA = None
-        for f in (tb.chem_table, tb.chem_table17, tb.chem_table17_fixed, tb.cool_table,
-                  tb.cool_table_hd, tb.co_tables, tb.energy_table, tb.raw):
+        for f in (
+            tb.chem_table,
+            tb.chem_table17,
+            tb.chem_table17_fixed,
+            tb.cool_table,
+            tb.cool_table_hd,
+            tb.co_tables,
+            tb.energy_table,
+            tb.raw,
+        ):
             f.cache_clear()
+
     clear()
     yield
     clear()
@@ -62,21 +77,31 @@ def err_tables(mode="chemcool"):
     for i, r in enumerate(rows):
         v, s = ch[r][0][::every], ch[r][1][::every]
         errs.append(rel_err(v, G["chtab"][:, i]))
-        errs.append(scaled_err(s[:-1] * dT, G["chtab"][:-1, nr + i] * dT,
-                               np.abs(v[:-1]) + np.abs(s[:-1] * dT)))
+        errs.append(
+            scaled_err(
+                s[:-1] * dT, G["chtab"][:-1, nr + i] * dT, np.abs(v[:-1]) + np.abs(s[:-1] * dT)
+            )
+        )
     hd, c64 = tb.cool_table_hd(), tb.cool_table()[64][0][::every]
     for i, r in enumerate(G["cltab_rows"]):
         if r in hd:
             errs.append(rel_err(hd[r][0][::every], G["cltab"][:, i]))
         elif r == 64:
             errs.append(rel_err(c64, G["cltab"][:, i]))
-        else:                              # He rows: zero under iflag_atom = 2
+        else:  # He rows: zero under iflag_atom = 2
             errs.append(rel_err(0.0, G["cltab"][:, i]))
     zeta = 3e-17
     errs.append(rel_err([zeta, 2 * zeta, rates_net17.CR_HE * zeta], G["crtab"]))
     errs.append(rel_err([rates_net17.CST1, rates_net17.CST75], G["cst"]))
-    ph = [photo.K_H2_THIN, rates_net17.PH4_THIN, rates_net17.PH5_THIN, 0.0, 0.0,
-          photo.K_CO_THIN, rates_net17.PH35_THIN] + [0.0] * 8
+    ph = [
+        photo.K_H2_THIN,
+        rates_net17.PH4_THIN,
+        rates_net17.PH5_THIN,
+        0.0,
+        0.0,
+        photo.K_CO_THIN,
+        rates_net17.PH35_THIN,
+    ] + [0.0] * 8
     errs.append(rel_err(ph, G["phtab"]))
     return max(errs)
 
@@ -84,16 +109,26 @@ def err_tables(mode="chemcool"):
 def err_rate_coefficients(mode="chemcool"):
     G, _, fixes17 = _mode(mode)
     ch = rates_net17.chem_coefficients(jnp.asarray(G["chinterp_in"][:, 0]), fixes17)
-    return max(rel_err(ch[int(r)], G["chinterp_out"][:, i])
-               for i, r in enumerate(G["chtab_rows"]))
+    return max(rel_err(ch[int(r)], G["chinterp_out"][:, i]) for i, r in enumerate(G["chtab_rows"]))
 
 
 def _photo_inputs(x):
     """Params and photo state from columns g0, dgr, NH, NH2, NCO, n, dl, xH2, xHD, xCO, T, D."""
     c = [jnp.asarray(x[:, i]) for i in range(x.shape[1])]
-    p = rates_net17.Params(n_h=c[5], n_h_col=pix(c[2]), n_h2_col=pix(c[3]), n_co_col=pix(c[4]),
-                           g0=c[0], g0_dust=c[0], zeta=3e-17, dgr=c[1], abundc=1.41e-4,
-                           abundo=3.16e-4, abund_d=c[11], dl=c[6])
+    p = rates_net17.Params(
+        n_h=c[5],
+        n_h_col=pix(c[2]),
+        n_h2_col=pix(c[3]),
+        n_co_col=pix(c[4]),
+        g0=c[0],
+        g0_dust=c[0],
+        zeta=3e-17,
+        dgr=c[1],
+        abundc=1.41e-4,
+        abundo=3.16e-4,
+        abund_d=c[11],
+        dl=c[6],
+    )
     return p, c[10], c[7], c[8]
 
 
@@ -102,10 +137,19 @@ def err_photo(mode="chemcool"):
     p, t, xh2, xhd = _photo_inputs(G["photo_in"])
     ph = rates_net17.photo_rates(p, t, xh2, xhd, fixes17)
     out = G["photo_out"]
-    e = [rel_err(ph[k], out[:, i]) for i, k in
-         ((0, "k_h2_dust"), (1, "k_hm"), (2, "k_h2p"), (5, "k_co"), (6, "k_hd"), (15, "g_dust"))]
+    e = [
+        rel_err(ph[k], out[:, i])
+        for i, k in (
+            (0, "k_h2_dust"),
+            (1, "k_hm"),
+            (2, "k_h2p"),
+            (5, "k_co"),
+            (6, "k_hd"),
+            (15, "g_dust"),
+        )
+    ]
     e += [rel_err(0.0, out[:, i]) for i in (3, 4) + tuple(range(7, 15))]
-    lit = G["photo_in"][:, 0] > 0          # the Fortran leaves chi stale when G0 = 0
+    lit = G["photo_in"][:, 0] > 0  # the Fortran leaves chi stale when G0 = 0
     e.append(rel_err(np.asarray(ph["chi"])[lit], out[lit, 16]))
     return max(e)
 
@@ -113,19 +157,36 @@ def err_photo(mode="chemcool"):
 def err_hd_shielding(mode="chemcool"):
     G, _, fixes17 = _mode(mode)
     x = G["hdshield_in"]
-    f = photo.hd_self_shielding(jnp.asarray(x[:, 2] * x[:, 3]), pix(x[:, 4]), jnp.asarray(x[:, 1]),
-                                jnp.asarray(x[:, 2]), jnp.asarray(x[:, 5]), jnp.asarray(x[:, 0]),
-                                weight_both=fixes17 == "fixed")
+    f = photo.hd_self_shielding(
+        jnp.asarray(x[:, 2] * x[:, 3]),
+        pix(x[:, 4]),
+        jnp.asarray(x[:, 1]),
+        jnp.asarray(x[:, 2]),
+        jnp.asarray(x[:, 5]),
+        jnp.asarray(x[:, 0]),
+        weight_both=fixes17 == "fixed",
+    )
     return rel_err(f, G["hdshield_out"][:, 0])
 
 
 def _cool_func(G):
     x = jnp.asarray(G["coolfunc_in"])
     c = [x[:, i] for i in range(x.shape[1])]
-    ab = {"h2": c[5], "o": c[6], "co": c[7], "cp": c[8], "si": c[9], "e": c[10], "hp": c[11],
-          "hi": c[12], "hd": c[13], "hei": c[14]}
-    return cooling.cool_func(c[0], c[1], c[2], c[3], c[4], ab, c[17], c[18], c[19], c[20],
-                             c[21], c[22])
+    ab = {
+        "h2": c[5],
+        "o": c[6],
+        "co": c[7],
+        "cp": c[8],
+        "si": c[9],
+        "e": c[10],
+        "hp": c[11],
+        "hi": c[12],
+        "hd": c[13],
+        "hei": c[14],
+    }
+    return cooling.cool_func(
+        c[0], c[1], c[2], c[3], c[4], ab, c[17], c[18], c[19], c[20], c[21], c[22]
+    )
 
 
 def err_cool_terms(mode="chemcool"):
@@ -146,11 +207,25 @@ def err_cool_terms(mode="chemcool"):
 
 def _rateeq_params(x, t_photo):
     c = [jnp.asarray(x[:, i]) for i in range(x.shape[1])]
-    p = rates_net17.Params(n_h=c[0], n_h_col=pix(c[10]), n_h2_col=pix(c[11]),
-                           n_co_col=pix(c[12]), g0=c[9], g0_dust=c[9], zeta=c[15], dgr=c[16],
-                           abundc=c[17], abundo=c[18], abund_d=c[19], dl=c[13], divv=c[14],
-                           tdust=c[20], photo_temp=jnp.asarray(t_photo), photo_x_h2=c[2],
-                           photo_x_hd=c[8])
+    p = rates_net17.Params(
+        n_h=c[0],
+        n_h_col=pix(c[10]),
+        n_h2_col=pix(c[11]),
+        n_co_col=pix(c[12]),
+        g0=c[9],
+        g0_dust=c[9],
+        zeta=c[15],
+        dgr=c[16],
+        abundc=c[17],
+        abundo=c[18],
+        abund_d=c[19],
+        dl=c[13],
+        divv=c[14],
+        tdust=c[20],
+        photo_temp=jnp.asarray(t_photo),
+        photo_x_h2=c[2],
+        photo_x_hd=c[8],
+    )
     y = jnp.stack([c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[1]], axis=-1)
     return y, p
 
@@ -160,8 +235,10 @@ def err_eqb(mode="chemcool"):
     y, p = _rateeq_params(G["rateeq_in"], G["rateeq_out"][:, 69])
     _, aux = rates_net17.rhs(y, p, **kw)
     eq, out = aux["eqb"], G["eqb_out"]
-    e = [rel_err(eq[k], out[:, i]) for i, k in enumerate(("hm", "h2p", "hehp", "e", "hi", "hei",
-                                                          "m"))]
+    e = [
+        rel_err(eq[k], out[:, i])
+        for i, k in enumerate(("hm", "h2p", "hehp", "e", "hi", "hei", "m"))
+    ]
     # where eqtol * x is denormal for some species x, XLA flushes the convergence
     # threshold to zero and the port sweeps on (to the same abundances)
     tiny = np.finfo(float).tiny
@@ -172,9 +249,13 @@ def err_eqb(mode="chemcool"):
     flush |= (out[:, 2] > 0) & (num < tiny)
     differ = (np.asarray(eq["sweeps"]) != out[:, 7]) & ~flush
     e.append(np.inf if np.any(differ) else 0.0)
-    e += [rel_err(aux["h2var0"], out[:, 8]), rel_err(aux["ph4"], out[:, 9]),
-          rel_err(aux["ph5"], out[:, 10]), rel_err(aux["alpha_h2p"], out[:, 11]),
-          rel_err(aux["T"], out[:, 12])]
+    e += [
+        rel_err(aux["h2var0"], out[:, 8]),
+        rel_err(aux["ph4"], out[:, 9]),
+        rel_err(aux["ph5"], out[:, 10]),
+        rel_err(aux["alpha_h2p"], out[:, 11]),
+        rel_err(aux["T"], out[:, 12]),
+    ]
     return max(e)
 
 
@@ -183,18 +264,29 @@ def err_rhs(mode="chemcool", fn=None):
     y, p = _rateeq_params(G["rateeq_in"], G["rateeq_out"][:, 69])
     ydot, aux = rates_net17.rhs(y, p, **kw) if fn is None else fn(y, p)
     out = G["rateeq_out"]
-    ok = out[:, 67] == 0                    # ipar(1): rejected states return ydot = 0
+    ok = out[:, 67] == 0  # ipar(1): rejected states return ydot = 0
     assert bool(np.all(np.asarray(aux["invalid"]) == ~ok))
     ph = aux["photo"]
-    e = [rel_err(np.asarray(ydot)[~ok], 0.0 * out[~ok, :8]),
-         scaled_err(ydot, out[:, :8], np.asarray(aux["gross"])),
-         rel_err(np.asarray(aux["tdust"])[ok], out[ok, 58]),
-         rel_err(np.asarray(aux["T"])[ok], out[ok, 59]),
-         rel_err(np.asarray(aux["gamma"])[ok], out[ok, 68])]
+    e = [
+        rel_err(np.asarray(ydot)[~ok], 0.0 * out[~ok, :8]),
+        scaled_err(ydot, out[:, :8], np.asarray(aux["gross"])),
+        rel_err(np.asarray(aux["tdust"])[ok], out[ok, 58]),
+        rel_err(np.asarray(aux["T"])[ok], out[ok, 59]),
+        rel_err(np.asarray(aux["gamma"])[ok], out[ok, 68]),
+    ]
     e += [rel_err(np.asarray(aux["cool"])[ok, k], out[ok, 8 + k]) for k in range(28)]
     e += [rel_err(np.asarray(aux["chem"])[ok, k], out[ok, 36 + k]) for k in range(22)]
-    e += [rel_err(ph[k], out[:, i]) for i, k in ((60, "k_h2_dust"), (61, "k_hm"), (62, "k_h2p"),
-                                                   (63, "k_co"), (64, "k_hd"), (65, "g_dust"))]
+    e += [
+        rel_err(ph[k], out[:, i])
+        for i, k in (
+            (60, "k_h2_dust"),
+            (61, "k_hm"),
+            (62, "k_h2p"),
+            (63, "k_co"),
+            (64, "k_hd"),
+            (65, "g_dust"),
+        )
+    ]
     return max(e)
 
 
@@ -202,37 +294,61 @@ def _traj_states(rows, prev, params, fixed):
     n, _, g0, nh, nh2, nco, z = (params[:, i] for i in range(7))
     a = lambda v: jnp.asarray(v, jnp.float64)  # noqa: E731
     p = rates_net17.Params(
-        n_h=a(n), n_h_col=pix(a(nh)), n_h2_col=pix(a(nh2)), n_co_col=pix(a(nco)), g0=a(g0),
-        g0_dust=a(g0), zeta=float(fixed["zeta"]), dgr=a(z),
-        abundc=a(float(fixed["abundc_solar"]) * z), abundo=a(float(fixed["abundo_solar"]) * z),
-        abund_d=float(fixed["abundD"]), tdust=a(rows[:, 10]), photo_temp=a(rows[:, 69]),
-        photo_x_h2=a(prev[:, 0]), photo_x_hd=a(prev[:, 1]))
+        n_h=a(n),
+        n_h_col=pix(a(nh)),
+        n_h2_col=pix(a(nh2)),
+        n_co_col=pix(a(nco)),
+        g0=a(g0),
+        g0_dust=a(g0),
+        zeta=float(fixed["zeta"]),
+        dgr=a(z),
+        abundc=a(float(fixed["abundc_solar"]) * z),
+        abundo=a(float(fixed["abundo_solar"]) * z),
+        abund_d=float(fixed["abundD"]),
+        tdust=a(rows[:, 10]),
+        photo_temp=a(rows[:, 69]),
+        photo_x_h2=a(prev[:, 0]),
+        photo_x_hd=a(prev[:, 1]),
+    )
     return a(rows[:, 1:9]), p
 
 
 def traj_errors(rows, prev, params, fixed, kw):
     y, p = _traj_states(rows, prev, params, fixed)
-    ydot, aux = jax.jit(lambda y, p: rates_net17.rhs(y, p, **kw))(y, p)   # fresh trace: sees patches
+    ydot, aux = jax.jit(lambda y, p: rates_net17.rhs(y, p, **kw))(y, p)  # fresh trace: sees patches
     ph = aux["photo"]
-    return {"ydot": scaled_err(ydot, rows[:, 11:19], np.asarray(aux["gross"])),
-            "cool": rel_err(aux["cool"], rows[:, 19:47]),
-            "chem": rel_err(aux["chem"], rows[:, 47:69]),
-            "photo": max(rel_err(ph[k], rows[:, 70 + i]) for i, k in enumerate(
-                ("k_h2_dust", "k_hm", "k_h2p", "k_co", "k_hd", "g_dust")))}
+    return {
+        "ydot": scaled_err(ydot, rows[:, 11:19], np.asarray(aux["gross"])),
+        "cool": rel_err(aux["cool"], rows[:, 19:47]),
+        "chem": rel_err(aux["chem"], rows[:, 47:69]),
+        "photo": max(
+            rel_err(ph[k], rows[:, 70 + i])
+            for i, k in enumerate(("k_h2_dust", "k_hm", "k_h2p", "k_co", "k_hd", "g_dust"))
+        ),
+    }
 
 
 def err_trajectories(mode="chemcool"):
     G, kw, _ = _mode(mode)
-    fixed = {"zeta": G["traj_fixed_zeta"], "abundD": G["traj_fixed_abundD"],
-             "abundc_solar": G["traj_abundc_solar"], "abundo_solar": G["traj_abundo_solar"]}
+    fixed = {
+        "zeta": G["traj_fixed_zeta"],
+        "abundD": G["traj_fixed_abundD"],
+        "abundc_solar": G["traj_abundc_solar"],
+        "abundo_solar": G["traj_abundo_solar"],
+    }
     e = traj_errors(G["traj_rows"], G["traj_prev"], G["traj_params"][G["traj_case"]], fixed, kw)
     return max(e.values())
 
 
 CHECKS = {
-    "tables": err_tables, "rate_coefficients": err_rate_coefficients, "photo": err_photo,
-    "hd_shielding": err_hd_shielding, "cool_terms": err_cool_terms, "eqb": err_eqb,
-    "rhs": err_rhs, "trajectories": err_trajectories,
+    "tables": err_tables,
+    "rate_coefficients": err_rate_coefficients,
+    "photo": err_photo,
+    "hd_shielding": err_hd_shielding,
+    "cool_terms": err_cool_terms,
+    "eqb": err_eqb,
+    "rhs": err_rhs,
+    "trajectories": err_trajectories,
 }
 
 
@@ -252,16 +368,21 @@ def test_all_trajectory_states(mode):
     except FileNotFoundError:
         pytest.skip("full reference not in $LUNA_DATA/chemistry")
     with np.load(full) as z:
-        fixed = {"zeta": z["fixed_zeta"], "abundD": z["fixed_abundD"],
-                 "abundc_solar": z["abundc_solar"], "abundo_solar": z["abundo_solar"]}
+        fixed = {
+            "zeta": z["fixed_zeta"],
+            "abundD": z["fixed_abundD"],
+            "abundc_solar": z["abundc_solar"],
+            "abundo_solar": z["abundo_solar"],
+        }
         rows, prev, params = [], [], []
         for i, name in enumerate(z["case_names"]):
             tr = z["traj_" + str(name)]
             rows.append(tr)
             prev.append(tr[np.maximum(np.arange(len(tr)) - 1, 0)][:, [1, 7]])
             params.append(np.repeat(z["case_params"][i][None], len(tr), 0))
-    e = traj_errors(np.concatenate(rows), np.concatenate(prev), np.concatenate(params), fixed,
-                    MODES[mode][2])
+    e = traj_errors(
+        np.concatenate(rows), np.concatenate(prev), np.concatenate(params), fixed, MODES[mode][2]
+    )
     print(f"{mode}, {sum(len(r) for r in rows)} states:", {k: f"{v:.2e}" for k, v in e.items()})
     assert max(e.values()) <= RTOL
 
@@ -277,6 +398,7 @@ def _patched_row(table_fn, row, how):
         v, s = d[row]
         d[row] = (np.roll(v, 1), np.roll(s, 1)) if how == "shift" else (v * how, s * how)
         return d
+
     return broken
 
 
@@ -286,17 +408,27 @@ def _patch_cache(mp, key, builder):
 
 BREAKS = {
     # table rows shifted by one node
-    "ch161_shifted": ("rate_coefficients", lambda mp: _patch_cache(
-        mp, "ch17", _patched_row(tb.chem_table17, 161, "shift"))),
-    "cl53_shifted": ("cool_terms", lambda mp: _patch_cache(
-        mp, "hd", _patched_row(tb.cool_table_hd, 53, "shift"))),
+    "ch161_shifted": (
+        "rate_coefficients",
+        lambda mp: _patch_cache(mp, "ch17", _patched_row(tb.chem_table17, 161, "shift")),
+    ),
+    "cl53_shifted": (
+        "cool_terms",
+        lambda mp: _patch_cache(mp, "hd", _patched_row(tb.cool_table_hd, 53, "shift")),
+    ),
     # a rate 1 % off
-    "ch98_1pct": ("rhs", lambda mp: _patch_cache(
-        mp, "ch17", _patched_row(tb.chem_table17, 98, 1.01))),
-    "ch24_1pct": ("eqb", lambda mp: _patch_cache(
-        mp, "ch17", _patched_row(tb.chem_table17, 24, 1.01))),
-    "ch99_1pct_trajectories": ("trajectories", lambda mp: _patch_cache(
-        mp, "ch17", _patched_row(tb.chem_table17, 99, 1.01))),
+    "ch98_1pct": (
+        "rhs",
+        lambda mp: _patch_cache(mp, "ch17", _patched_row(tb.chem_table17, 98, 1.01)),
+    ),
+    "ch24_1pct": (
+        "eqb",
+        lambda mp: _patch_cache(mp, "ch17", _patched_row(tb.chem_table17, 24, 1.01)),
+    ),
+    "ch99_1pct_trajectories": (
+        "trajectories",
+        lambda mp: _patch_cache(mp, "ch17", _patched_row(tb.chem_table17, 99, 1.01)),
+    ),
     "cst1_1pct": ("eqb", lambda mp: mp.setattr(rates_net17, "CST1", 6.4e-10 * 1.01)),
     "ph35_1pct": ("photo", lambda mp: mp.setattr(rates_net17, "PH35_THIN", 3.3e-11 * 1.01)),
     "ph4_1pct": ("photo", lambda mp: mp.setattr(rates_net17, "PH4_THIN", 4.2e-7 * 1.01)),
@@ -305,43 +437,62 @@ BREAKS = {
     # single-precision literals read in double
     "f32_literals_in_double": ("tables", lambda mp: mp.setattr(tb, "f32", lambda x: float(x))),
     "abhe_in_double": ("rhs", lambda mp: mp.setattr(rates_net17, "ABHE", 0.079)),
-    "msm_shift_in_double": ("rhs", lambda mp: mp.setattr(rates_net17, "MSM_SHIFT",
-                                                         (-1.164408, -1.174242))),
+    "msm_shift_in_double": (
+        "rhs",
+        lambda mp: mp.setattr(rates_net17, "MSM_SHIFT", (-1.164408, -1.174242)),
+    ),
     # the equilibrium loop: one sweep only
     "eqb_one_sweep": ("eqb", lambda mp: mp.setattr(rates_net17, "N_EQB_ITER", 1)),
     # HD shielding with the pixel weight on both terms
-    "hd_shield_weighted": ("hd_shielding", lambda mp: mp.setattr(
-        photo, "hd_self_shielding", _weighted_shield(photo.hd_self_shielding))),
+    "hd_shield_weighted": (
+        "hd_shielding",
+        lambda mp: mp.setattr(
+            photo, "hd_self_shielding", _weighted_shield(photo.hd_self_shielding)
+        ),
+    ),
 }
 
 # each fix undone, one at a time: the fixed-mode comparison must notice
 FIXED_BREAKS = {
-    "fix1_no_hd_cooling": ("rhs", lambda mp: mp.setattr(
-        cooling, "_hd_cooling", lambda temp, n_h, ynh, x_hd: 0.0 * temp)),
-    "fix1_no_hd_cooling_trajectories": ("trajectories", lambda mp: mp.setattr(
-        cooling, "_hd_cooling", lambda temp, n_h, ynh, x_hd: 0.0 * temp)),
+    "fix1_no_hd_cooling": (
+        "rhs",
+        lambda mp: mp.setattr(cooling, "_hd_cooling", lambda temp, n_h, ynh, x_hd: 0.0 * temp),
+    ),
+    "fix1_no_hd_cooling_trajectories": (
+        "trajectories",
+        lambda mp: mp.setattr(cooling, "_hd_cooling", lambda temp, n_h, ynh, x_hd: 0.0 * temp),
+    ),
     "fix2_nh_half": ("rhs", lambda mp: mp.setattr(rates_net17, "NH_LOCAL_FIXED", 0.5)),
-    "fix3_first_term_weight_only": ("hd_shielding", lambda mp: mp.setattr(
-        photo, "hd_self_shielding", _first_weight_only(photo.hd_self_shielding))),
+    "fix3_first_term_weight_only": (
+        "hd_shielding",
+        lambda mp: mp.setattr(
+            photo, "hd_self_shielding", _first_weight_only(photo.hd_self_shielding)
+        ),
+    ),
     "fix4_h2p_with_df05": ("photo", lambda mp: mp.setattr(rates_net17, "DUST_EXP_H2P", 0.5)),
     "fix4_hm_with_df19": ("rhs", lambda mp: mp.setattr(rates_net17, "DUST_EXP_HM", 1.9)),
-    "fix6_ch100_unclamped": ("tables", lambda mp: mp.setattr(
-        tb, "chem_table17_fixed", lambda: {100: tb.chem_table17()[100]})),
+    "fix6_ch100_unclamped": (
+        "tables",
+        lambda mp: mp.setattr(tb, "chem_table17_fixed", lambda: {100: tb.chem_table17()[100]}),
+    ),
 }
 
 
 def _first_weight_only(orig):
     def f(*a, weight_both=False):
         return orig(*a, weight_both=False)
+
     return f
 
 
 def _weighted_shield(orig):
     def f(n_hd_local, n_h2_col, x_h2, x_hd, abund_d, temp, **_):
         n = n_h2_col.shape[-1]
-        per = [orig(n_hd_local, n_h2_col[..., i:i + 1], x_h2, x_hd, abund_d, temp)
-               for i in range(n)]
+        per = [
+            orig(n_hd_local, n_h2_col[..., i : i + 1], x_h2, x_hd, abund_d, temp) for i in range(n)
+        ]
         return sum(per) / n
+
     return f
 
 

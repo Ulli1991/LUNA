@@ -1,6 +1,7 @@
 """Where a step's time goes: run a config with every step timed part by part, table + JSON.
 
-    python tools/step_breakdown.py <config, run script or step_timing.jsonl> [name=value ...] [steps=10] [warmup=3] [json=path]"""
+python tools/step_breakdown.py <config, run script or step_timing.jsonl> [name=value ...] [steps=10] [warmup=3] [json=path]"""
+
 import json
 import os
 import statistics
@@ -10,8 +11,12 @@ from dataclasses import replace
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 OPTIONS = {"steps": 10, "warmup": 3, "json": ""}
-QUIET = {"write_snapshots": False, "PLOT_AFTER_SIM": False, "enable_checkpointing": False,
-         "cosmo_checkpoint_every": 0}
+QUIET = {
+    "write_snapshots": False,
+    "PLOT_AFTER_SIM": False,
+    "enable_checkpointing": False,
+    "cosmo_checkpoint_every": 0,
+}
 
 
 def options(argv):
@@ -31,6 +36,7 @@ def load(path, argv):
     import runpy
 
     from luna.setup.cli import apply, load_config, overrides, script_args, split_args
+
     mod = runpy.run_path(path)
     if callable(mod.get("config")):
         params, over = script_args(mod["config"], argv)
@@ -45,6 +51,7 @@ def load(path, argv):
 def summarize(records, warmup):
     """Median over the timed steps after `warmup` of each part's ms (0 where a step skips it)."""
     from luna.setup.step_timing import tree_order
+
     keep = [r for r in records if r["step"] > warmup] or records[-1:]
     names = tree_order(list(dict.fromkeys(k for r in keep for k in r["parts_ms"])))
     parts, spikes = {}, {}
@@ -56,24 +63,38 @@ def summarize(records, warmup):
         steps = [r["step"] for r, v in zip(keep, hi) if v > cut]
         if steps:
             spikes[k] = {"steps": steps, "max_ms": max(hi)}
-    total = [statistics.median(r["total_ms"][0] for r in keep),
-             statistics.median(r["total_ms"][1] for r in keep)]
+    total = [
+        statistics.median(r["total_ms"][0] for r in keep),
+        statistics.median(r["total_ms"][1] for r in keep),
+    ]
     between = statistics.median(
         max(r["total_ms"][1] - sum(v[1] for k, v in r["parts_ms"].items() if "/" not in k), 0.0)
-        for r in keep)
-    return {"step": f"median of steps {keep[0]['step']}-{keep[-1]['step']}",
-            "steps": [r["step"] for r in keep], "ranks": keep[-1]["ranks"],
-            "total_ms": total, "between_ms": between, "parts_ms": parts, "spikes": spikes}
+        for r in keep
+    )
+    return {
+        "step": f"median of steps {keep[0]['step']}-{keep[-1]['step']}",
+        "steps": [r["step"] for r in keep],
+        "ranks": keep[-1]["ranks"],
+        "total_ms": total,
+        "between_ms": between,
+        "parts_ms": parts,
+        "spikes": spikes,
+    }
 
 
 def report(summary):
     """The table, the parts far above their median on some steps, and those slower than the hydro."""
     from luna.setup.step_timing import format_table, over_hydro
+
     summary["over_hydro"] = over_hydro(summary["parts_ms"])
     lines = [format_table(summary).replace("⏱ step", "⏱")]
     for k, v in summary["spikes"].items():
-        lines.append(f"  {k}: {v['max_ms']:.2f} ms at most, above twice its median on steps {v['steps']}")
-    lines.append("parts slower than the hydro step: " + (", ".join(summary["over_hydro"]) or "none"))
+        lines.append(
+            f"  {k}: {v['max_ms']:.2f} ms at most, above twice its median on steps {v['steps']}"
+        )
+    lines.append(
+        "parts slower than the hydro step: " + (", ".join(summary["over_hydro"]) or "none")
+    )
     return "\n".join(lines)
 
 
@@ -87,14 +108,23 @@ def main(argv):
     else:
         cfg = replace(load(path, argv), timing_every=1, max_steps=opts["warmup"] + opts["steps"])
         from luna.setup.cli import launch
+
         launch(cfg)
         import jax
+
         if jax.process_index() != 0:
             return None
         from luna.setup.step_timing import JSONL
+
         recs = [json.loads(line) for line in open(os.path.join(cfg.output_dir, JSONL))]
-        extra = dict(config=os.path.abspath(path), argv=argv, Nx=cfg.Nx, Ny=cfg.Ny, Nz=cfg.Nz,
-                     devices=jax.device_count())
+        extra = dict(
+            config=os.path.abspath(path),
+            argv=argv,
+            Nx=cfg.Nx,
+            Ny=cfg.Ny,
+            Nz=cfg.Nz,
+            devices=jax.device_count(),
+        )
         out_dir = cfg.output_dir
     summary = summarize(recs, opts["warmup"])
     summary.update(extra)

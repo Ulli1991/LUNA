@@ -11,6 +11,7 @@ import jax
 import jax.numpy as jnp
 from functools import partial
 
+
 # Morton bit budget is dtype-limited. LUNA runs float32 / int32 by DEFAULT
 # (`luna/setup/jax_init.py`: enable_x64=False), so without x64 the widest
 # integer is 32 bits and a uint64 code silently truncates. We therefore pick
@@ -118,9 +119,7 @@ def prolong_linear_cons(data, ndim):
         out = jnp.moveaxis(out, ax, -1)
         dl = out - jnp.concatenate([out[..., :1], out[..., :-1]], axis=-1)
         dr = jnp.concatenate([out[..., 1:], out[..., -1:]], axis=-1) - out
-        slope = jnp.where(dl * dr > 0.0,
-                          jnp.sign(dl) * jnp.minimum(jnp.abs(dl), jnp.abs(dr)),
-                          0.0)
+        slope = jnp.where(dl * dr > 0.0, jnp.sign(dl) * jnp.minimum(jnp.abs(dl), jnp.abs(dr)), 0.0)
         lo = out - 0.25 * slope
         hi = out + 0.25 * slope
         inter = jnp.stack([lo, hi], axis=-1)
@@ -140,9 +139,9 @@ def prolong_centered_cons(data, ndim):
     for d in range(ndim):
         ax = nd_total - ndim + d
         out = jnp.moveaxis(out, ax, -1)
-        c_lo = jnp.concatenate([out[..., :1], out[..., :-1]], axis=-1)    # c_{i-1}
-        c_hi = jnp.concatenate([out[..., 1:], out[..., -1:]], axis=-1)    # c_{i+1}
-        slope = 0.5 * (c_hi - c_lo)                                        # centered, unlimited
+        c_lo = jnp.concatenate([out[..., :1], out[..., :-1]], axis=-1)  # c_{i-1}
+        c_hi = jnp.concatenate([out[..., 1:], out[..., -1:]], axis=-1)  # c_{i+1}
+        slope = 0.5 * (c_hi - c_lo)  # centered, unlimited
         lo = out - 0.25 * slope
         hi = out + 0.25 * slope
         inter = jnp.stack([lo, hi], axis=-1)
@@ -210,13 +209,12 @@ def _dilate(mask, buffer, ndim):
     window = (1,) * n_lead + (2 * buffer + 1,) * ndim
     strides = (1,) * mask.ndim
     pad = [(0, 0)] * n_lead + [(buffer, buffer)] * ndim
-    return jax.lax.reduce_window(
-        mask, -jnp.inf, jax.lax.max, window, strides, pad
-    )
+    return jax.lax.reduce_window(mask, -jnp.inf, jax.lax.max, window, strides, pad)
 
 
-def refinement_grid_mask(blk_data, cfg, *, threshold, var_index=0, buffer=None,
-                         contrast_mode="value"):
+def refinement_grid_mask(
+    blk_data, cfg, *, threshold, var_index=0, buffer=None, contrast_mode="value"
+):
     """Per-cell 0/1 refinement flag: ``contrast_mode="value"`` flags
     ``rho > threshold``; ``"delta"`` flags ``rho/mean(rho) - 1 > threshold``.
     ``buffer`` dilates the margin (default ``cfg.n_ghost``); NaN sentinel cells

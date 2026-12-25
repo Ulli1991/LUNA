@@ -1,4 +1,5 @@
 """Shock tubes against the exact Riemann solution: Toro 1-5 in 1D, Sod along x, y, z and diagonals in 3D."""
+
 import numpy as np
 import pytest
 
@@ -9,7 +10,7 @@ G = 1.4
 NS = (128, 256, 512)
 SOLVERS = ("hllc", "hll")
 # Bounds ~1.3x measured (CPU, FP64, minmod, default dt); {solver: {case: ...}}, measured values as comments.
-L1_BOUND, L2_BOUND = {}, {}   # {solver: {case: {N: (rho, u, p)}}}
+L1_BOUND, L2_BOUND = {}, {}  # {solver: {case: {N: (rho, u, p)}}}
 L1_BOUND["hllc"] = {
     1: {128: (0.0063, 0.0097, 0.0047), 256: (0.0034, 0.0046, 0.0023), 512: (0.002, 0.002, 0.0011)},
     # measured 0.00483, 0.00749, 0.00365; 0.00265, 0.00351, 0.0018; 0.00154, 0.00151, 0.00085
@@ -60,9 +61,21 @@ L2_BOUND["hll"] = {
 }
 # fitted order of L1(rho) and L2(rho), measured -0.1 .. +0.3
 RATE_BOUND = {
-    "hllc": {1: ((0.73, 1.13), (0.28, 0.68)), 2: ((0.71, 1.11), (0.65, 1.05)), 3: ((0.71, 1.11), (0.37, 0.77)), 4: ((0.57, 0.97), (0.21, 0.61)), 5: ((0.63, 1.03), (0.35, 0.75))},
+    "hllc": {
+        1: ((0.73, 1.13), (0.28, 0.68)),
+        2: ((0.71, 1.11), (0.65, 1.05)),
+        3: ((0.71, 1.11), (0.37, 0.77)),
+        4: ((0.57, 0.97), (0.21, 0.61)),
+        5: ((0.63, 1.03), (0.35, 0.75)),
+    },
     # measured L1 0.825, 0.811, 0.813, 0.674, 0.732; L2 0.379, 0.753, 0.472, 0.310, 0.449
-    "hll": {1: ((0.73, 1.13), (0.3, 0.7)), 2: ((0.71, 1.11), (0.65, 1.05)), 3: ((0.71, 1.11), (0.37, 0.77)), 4: ((0.57, 0.97), (0.21, 0.61)), 5: ((0.64, 1.04), (0.36, 0.76))},
+    "hll": {
+        1: ((0.73, 1.13), (0.3, 0.7)),
+        2: ((0.71, 1.11), (0.65, 1.05)),
+        3: ((0.71, 1.11), (0.37, 0.77)),
+        4: ((0.57, 0.97), (0.21, 0.61)),
+        5: ((0.64, 1.04), (0.36, 0.76)),
+    },
     # measured L1 0.828, 0.814, 0.811, 0.674, 0.737; L2 0.396, 0.755, 0.471, 0.310, 0.458
 }
 # max |front - exact| in cells at N = 512 (no density jump in test 2)
@@ -74,9 +87,14 @@ POS_BOUND = {
 }
 # Budget: round-off, except where a strong fan's smeared head reaches the end cells; there ~5x its
 # measured tail (HLLC | HLL), which also pins its decay with N.
-BUDGET_TOL = {(2, 128): 1e-9,                                 # measured 1.4e-10 | 1.4e-10
-              (3, 128): 1e-4, (3, 256): 2e-6, (3, 512): 3e-9,  # 2.1e-5, 4.4e-7, 5.2e-10 | 2.2e-5, 4.7e-7, 5.6e-10
-              (4, 128): 1.5e-6, (4, 256): 5e-10}               # 2.5e-7, 9.2e-11 | 2.7e-7, 1.0e-10
+BUDGET_TOL = {
+    (2, 128): 1e-9,  # measured 1.4e-10 | 1.4e-10
+    (3, 128): 1e-4,
+    (3, 256): 2e-6,
+    (3, 512): 3e-9,  # 2.1e-5, 4.4e-7, 5.2e-10 | 2.2e-5, 4.7e-7, 5.6e-10
+    (4, 128): 1.5e-6,
+    (4, 256): 5e-10,
+}  # 2.5e-7, 9.2e-11 | 2.7e-7, 1.0e-10
 
 
 def _cons(rho, u, p):
@@ -95,8 +113,15 @@ def run_1d(case, n, solver="hllc"):
     WL, WR, x0, t = er.TORO[case]
     edges = np.linspace(0.0, 1.0, n + 1)
     U0 = _cons(*er.cell_average(WL, WR, G, edges, x0, 1e-12))
-    cfg = accuracy_cfg(test_problem="Sod-Shock", SPATIAL_DIMENSION=1, Nx=n, Lx=1.0,
-                       BOUNDARY=1, gamma=G, riemann_solver=solver)
+    cfg = accuracy_cfg(
+        test_problem="Sod-Shock",
+        SPATIAL_DIMENSION=1,
+        Nx=n,
+        Lx=1.0,
+        BOUNDARY=1,
+        gamma=G,
+        riemann_solver=solver,
+    )
     U, _ = evolve(cfg, U0, t)
     return _prim(U), er.cell_average(WL, WR, G, edges, x0, t), U0, U
 
@@ -113,7 +138,9 @@ def fronts(case):
         out.append((edges[2], w["rho_L"], w["rho_R"]))
     if w["right"][0] == w["right"][1]:
         out.append((edges[3], w["rho_R"], WR[0]))
-    return [(x, a, b, 0.5 * min(abs(x - e) for e in edges if abs(x - e) > 1e-12)) for x, a, b in out]
+    return [
+        (x, a, b, 0.5 * min(abs(x - e) for e in edges if abs(x - e) > 1e-12)) for x, a, b in out
+    ]
 
 
 def locate(x, q, xs, a, b, half):
@@ -133,8 +160,17 @@ def _toro(case, solver, ns, l1_bound, l2_bound, rates, pos_bound):
     errs = []
     for n in ns:
         num, ex, U0, U = run_1d(case, n, solver)
-        check_tube_budget(f"toro{case} {solver} N={n}", U0, U, WL, WR, t, 1.0 / n, G,
-                          tol=BUDGET_TOL.get((case, n), 1e-12))
+        check_tube_budget(
+            f"toro{case} {solver} N={n}",
+            U0,
+            U,
+            WL,
+            WR,
+            t,
+            1.0 / n,
+            G,
+            tol=BUDGET_TOL.get((case, n), 1e-12),
+        )
         l1 = [float(np.mean(np.abs(a - b))) for a, b in zip(num, ex)]
         l2 = [float(np.sqrt(np.mean((a - b) ** 2))) for a, b in zip(num, ex)]
         errs.append((l1, l2))
@@ -156,8 +192,15 @@ def _toro(case, solver, ns, l1_bound, l2_bound, rates, pos_bound):
 @pytest.mark.parametrize("case", list(er.TORO))
 def test_toro_1d(case, solver):
     """L1 and L2 of rho, u, p at three resolutions, the orders, the fronts and the exact budget."""
-    _toro(case, solver, NS, L1_BOUND[solver][case], L2_BOUND[solver][case], RATE_BOUND[solver][case],
-          POS_BOUND[solver][case])
+    _toro(
+        case,
+        solver,
+        NS,
+        L1_BOUND[solver][case],
+        L2_BOUND[solver][case],
+        RATE_BOUND[solver][case],
+        POS_BOUND[solver][case],
+    )
 
 
 # --- 3D: a periodic double Sod tube, R | L | R along the phase (n . x) / L mod 1 ---
@@ -165,8 +208,12 @@ SOD = er.TORO[1][:2]
 T3 = 0.08
 DIRS = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1), "xy": (1, 1, 0), "xyz": (1, 1, 1)}
 # L1 (rho, u_n, p) at n = 128 (xy: 64 x 64); measured x, y, z 0.00877, 0.0186, 0.00812; xy 0.0172, 0.0286, 0.0161
-L1_3D_BOUND = {"x": (0.012, 0.024, 0.011), "y": (0.012, 0.024, 0.011), "z": (0.012, 0.024, 0.011),
-               "xy": (0.022, 0.035, 0.02)}
+L1_3D_BOUND = {
+    "x": (0.012, 0.024, 0.011),
+    "y": (0.012, 0.024, 0.011),
+    "z": (0.012, 0.024, 0.011),
+    "xy": (0.022, 0.035, 0.02),
+}
 
 
 def tube_grid(d, n, nt=4):
@@ -178,7 +225,7 @@ def tube_exact(d, shape, t, sub=128):
     """Cell-averaged exact (rho, u_n, p) of the double tube at time t (cells are cubes of side 1/n)."""
     used = [k for k in range(3) if DIRS[d][k]]
     m, n = len(used), shape[used[0]]
-    w = np.ones(1)                                  # n . x over a cell: m uniforms summed
+    w = np.ones(1)  # n . x over a cell: m uniforms summed
     for _ in range(m):
         w = np.convolve(w, np.ones(sub))
     off = (np.arange(w.size) - 0.5 * (w.size - 1)) / (sub * n)
@@ -201,9 +248,19 @@ def run_tube(d, n, mesh_shape=None, solver="hllc", nt=4):
     rho, u, p = tube_exact(d, shape, 1e-12)
     v = u[None] * nhat[:, None, None, None]
     U0 = np.stack([rho, *(rho * v), p / (G - 1.0) + 0.5 * rho * u * u])
-    cfg = accuracy_cfg(test_problem="Sod-Shock-3D-AMR", SPATIAL_DIMENSION=3, Nx=shape[0],
-                       Ny=shape[1], Nz=shape[2], Lx=shape[0] / n, Ly=shape[1] / n,
-                       Lz=shape[2] / n, BOUNDARY=0, gamma=G, riemann_solver=solver)
+    cfg = accuracy_cfg(
+        test_problem="Sod-Shock-3D-AMR",
+        SPATIAL_DIMENSION=3,
+        Nx=shape[0],
+        Ny=shape[1],
+        Nz=shape[2],
+        Lx=shape[0] / n,
+        Ly=shape[1] / n,
+        Lz=shape[2] / n,
+        BOUNDARY=0,
+        gamma=G,
+        riemann_solver=solver,
+    )
     U, _ = evolve(cfg, U0, T3, mesh_shape)
     check_conserved(f"sod3d {d} {solver} N={n} mesh {mesh_shape}", U0, U)
     un = np.einsum("k...,k->...", U[1:4], nhat) / U[0]
@@ -229,7 +286,7 @@ def test_sod_3d_directions(dirs=("x", "y", "z", "xy"), n=128, bound=L1_3D_BOUND)
     assert all(np.allclose(a, axes[0], rtol=1e-12, atol=0) for a in axes), f"axes differ {axes}"
 
 
-HLL_OVER_HLLC = 1.02       # lower bound on L1 rho (HLL) / L1 rho (HLLC), 3D Sod along x; measured 1.047
+HLL_OVER_HLLC = 1.02  # lower bound on L1 rho (HLL) / L1 rho (HLLC), 3D Sod along x; measured 1.047
 
 
 def test_sod_3d_hll_more_diffusive():
@@ -242,9 +299,17 @@ NS_GPU = (800, 1600, 3200)
 # GPU tier, measured on one MI300A (ROCm, jax_env2), HLLC, L1 only: to re-measure on viper at powers of
 # 2 with L2, HLL and the budget.
 L1_BOUND_GPU = {
-    1: {800: (0.0015, 0.0012, 0.00069), 1600: (0.00094, 0.00078, 0.00037), 3200: (0.00055, 0.00034, 0.00017)},
+    1: {
+        800: (0.0015, 0.0012, 0.00069),
+        1600: (0.00094, 0.00078, 0.00037),
+        3200: (0.00055, 0.00034, 0.00017),
+    },
     # measured 0.00104, 0.000924, 0.00053; 0.000661, 0.000601, 0.000285; 0.000381, 0.00026, 0.000134
-    2: {800: (0.0023, 0.016, 0.00084), 1600: (0.0016, 0.0092, 0.00042), 3200: (0.001, 0.0052, 0.00021)},
+    2: {
+        800: (0.0023, 0.016, 0.00084),
+        1600: (0.0016, 0.0092, 0.00042),
+        3200: (0.001, 0.0052, 0.00021),
+    },
     # measured 0.00178, 0.0111, 0.000646; 0.00126, 0.00708, 0.000321; 0.000793, 0.00402, 0.000161
     3: {800: (0.041, 0.057, 1.1), 1600: (0.022, 0.026, 0.56), 3200: (0.013, 0.014, 0.3)},
     # measured 0.0284, 0.0436, 0.857; 0.017, 0.0197, 0.427; 0.0102, 0.0107, 0.232
@@ -254,20 +319,39 @@ L1_BOUND_GPU = {
     # measured 0.0989, 0.0174, 1.78; 0.0597, 0.00836, 0.994; 0.0381, 0.00433, 0.534
 }
 # measured orders 0.723, 0.585, 0.736, 0.646, 0.689
-RATE_BOUND_GPU = {1: (0.63, 1.03), 2: (0.50, 0.90), 3: (0.64, 1.04), 4: (0.56, 0.96), 5: (0.61, 1.01)}
+RATE_BOUND_GPU = {
+    1: (0.63, 1.03),
+    2: (0.50, 0.90),
+    3: (0.64, 1.04),
+    4: (0.56, 0.96),
+    5: (0.61, 1.01),
+}
 # measured front offsets at N = 3200: 0.263, -, 0.841, 0.828, 0.770 cells
 POS_BOUND_GPU = {1: 0.34, 2: 0.0, 3: 1.1, 4: 1.1, 5: 1.0}
 # n = 256 (diagonals 128); measured x, y, z 0.00522, 0.00927, 0.00411; xy 0.00979, 0.0165, 0.00845;
 # xyz 0.0106, 0.0128, 0.00936
-L1_3D_BOUND_GPU = {"x": (0.0068, 0.012, 0.0053), "y": (0.0068, 0.012, 0.0053),
-                   "z": (0.0068, 0.012, 0.0053), "xy": (0.013, 0.02, 0.011), "xyz": (0.014, 0.017, 0.012)}
+L1_3D_BOUND_GPU = {
+    "x": (0.0068, 0.012, 0.0053),
+    "y": (0.0068, 0.012, 0.0053),
+    "z": (0.0068, 0.012, 0.0053),
+    "xy": (0.013, 0.02, 0.011),
+    "xyz": (0.014, 0.017, 0.012),
+}
 
 
 @gpu_only
 @pytest.mark.parametrize("case", list(er.TORO))
 def test_toro_1d_gpu(case):
     """Toro 1-5 at 800, 1600, 3200 cells, on a GPU."""
-    _toro(case, "hllc", NS_GPU, L1_BOUND_GPU[case], None, (RATE_BOUND_GPU[case], None), POS_BOUND_GPU[case])
+    _toro(
+        case,
+        "hllc",
+        NS_GPU,
+        L1_BOUND_GPU[case],
+        None,
+        (RATE_BOUND_GPU[case], None),
+        POS_BOUND_GPU[case],
+    )
 
 
 @gpu_only

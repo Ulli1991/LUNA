@@ -6,16 +6,17 @@ axis lines disappear with periodic BC, they came from our isolated
 multipole-Dirichlet implementation. If they stay, it's the HLLC 3D
 carbuncle.
 """
+
 import numpy as np
 from scripts.validation.plots._plotkit import mpl, save, load_snap, latest_clean
 
 plt = mpl()
 from luna.utils.figstyle import FIGSIZE
 
-LABEL_FS = 11   # in-panel image annotations only (axis labels inherit rcParams)
+LABEL_FS = 11  # in-panel image annotations only (axis labels inherit rcParams)
 
-ISO_DIR  = "snapshots/bb_iso_minmod_Nx256"
-PER_DIR  = "snapshots/bb_periodic_minmod_Nx256"
+ISO_DIR = "snapshots/bb_iso_minmod_Nx256"
+PER_DIR = "snapshots/bb_periodic_minmod_Nx256"
 
 
 def col_density(snapdir):
@@ -36,29 +37,55 @@ def main():
     vmin = np.log10(min(Sp_iso.min(), Sp_per.min()))
     vmax = np.log10(max(Sp_iso.max(), Sp_per.max()))
 
-    fig, axes = plt.subplots(1, 2, figsize=(FIGSIZE[0]*2, FIGSIZE[1]))
-    im0 = axes[0].imshow(np.log10(Sp_iso).T, origin="lower",
-                          extent=(0, L_iso, 0, L_iso),
-                          vmin=vmin, vmax=vmax, cmap="magma")
+    fig, axes = plt.subplots(1, 2, figsize=(FIGSIZE[0] * 2, FIGSIZE[1]))
+    im0 = axes[0].imshow(
+        np.log10(Sp_iso).T,
+        origin="lower",
+        extent=(0, L_iso, 0, L_iso),
+        vmin=vmin,
+        vmax=vmax,
+        cmap="magma",
+    )
     axes[0].grid(False)
-    axes[0].text(0.05, 0.92, f"isolated BC (outflow + multipole-Dirichlet) — t={t_iso:.2f}",
-                 transform=axes[0].transAxes, fontsize=LABEL_FS, color="white", fontweight="bold",
-                 bbox=dict(facecolor="black", alpha=0.4, edgecolor="none", pad=1.5))
-    axes[0].set_xlabel("x"); axes[0].set_ylabel("y")
+    axes[0].text(
+        0.05,
+        0.92,
+        f"isolated BC (outflow + multipole-Dirichlet) — t={t_iso:.2f}",
+        transform=axes[0].transAxes,
+        fontsize=LABEL_FS,
+        color="white",
+        fontweight="bold",
+        bbox=dict(facecolor="black", alpha=0.4, edgecolor="none", pad=1.5),
+    )
+    axes[0].set_xlabel("x")
+    axes[0].set_ylabel("y")
     plt.colorbar(im0, ax=axes[0], shrink=0.85, label=r"$\log_{10}\Sigma$")
 
-    im1 = axes[1].imshow(np.log10(Sp_per).T, origin="lower",
-                          extent=(0, L_per, 0, L_per),
-                          vmin=vmin, vmax=vmax, cmap="magma")
+    im1 = axes[1].imshow(
+        np.log10(Sp_per).T,
+        origin="lower",
+        extent=(0, L_per, 0, L_per),
+        vmin=vmin,
+        vmax=vmax,
+        cmap="magma",
+    )
     axes[1].grid(False)
-    axes[1].text(0.05, 0.92, f"periodic BC (Jeans swindle) — t={t_per:.2f}",
-                 transform=axes[1].transAxes, fontsize=LABEL_FS, color="white", fontweight="bold",
-                 bbox=dict(facecolor="black", alpha=0.4, edgecolor="none", pad=1.5))
-    axes[1].set_xlabel("x"); axes[1].set_ylabel("y")
+    axes[1].text(
+        0.05,
+        0.92,
+        f"periodic BC (Jeans swindle) — t={t_per:.2f}",
+        transform=axes[1].transAxes,
+        fontsize=LABEL_FS,
+        color="white",
+        fontweight="bold",
+        bbox=dict(facecolor="black", alpha=0.4, edgecolor="none", pad=1.5),
+    )
+    axes[1].set_xlabel("x")
+    axes[1].set_ylabel("y")
     plt.colorbar(im1, ax=axes[1], shrink=0.85, label=r"$\log_{10}\Sigma$")
 
     fig.tight_layout()
-    Nx_luna = S_iso.shape[0]   # column density is (Nx, Ny)
+    Nx_luna = S_iso.shape[0]  # column density is (Nx, Ny)
     out = f"code_paper_figs/bb79_iso_vs_periodic_diagnostic_Nx{Nx_luna}.png"
     save(fig, out, close=True)
     print(f"  wrote {out}")

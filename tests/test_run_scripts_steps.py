@@ -1,4 +1,5 @@
 """The examples and validation run scripts on the uniform grid: IC, two steps, finite, mass."""
+
 import pytest
 
 from tests._run_script_cases import check, params

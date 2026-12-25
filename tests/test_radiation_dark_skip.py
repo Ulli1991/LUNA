@@ -7,6 +7,7 @@ implicit ionisation solve returns x = 1.1e-16 rather than 0 without any
 light (the skip keeps the exact 0), and the prescribed pressure comes from
 its own small program rather than the substep one, which rounds the energy
 differently (1e-14 relative, measured)."""
+
 from dataclasses import replace
 
 import numpy as np
@@ -25,11 +26,24 @@ N = 16
 
 
 def _ion_cfg(rate):
-    return replace(_rad_cfg(N), rad_groups=1, rad_ionization=True, rad_E0=0.0,
-                   rad_kappa_a=0.0, rad_kappa_s=0.0, rad_source=0.0, rad_sigma=50.0,
-                   rad_alpha_B=0.3, rad_m_H=1.0, rad_photon_rate=rate,
-                   rad_cs2_neutral=0.01, rad_cs2_ionized=1.0, rad_source_radius=0.1,
-                   gamma=5.0 / 3.0, rad_substeps=4)
+    return replace(
+        _rad_cfg(N),
+        rad_groups=1,
+        rad_ionization=True,
+        rad_E0=0.0,
+        rad_kappa_a=0.0,
+        rad_kappa_s=0.0,
+        rad_source=0.0,
+        rad_sigma=50.0,
+        rad_alpha_B=0.3,
+        rad_m_H=1.0,
+        rad_photon_rate=rate,
+        rad_cs2_neutral=0.01,
+        rad_cs2_ionized=1.0,
+        rad_source_radius=0.1,
+        gamma=5.0 / 3.0,
+        rad_substeps=4,
+    )
 
 
 def _sharding(mesh_shape):

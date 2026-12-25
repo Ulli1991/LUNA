@@ -7,6 +7,7 @@ Snapshot format (written by runner_cosmo_hydro): datasets rho_dm, rho_gas
 (super-comoving density grids), attrs a, z, BoxSize [kpc/h]. Reusable as-is for
 the 256^3 run now and the 512^3 run when it lands -- just pass the new file.
 """
+
 import os
 import sys
 
@@ -36,17 +37,15 @@ def _proj(rho, axis=2, slab_frac=0.25):
 
 
 def main():
-    fn = sys.argv[1] if len(sys.argv) > 1 else (
-        "snapshots/cosmo_hydro/coupled_a0.9708.hdf5")
-    out = sys.argv[2] if len(sys.argv) > 2 else (
-        "code_paper_figs/cosmic_web_gas_dm.png")
+    fn = sys.argv[1] if len(sys.argv) > 1 else ("snapshots/cosmo_hydro/coupled_a0.9708.hdf5")
+    out = sys.argv[2] if len(sys.argv) > 2 else ("code_paper_figs/cosmic_web_gas_dm.png")
 
     with h5py.File(fn, "r") as f:
         rho_dm = f["rho_dm"][:]
         rho_gas = f["rho_gas"][:]
         a = float(f.attrs.get("a", 1.0))
         z = float(f.attrs.get("z", 1.0 / a - 1.0))
-        L = float(f.attrs.get("BoxSize", 25000.0)) / 1000.0   # kpc/h -> Mpc/h
+        L = float(f.attrs.get("BoxSize", 25000.0)) / 1000.0  # kpc/h -> Mpc/h
     nx = rho_dm.shape[0]
 
     dm = _proj(rho_dm)
@@ -70,14 +69,37 @@ def main():
         (axes[1], gas, cmap, "Gas"),
     ]
     for ax, field, cmap, label in panels:
-        _im = ax.imshow(field.T, origin="lower", extent=[0, L, 0, L],
-                       cmap=cmap, norm=norm, interpolation="nearest")
+        _im = ax.imshow(
+            field.T,
+            origin="lower",
+            extent=[0, L, 0, L],
+            cmap=cmap,
+            norm=norm,
+            interpolation="nearest",
+        )
         ax.set_xlabel(r"$x\ [h^{-1}\,\mathrm{Mpc}]$")
         ax.set_ylabel(r"$y\ [h^{-1}\,\mathrm{Mpc}]$")
-        ax.text(0.035, 0.955, label, transform=ax.transAxes, color="white",
-                ha="left", va="top", fontsize=13, fontweight="bold")
-    axes[1].text(0.965, 0.955, f"$z={z:.2f}$", transform=axes[1].transAxes,
-                 color="white", ha="right", va="top", fontsize=12)
+        ax.text(
+            0.035,
+            0.955,
+            label,
+            transform=ax.transAxes,
+            color="white",
+            ha="left",
+            va="top",
+            fontsize=13,
+            fontweight="bold",
+        )
+    axes[1].text(
+        0.965,
+        0.955,
+        f"$z={z:.2f}$",
+        transform=axes[1].transAxes,
+        color="white",
+        ha="right",
+        va="top",
+        fontsize=12,
+    )
 
     fig.savefig(out, dpi=200, bbox_inches="tight")
     print(f"[cosmic-web] {nx}^3  z={z:.3f}  L={L:.1f} Mpc/h  -> {out}", flush=True)

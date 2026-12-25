@@ -4,6 +4,7 @@ Same IC three ways (AMR composite, amr_levels=0 uniform, analytic); reports
 shock-radius error, L1 density-profile error (injection core excluded), and
 conservation drift. VERDICT: AMR must beat uniform on L1 and conserve to
 ~machine eps. Env: AMR_DIR, UNI_DIR, BENCH_E0, BENCH_TAG."""
+
 import glob
 import json
 import os
@@ -26,7 +27,7 @@ TAG = os.environ.get("BENCH_TAG", "")
 def load_snapshot(snapdir, index):
     """Stitch one snapshot's shards -> dict(rho, p, vx.., t, dx, Nx, Lx)."""
     snaps = sorted(glob.glob(os.path.join(snapdir, "snapdir_*")))
-    if not snaps:                                  # flat layout fallback
+    if not snaps:  # flat layout fallback
         snaps = [snapdir]
     d = snaps[index]
     files = sorted(glob.glob(os.path.join(d, "*.hdf5")))
@@ -43,7 +44,7 @@ def load_snapshot(snapdir, index):
             c = h["cells"]
             xs, ys, zs = (int(c.attrs[k]) for k in ("x_start", "y_start", "z_start"))
             s = c["density"].shape
-            sl = np.s_[xs:xs + s[0], ys:ys + s[1], zs:zs + s[2]]
+            sl = np.s_[xs : xs + s[0], ys : ys + s[1], zs : zs + s[2]]
             rho[sl] = c["density"][:]
             p[sl] = c["pressure"][:]
             for comp in ("velocity_x", "velocity_y", "velocity_z"):
@@ -53,10 +54,9 @@ def load_snapshot(snapdir, index):
 
 def radial_profile(field, dx, nbins=None):
     N = field.shape[0]
-    ctr = (N / 2 - 0.5)
+    ctr = N / 2 - 0.5
     ii = np.arange(N) - ctr
-    R = np.sqrt(ii[:, None, None] ** 2 + ii[None, :, None] ** 2
-                + ii[None, None, :] ** 2) * dx
+    R = np.sqrt(ii[:, None, None] ** 2 + ii[None, :, None] ** 2 + ii[None, None, :] ** 2) * dx
     nbins = nbins or (N // 2)
     edges = np.linspace(0.0, N / 2 * dx, nbins + 1)
     which = np.digitize(R.ravel(), edges) - 1
@@ -89,44 +89,68 @@ def profile_metrics(snap, base_dx):
     ana = {"rho": rho_a, "v_r": v_a, "P": p_a, "R_shock": R_a}
     Rs = ana["R_shock"]
     R_num = r[int(np.argmax(rho_r))]
-    r_core = 8.0 * base_dx                       # finite injection region
+    r_core = 8.0 * base_dx  # finite injection region
     m = (r > r_core) & (r < 1.15 * Rs)
-    L1 = float(np.mean(np.abs(rho_r[m] - ana["rho"][m]))
-               / np.mean(ana["rho"][m]))
-    return dict(r=r, rho=rho_r, rho_ana=ana["rho"], Rs_ana=float(Rs),
-                Rs_num=float(R_num), Rs_err=float(abs(R_num - Rs) / Rs),
-                L1=L1, t=snap["t"])
+    L1 = float(np.mean(np.abs(rho_r[m] - ana["rho"][m])) / np.mean(ana["rho"][m]))
+    return dict(
+        r=r,
+        rho=rho_r,
+        rho_ana=ana["rho"],
+        Rs_ana=float(Rs),
+        Rs_num=float(R_num),
+        Rs_err=float(abs(R_num - Rs) / Rs),
+        L1=L1,
+        t=snap["t"],
+    )
 
 
 def main():
     dM_a, dE_a, amr_last = conservation(AMR_DIR)
     dM_u, dE_u, uni_last = conservation(UNI_DIR)
-    base_dx = uni_last["dx"]                      # uniform run = base grid
+    base_dx = uni_last["dx"]  # uniform run = base grid
     A = profile_metrics(amr_last, base_dx)
     U = profile_metrics(uni_last, base_dx)
 
     print("\n=== AMR Sedov benchmark (vs Kamm closed form) ===")
     print(f"  t = {A['t']:.4f}   R_shock analytic = {A['Rs_ana']:.4f}")
-    hdr = f"  {'':10s} {'R_s':>8s} {'R_s err':>9s} {'L1(rho)':>9s} " \
-          f"{'dM/M':>10s} {'dE/E':>10s}"
+    hdr = f"  {'':10s} {'R_s':>8s} {'R_s err':>9s} {'L1(rho)':>9s} {'dM/M':>10s} {'dE/E':>10s}"
     print(hdr)
-    print(f"  {'AMR':10s} {A['Rs_num']:8.4f} {A['Rs_err']:9.2%} {A['L1']:9.4f} "
-          f"{dM_a:10.2e} {dE_a:10.2e}")
-    print(f"  {'uniform':10s} {U['Rs_num']:8.4f} {U['Rs_err']:9.2%} {U['L1']:9.4f} "
-          f"{dM_u:10.2e} {dE_u:10.2e}")
-    ok = (A["L1"] < U["L1"]) and (A["Rs_err"] <= U["Rs_err"] + 0.02) \
-        and dM_a < 1e-10
+    print(
+        f"  {'AMR':10s} {A['Rs_num']:8.4f} {A['Rs_err']:9.2%} {A['L1']:9.4f} "
+        f"{dM_a:10.2e} {dE_a:10.2e}"
+    )
+    print(
+        f"  {'uniform':10s} {U['Rs_num']:8.4f} {U['Rs_err']:9.2%} {U['L1']:9.4f} "
+        f"{dM_u:10.2e} {dE_u:10.2e}"
+    )
+    ok = (A["L1"] < U["L1"]) and (A["Rs_err"] <= U["Rs_err"] + 0.02) and dM_a < 1e-10
     print(f"  gain: L1(uniform)/L1(AMR) = {U['L1'] / max(A['L1'], 1e-30):.2f}x")
     print("BENCH RESULT:", "PASS" if ok else "FAIL")
 
     fig, (ax, ax2) = plt.subplots(1, 2, figsize=(11, 4.2))
     ax.plot(A["r"], A["rho_ana"], "k-", lw=1.5, label="analytic (Kamm)")
-    ax.plot(U["r"], U["rho"], "o-", ms=2.5, lw=0.8, color="#d62728",
-            label=f"uniform {uni_last['Nx']}$^3$")
-    ax.plot(A["r"], A["rho"], "o-", ms=2.5, lw=0.8, color="#1f77b4",
-            label=f"AMR (eff. {amr_last['Nx']}$^3$)")
+    ax.plot(
+        U["r"],
+        U["rho"],
+        "o-",
+        ms=2.5,
+        lw=0.8,
+        color="#d62728",
+        label=f"uniform {uni_last['Nx']}$^3$",
+    )
+    ax.plot(
+        A["r"],
+        A["rho"],
+        "o-",
+        ms=2.5,
+        lw=0.8,
+        color="#1f77b4",
+        label=f"AMR (eff. {amr_last['Nx']}$^3$)",
+    )
     ax.axvline(A["Rs_ana"], color="gray", ls=":", lw=1)
-    ax.set_xlim(0, 1.3 * A["Rs_ana"]); ax.set_xlabel("r"); ax.set_ylabel(r"$\rho$")
+    ax.set_xlim(0, 1.3 * A["Rs_ana"])
+    ax.set_xlabel("r")
+    ax.set_ylabel(r"$\rho$")
     ax.legend(frameon=False, fontsize=9)
     ax.set_title(f"Sedov 3D at t={A['t']:.3f}")
     err_a = np.abs(A["rho"] - A["rho_ana"])
@@ -134,7 +158,8 @@ def main():
     ax2.semilogy(U["r"], err_u, color="#d62728", lw=1, label="uniform")
     ax2.semilogy(A["r"], err_a, color="#1f77b4", lw=1, label="AMR")
     ax2.axvline(A["Rs_ana"], color="gray", ls=":", lw=1)
-    ax2.set_xlim(0, 1.3 * A["Rs_ana"]); ax2.set_xlabel("r")
+    ax2.set_xlim(0, 1.3 * A["Rs_ana"])
+    ax2.set_xlabel("r")
     ax2.set_ylabel(r"$|\rho - \rho_{\rm ana}|$")
     ax2.legend(frameon=False, fontsize=9)
     fig.tight_layout()
@@ -142,12 +167,19 @@ def main():
     save(fig, out, dpi=150)
     print("wrote", out)
     with open(out.replace(".png", ".json"), "w") as f:
-        json.dump({k: v for k, v in dict(
-            t=A["t"], Rs_ana=A["Rs_ana"],
-            amr=dict(Rs=A["Rs_num"], Rs_err=A["Rs_err"], L1=A["L1"],
-                     dM=dM_a, dE=dE_a),
-            uniform=dict(Rs=U["Rs_num"], Rs_err=U["Rs_err"], L1=U["L1"],
-                         dM=dM_u, dE=dE_u)).items()}, f, indent=2)
+        json.dump(
+            {
+                k: v
+                for k, v in dict(
+                    t=A["t"],
+                    Rs_ana=A["Rs_ana"],
+                    amr=dict(Rs=A["Rs_num"], Rs_err=A["Rs_err"], L1=A["L1"], dM=dM_a, dE=dE_a),
+                    uniform=dict(Rs=U["Rs_num"], Rs_err=U["Rs_err"], L1=U["L1"], dM=dM_u, dE=dE_u),
+                ).items()
+            },
+            f,
+            indent=2,
+        )
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """1D Sod shock tube."""
+
 import jax.numpy as jnp
 
 from ._grid import local_range

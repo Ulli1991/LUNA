@@ -55,7 +55,10 @@ def report_step_cost(step_fn, compute_dt_fn, U, dt, total_cells, is_main_process
             f"  -> {flops_per_cell:.0f} FLOP/cell-update, "
             f"{bytes_ / local_cells:.0f} B/cell-update, "
             f"arithmetic intensity {ai:.2f} FLOP/B"
-            + (f", transcendentals {(step_cost['transcendentals'] + dt_cost['transcendentals']) / local_cells:.0f}/cell"
-               if step_cost["transcendentals"] or dt_cost["transcendentals"] else "")
+            + (
+                f", transcendentals {(step_cost['transcendentals'] + dt_cost['transcendentals']) / local_cells:.0f}/cell"
+                if step_cost["transcendentals"] or dt_cost["transcendentals"]
+                else ""
+            )
         )
     return flops_per_cell

@@ -48,7 +48,7 @@ figures, not asserted by a test; **experimental** = under development, not final
 | Shock tubes, Noh and Guderley implosions against exact solutions; Shu-Osher, Woodward-Colella, Titarev-Toro, Liska-Wendroff implosion and Kurganov-Tadmor 3 against AthenaK, same method and resolution | validated |
 | Sedov-Taylor blast; Richtmyer-Meshkov growth; nonlinear Kelvin-Helmholtz (McNally et al. 2012) | regression pin |
 | `riemann_solver="hll"`: the robust fallback where HLLC carbuncles at grid-aligned strong shocks; chosen by the user, never switched automatically | regression pin |
-| Multi-GPU domain decomposition: a sharded run equals the single-device run bitwise for hydro (`test_hydro_hard_sedov_offaxis.py:262`, `test_hydro_hard_mcnally_kh.py:318`, `test_hydro_hard_implosion.py:199`, `test_hydro_hard_kt_riemann.py:335`); to rel 2.5e-12 for gravity (`test_gravity_decomposition.py:61`), 1e-12 for radiation (`test_radiation_coupled.py:149`), 1e-11 for gradients (`test_autodiff_sharded.py:123`); AMR to atol 1e-10 with rtol 1e-5 (`test_amr_shard.py:22`), chemistry to rtol 1e-8 (`test_chemistry_integrator.py:296`, runs in no standard config yet); no comparison for cosmology/PM. All modules: [docs/CLAIMS.md](docs/CLAIMS.md#sharded-equals-one-device-per-module) | validated (hydro bitwise, others to the tolerances named) |
+| Multi-GPU domain decomposition: a sharded run equals the single-device run bitwise for hydro (`test_hydro_hard_sedov_offaxis.py:299`, `test_hydro_hard_mcnally_kh.py:446`, `test_hydro_hard_implosion.py:267`, `test_hydro_hard_kt_riemann.py:467`); to rel 2.5e-12 for gravity (`test_gravity_decomposition.py:73`), 1e-12 for radiation (`test_radiation_coupled.py:176`), 1e-11 for gradients (`test_autodiff_sharded.py:136`); AMR to atol 1e-10 with rtol 1e-5 (`test_amr_shard.py:22`), chemistry to rtol 1e-8 (`test_chemistry_integrator.py:325`, runs in no standard config yet); no comparison for cosmology/PM. All modules: [docs/CLAIMS.md](docs/CLAIMS.md#sharded-equals-one-device-per-module) | validated (hydro bitwise, others to the tolerances named) |
 | Weak scaling to 4096 NVIDIA GH200 GPUs on JUPITER (FP32, 88.9 % efficiency) | shown (measurement) |
 | NVIDIA and AMD GPUs (runs on A100, GH200, MI300A; public CI is CPU only) | shown |
 | Pallas GPU kernels (`hydro_kernel="pallas"`, opt-in), bitwise equal to the XLA kernel on A100 | validated |
@@ -266,9 +266,18 @@ They need `pip install -e ".[plot,notebooks]"`; 08 also needs the reference solu
 from dataclasses import replace
 from luna import Config, launch
 
-res = launch(replace(Config(), test_problem="Sedov-Blast-3D", SPATIAL_DIMENSION=3,
-                     Nx=32, Ny=32, Nz=32, output_dir="snapshots/sedov32"))
-print(res.t, res.n_steps)    # final state in res.extra["U"]
+res = launch(
+    replace(
+        Config(),
+        test_problem="Sedov-Blast-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=32,
+        Ny=32,
+        Nz=32,
+        output_dir="snapshots/sedov32",
+    )
+)
+print(res.t, res.n_steps)  # final state in res.extra["U"]
 ```
 
 ## Tests and reference data

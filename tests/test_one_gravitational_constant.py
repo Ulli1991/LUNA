@@ -8,10 +8,9 @@ in a non-Arepo unit system got an external gravity field inconsistent with its
 own units.
 """
 
-
-from luna.cosmology.music_ic import G_AREPO                    # noqa: E402
-from luna.sources.external_gravity import G_CODE                 # noqa: E402
-from luna.units import arepo_unit_system                       # noqa: E402
+from luna.cosmology.music_ic import G_AREPO  # noqa: E402
+from luna.sources.external_gravity import G_CODE  # noqa: E402
+from luna.units import arepo_unit_system  # noqa: E402
 
 
 def test_all_three_agree_exactly():
@@ -23,6 +22,7 @@ def test_all_three_agree_exactly():
 def test_g_is_derived_not_a_literal():
     """Change the CGS constants and G must follow; a literal would not."""
     from luna import units
+
     g0 = arepo_unit_system().GravityConstant
     old = units.GRAVITY_CGS
     try:
@@ -41,10 +41,19 @@ def _music_cfg():
     """A run config built from a minimal MUSIC IC header."""
     import numpy as np
     from luna.cosmology.music_ic import DMICs, music_run_config
+
     z = 49.0
-    ic = DMICs(pos=np.zeros((1, 3)), vel=np.zeros((1, 3)), mass=np.ones(1),
-               box_size=10000.0, a=1.0 / (1.0 + z), redshift=z,
-               Omega_m=0.3, Omega_L=0.7, h=0.7)
+    ic = DMICs(
+        pos=np.zeros((1, 3)),
+        vel=np.zeros((1, 3)),
+        mass=np.ones(1),
+        box_size=10000.0,
+        a=1.0 / (1.0 + z),
+        redshift=z,
+        Omega_m=0.3,
+        Omega_L=0.7,
+        h=0.7,
+    )
     return music_run_config(ic, 32)
 
 

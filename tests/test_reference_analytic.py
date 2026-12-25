@@ -13,6 +13,7 @@
 
 Bounds are FP64 round-off (u = 2^-53) with the stated amplification, or the stated integrator tolerance.
 """
+
 import numpy as np
 import pytest
 import scipy.linalg
@@ -29,21 +30,28 @@ U = np.finfo(float).eps / 2
 def jeans_operator(k, rho0, p0, gam, G):
     """d/dt of the amplitudes (rho, u_par, p) of Im(z exp(i k.x)): continuity, momentum with the Poisson force
     -grad phi, phi_hat = -4 pi G rho_hat / k^2, adiabatic pressure."""
-    return np.array([[0.0, -1j * k * rho0, 0.0],
-                     [4j * np.pi * G / k, 0.0, -1j * k / rho0],
-                     [0.0, -1j * k * gam * p0, 0.0]])
+    return np.array(
+        [
+            [0.0, -1j * k * rho0, 0.0],
+            [4j * np.pi * G / k, 0.0, -1j * k / rho0],
+            [0.0, -1j * k * gam * p0, 0.0],
+        ]
+    )
 
 
 def jeans_mode(nj, n=8):
     """The complex amplitude (rho, u_par, p) of jw.initial(n, nj), fitted to sin and cos of k.x over the cells."""
-    U0 = jw.initial(n, nj, amp=1.0)                       # linear in amp; amp = 1 keeps the fit at round-off
+    U0 = jw.initial(n, nj, amp=1.0)  # linear in amp; amp = 1 keeps the fit at round-off
     shape = U0.shape[1:]
     h = [b / s for b, s in zip(jw.BOX, shape)]
     X = np.meshgrid(*[(np.arange(s) + 0.5) * hh for s, hh in zip(shape, h)], indexing="ij")
     th = sum(k * x for k, x in zip(jw.KVEC, X)).ravel()
     mom = U0[1:4]
-    fields = [U0[0] - jw.RHO0, np.tensordot(jw.KVEC / jw.K, mom, 1) / jw.RHO0,
-              (jw.GAM - 1.0) * (U0[4] - 0.5 * (mom * mom).sum(0) / jw.RHO0) - jw.P0]
+    fields = [
+        U0[0] - jw.RHO0,
+        np.tensordot(jw.KVEC / jw.K, mom, 1) / jw.RHO0,
+        (jw.GAM - 1.0) * (U0[4] - 0.5 * (mom * mom).sum(0) / jw.RHO0) - jw.P0,
+    ]
     B = np.stack([np.sin(th), np.cos(th)], 1)
     coef = [np.linalg.lstsq(B, f.ravel(), rcond=None)[0] for f in fields]
     return np.array([c[0] + 1j * c[1] for c in coef])
@@ -54,20 +62,22 @@ def jeans_check(nj, g_scale=1.0):
     times g_scale."""
     G = jw.cfg_for(32, nj, "hllc-minmod", g_scale=g_scale).GRAVITATIONAL_G
     c2 = jw.GAM * jw.P0 / jw.RHO0
-    w2 = c2 * jw.K ** 2 - 4.0 * np.pi * G * jw.RHO0
+    w2 = c2 * jw.K**2 - 4.0 * np.pi * G * jw.RHO0
     w2_test = jw.omega2(nj)
     M = jeans_operator(jw.K, jw.RHO0, jw.P0, jw.GAM, G)
     ev = np.linalg.eigvals(M)
     root = np.sqrt(complex(-w2_test))
     eig_miss = float(max(np.abs(ev - w).min() for w in (-root, 0.0, root)) / np.linalg.norm(M, 2))
     z = jeans_mode(nj)
-    t, growth = (2 * np.pi / np.sqrt(w2_test), 1.0) if w2_test > 0 else (1 / np.sqrt(-w2_test), np.e)
+    t, growth = (
+        (2 * np.pi / np.sqrt(w2_test), 1.0) if w2_test > 0 else (1 / np.sqrt(-w2_test), np.e)
+    )
     E = scipy.linalg.expm(M * t)
     prop = float(np.abs(E @ z - growth * z).max() / np.abs(z).max())
-    Mt = M * t                                             # real 6 x 6 form for expm_cond
+    Mt = M * t  # real 6 x 6 form for expm_cond
     R = np.block([[Mt.real, -Mt.imag], [Mt.imag, Mt.real]])
     budget = float(scipy.linalg.expm_cond(R)) + np.linalg.norm(E, 2) + growth
-    return abs(w2 - w2_test) / (c2 * jw.K ** 2), eig_miss, prop, budget
+    return abs(w2 - w2_test) / (c2 * jw.K**2), eig_miss, prop, budget
 
 
 @pytest.mark.parametrize("nj", (0.5, 1.5))
@@ -81,8 +91,11 @@ def test_jeans_dispersion_and_mode(nj):
     dw, de, dp, budget = jeans_check(nj)
     check(f"Jeans nj={nj} |omega^2 closed - omega2| / (c k)^2", dw, 8 * U)
     check(f"Jeans nj={nj} max |eig(M) - (0, +-sqrt(-omega2))| / |M|", de, 16 * U)
-    check(f"Jeans nj={nj} |expm(M t) z - (1|e) z| / |z| (kappa_exp + |expm| + growth = {budget:.3g})", dp,
-          4 * budget * U)
+    check(
+        f"Jeans nj={nj} |expm(M t) z - (1|e) z| / |z| (kappa_exp + |expm| + growth = {budget:.3g})",
+        dp,
+        4 * budget * U,
+    )
 
 
 def test_jeans_teeth_wrong_g():
@@ -126,7 +139,7 @@ def wave_check(sdim, mode, g=lw.G, speed=None):
     Ub = U0.reshape(U0.shape[0], -1)[:, 0]
     A = flux_jacobian(Ub, nhat, g)
     if speed is None:
-        speed = lam_len / period                                # the speed the test's period assumes
+        speed = lam_len / period  # the speed the test's period assumes
         speed = -speed if mode == "sound_l" else speed
     an = np.linalg.norm(A, 2)
     res = float(np.linalg.norm(A @ r - speed * r) / (an * np.linalg.norm(r)))
@@ -157,7 +170,11 @@ def test_linear_wave_eigenvectors(sdim, mode):
 def test_linear_wave_teeth():
     """Teeth: sound against the gamma = 7/5 Jacobian, entropy and shear at the sound speed 1 instead of |v0|."""
     for sdim, mode in LW_CASES:
-        res = wave_check(sdim, mode, g=1.4)[0] if mode.startswith("sound") else wave_check(sdim, mode, speed=1.0)[0]
+        res = (
+            wave_check(sdim, mode, g=1.4)[0]
+            if mode.startswith("sound")
+            else wave_check(sdim, mode, speed=1.0)[0]
+        )
         print(f"MEASURED teeth wave {sdim}D {mode}: {res:.3e}")
         assert res > 32 * U
 
@@ -167,23 +184,26 @@ def zel():
     """(exact, EdS cosmology, a_caustic default) of luna.ic_generation.zeldovich."""
     from luna.cosmology import Cosmology
     from luna.ic_generation import zeldovich
+
     return zeldovich.exact, Cosmology(Omega_m=1.0, Omega_L=0.0), zeldovich.Params().a_caustic
 
 
-FRACS = (0.2, 0.5, 0.9, 0.99, 0.999)                  # a / a_c
+FRACS = (0.2, 0.5, 0.9, 0.99, 0.999)  # a / a_c
 
 
 def zel_roundtrip(frac, a_c_wrong=None):
     """(max |q - A sin(k q)/k - x|, max |rho (1 - A cos k q) - 1|) with q from exact()'s v, EdS: dD/dtau = a^1.5."""
     exact, eds, a_c = zel()
     a, k = frac * a_c, 2.0 * np.pi
-    q0 = np.linspace(0.002, 0.19, 60)                      # k q < 1.2: arcsin on its principal branch
+    q0 = np.linspace(0.002, 0.19, 60)  # k q < 1.2: arcsin on its principal branch
     x = q0 - frac * np.sin(k * q0) / k
     rho, v = (np.asarray(f) for f in exact(a, x, 1.0, a_c, eds, 1.0))
     a_c_use = a_c if a_c_wrong is None else a_c_wrong
     A = a / a_c_use
-    q = np.arcsin(-v * k * a_c_use / a ** 1.5) / k
-    return float(np.abs(q - A * np.sin(k * q) / k - x).max()), float(np.abs(rho * (1 - A * np.cos(k * q)) - 1).max())
+    q = np.arcsin(-v * k * a_c_use / a**1.5) / k
+    return float(np.abs(q - A * np.sin(k * q) / k - x).max()), float(
+        np.abs(rho * (1 - A * np.cos(k * q)) - 1).max()
+    )
 
 
 @pytest.mark.parametrize("frac", FRACS)
@@ -209,7 +229,7 @@ def mass_misses(rho_a_scale=1.0):
         rho = np.asarray(exact(a * rho_a_scale, nodes, 1.0, a_c, eds, 1.0)[0]).reshape(len(X), -1)
         mass = (rho * wg[None, :]).sum(1) * X / 2
         v = np.asarray(exact(a, X, 1.0, a_c, eds, 1.0)[1])
-        q = np.arcsin(-v * k * a_c / a ** 1.5) / k
+        q = np.arcsin(-v * k * a_c / a**1.5) / k
         out[frac] = float(np.abs(mass - q).max())
     return out
 
@@ -231,14 +251,16 @@ def test_zeldovich_mass_coordinate_teeth():
 def growth(Om, OL, a_i, a_targets):
     """D(a) / D(a_i) at a_targets from D'' = 1.5 Om a D in tau, da/dtau = a^3 E(a) (H0 = 1), growing mode at
     a = 1e-4 (EdS limit there); solve_ivp DOP853, rtol 1e-13."""
+
     def f(t, y):
         a, D, Dp = y
-        return [a ** 3 * np.sqrt(Om / a ** 3 + OL), Dp, 1.5 * Om * a * D]
+        return [a**3 * np.sqrt(Om / a**3 + OL), Dp, 1.5 * Om * a * D]
+
     a0 = 1e-4
-    y0 = [a0, a0, a0 ** 1.5 * np.sqrt(Om + OL * a0 ** 3)]
+    y0 = [a0, a0, a0**1.5 * np.sqrt(Om + OL * a0**3)]
     out = {}
     for at in sorted(set([a_i, *a_targets])):
-        ev = lambda t, y, at=at: y[0] - at                # noqa: E731
+        ev = lambda t, y, at=at: y[0] - at  # noqa: E731
         ev.terminal = True
         s = solve_ivp(f, (0.0, 1e9), y0, method="DOP853", rtol=1e-13, atol=1e-30, events=ev)
         out[at] = s.y_events[0][0][1]
@@ -252,7 +274,9 @@ def test_zeldovich_growth_and_caustic():
     exact, eds, a_c = zel()
     a_i, fr = 0.3, np.array([0.4, 0.6, 0.9, 1.2, 1.45])
     G = growth(1.0, 0.0, a_i, list(fr))
-    A_exact = np.array([1 - 1 / float(np.asarray(exact(a, np.zeros(1), 1.0, a_c, eds, 1.0)[0])[0]) for a in fr])
+    A_exact = np.array(
+        [1 - 1 / float(np.asarray(exact(a, np.zeros(1), 1.0, a_c, eds, 1.0)[0])[0]) for a in fr]
+    )
     A_ode = a_i / a_c * np.array([G[a] for a in fr])
     check("Zel'dovich max |A_exact - A_ode|", float(np.abs(A_exact - A_ode).max()), 1e-10)
     # caustic: A_ode linear in a in EdS; root of a_i/a_c D(a)/D(a_i) = 1 by the secant through 1.2, 1.45
@@ -264,6 +288,7 @@ def test_zeldovich_teeth():
     """Teeth: LCDM (0.3, 0.7) growth misses a/a_c by far more than 1e-10; exact() refuses LCDM; a wrong a_c in
     the inversion misses the round-trip."""
     from luna.cosmology import Cosmology
+
     exact = zel()[0]
     G = growth(0.3, 0.7, 0.3, [0.9, 1.45])
     miss = max(abs(0.3 * G[a] - a) for a in (0.9, 1.45))

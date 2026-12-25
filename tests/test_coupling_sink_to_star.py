@@ -4,6 +4,7 @@ Verifies the coupling logic without the MPI codes (se=grav=None): a sink with
 enough mass spawns a star (mass moves sink→star, star lands in LUNA's store),
 and a sink below threshold does not.
 """
+
 import os
 
 import numpy as np
@@ -22,9 +23,20 @@ from amuse_luna.sink_to_star import spawn_stars_from_sinks  # noqa: E402
 
 def _worker(N=16):
     cfg = _build_cfg_for_test(
-        test_problem="Sod-Shock-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-        Nx=N, Ny=N, Nz=N, Lx=20.0, Ly=20.0, Lz=20.0, gamma=5.0 / 3.0,
-        ORDER=1, LIMITER=1, GRAVITATIONAL_G=1.0, POISSON_BOUNDARY=0,
+        test_problem="Sod-Shock-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=20.0,
+        Ly=20.0,
+        Lz=20.0,
+        gamma=5.0 / 3.0,
+        ORDER=1,
+        LIMITER=1,
+        GRAVITATIONAL_G=1.0,
+        POISSON_BOUNDARY=0,
     )
     w = LunaWorker(cfg)
     w.initialize_code()
@@ -41,16 +53,30 @@ def _inject_sink(w, pos, mass, cs=1.0):
     4848abe). Only the injection moved; what the tests assert did not.
     """
     Nmax = int(getattr(w.cfg, "sink_max_count", 4))
-    p = np.zeros((Nmax, 3)); p[0] = pos
-    m = np.zeros(Nmax); m[0] = mass
-    act = np.zeros(Nmax); act[0] = 1.0
-    macc = np.zeros(Nmax); macc[0] = mass
-    scs = np.zeros(Nmax); scs[0] = mass * cs          # -> mean_cs = cs
-    mom = {"macc": jnp.asarray(macc), "sv": jnp.zeros((Nmax, 3)),
-           "sv2": jnp.zeros((Nmax, 3)), "scs": jnp.asarray(scs), "sL": jnp.zeros((Nmax, 3))}
+    p = np.zeros((Nmax, 3))
+    p[0] = pos
+    m = np.zeros(Nmax)
+    m[0] = mass
+    act = np.zeros(Nmax)
+    act[0] = 1.0
+    macc = np.zeros(Nmax)
+    macc[0] = mass
+    scs = np.zeros(Nmax)
+    scs[0] = mass * cs  # -> mean_cs = cs
+    mom = {
+        "macc": jnp.asarray(macc),
+        "sv": jnp.zeros((Nmax, 3)),
+        "sv2": jnp.zeros((Nmax, 3)),
+        "scs": jnp.asarray(scs),
+        "sL": jnp.zeros((Nmax, 3)),
+    }
     w.state.species[Sinks.name] = Particles(
-        pos=jnp.asarray(p), p=jnp.zeros((Nmax, 3)),
-        mass=jnp.asarray(m), active=jnp.asarray(act), extra=mom)
+        pos=jnp.asarray(p),
+        p=jnp.zeros((Nmax, 3)),
+        mass=jnp.asarray(m),
+        active=jnp.asarray(act),
+        extra=mom,
+    )
 
 
 def test_sink_above_threshold_spawns_star():
@@ -76,7 +102,7 @@ def test_sink_below_threshold_spawns_nothing():
     new = spawn_stars_from_sinks(w, m_star=10.0, se=None, grav=None, store=True)
     assert len(new) == 0
     sel, spos, svel, smass = w.get_active_sinks()
-    np.testing.assert_allclose(smass[0], 5.0)          # untouched
+    np.testing.assert_allclose(smass[0], 5.0)  # untouched
     w.set_particle_pointers("mass")
     assert w.get_number_of_particles() == 0
 
@@ -87,7 +113,7 @@ def test_repeated_spawn_drains_sink():
     total = 0
     for _ in range(5):
         total += len(spawn_stars_from_sinks(w, m_star=10.0, se=None, grav=None, store=True))
-    assert total == 2                                   # 25 -> 15 -> 5 (stops; 5 < 10)
+    assert total == 2  # 25 -> 15 -> 5 (stops; 5 < 10)
     sel, spos, svel, smass = w.get_active_sinks()
     np.testing.assert_allclose(smass[0], 5.0, rtol=1e-9)
 
@@ -104,7 +130,7 @@ def test_a_sink_mass_torch_changes_reaches_the_carry_and_nothing_else_is_written
     before = w.state.species[Sinks.name]
     w.set_particle_pointers("sink")
     w.set_particle_pointers("mass")
-    assert w.state.species[Sinks.name] is before           # untouched: nothing to push
+    assert w.state.species[Sinks.name] is before  # untouched: nothing to push
     w.set_particle_pointers("sink")
     tags = w.sinks.active_tags()
     w.set_particle_mass(tags, [30.0])

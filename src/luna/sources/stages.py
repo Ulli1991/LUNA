@@ -19,6 +19,7 @@ class CellLocal:
 
 class ComovingEnergy:
     """The (3 gamma - 5) internal-energy term: factor (a_mid / a_0)^p before, (a_1 / a_mid)^p after the hydro."""
+
     name = "comoving_energy"
 
     def __init__(self, clock, exponent, scale):
@@ -38,12 +39,14 @@ class Cooling(CellLocal):
 
     def __init__(self, solver, cfg):
         from luna.sources.cooling import apply_cooling
+
         super().__init__("cooling", lambda U, h: apply_cooling(U, h, cfg, solver))
         self.solver = solver
         self.cfg = cfg
 
     def substeps_needed(self, U, dt, mesh):
         from luna.sources.cooling import cooling_substeps_needed
+
         return int(cooling_substeps_needed(U, dt, self.cfg, self.solver, mesh=mesh))
 
 
@@ -58,9 +61,12 @@ class Wind(CellLocal):
     def __init__(self, cc85, *, gamma, dxs, CFL, rho_min):
         super().__init__("cc85", cc85["apply"])
         self.apply_eta = cc85["apply_eta"]
-        coef = float(CFL) / sum(1.0 / float(d) for d in dxs) * (
-            2.0 * float(rho_min) / (float(gamma) * (float(gamma) - 1.0)
-                                    * float(cc85["e_dot"]))) ** 0.5
+        coef = (
+            float(CFL)
+            / sum(1.0 / float(d) for d in dxs)
+            * (2.0 * float(rho_min) / (float(gamma) * (float(gamma) - 1.0) * float(cc85["e_dot"])))
+            ** 0.5
+        )
         self.dt_max = coef ** (2.0 / 3.0)
 
     def dt_limit(self, state):
@@ -72,6 +78,7 @@ def injection_rho_min(U, mask, mesh=None):
     # Host NumPy, not a device reduction: a mesh reduction here stalls the first CFL call on ROCm.
     import jax
     import numpy as np
+
     rho_by_dev = {s.device: np.asarray(s.data)[0] for s in U.addressable_shards}
     lo = np.inf
     for s in mask.addressable_shards:
@@ -81,12 +88,14 @@ def injection_rho_min(U, mask, mesh=None):
             lo = min(lo, float(rho[m].min()))
     if jax.process_count() > 1:
         from jax.experimental import multihost_utils
+
         lo = float(np.min(multihost_utils.process_allgather(np.asarray(lo))))
     return lo
 
 
 class Forcing:
     """OU forcing: one draw per step in `after`, impulse h F(a_old) + h F(a_new) (trapezoid)."""
+
     name = "forcing"
 
     def __init__(self, ou):
@@ -106,17 +115,20 @@ class Forcing:
 
 class ForcingTheta:
     """Forcing with differentiable theta = (sigma_1..sigma_M, zeta[, T_ac]): carries the unit state b, kicks with a(b; theta)."""
+
     name = "forcing"
 
     def __init__(self, ou, theta, tac=False):
         import jax
+
         self._kick, drv = ou["kick"], ou["driver"]
         if tac:
             sig, zeta, T = theta[:-2], theta[-2], theta[-1]
 
             def evolve(b, key, dt):
-                new_key, sub = jax.random.split(key)          # the split of ou["unit_evolve"]
+                new_key, sub = jax.random.split(key)  # the split of ou["unit_evolve"]
                 return drv.unit_evolve(b, dt, sub, T), new_key
+
             self._evolve = evolve
         else:
             sig, zeta = theta[:-1], theta[-1]
@@ -136,6 +148,7 @@ class ForcingTheta:
 
 class Radiation:
     """Radiation field stage; `after` runs the half-step in reverse order (docs/RADIATION.md)."""
+
     name = "radiation"
 
     def __init__(self, rad):
@@ -158,7 +171,8 @@ class Radiation:
         if self._finite is not None and not bool(self._finite(state.sources[self.name])):
             raise RuntimeError(
                 f"non-finite radiation field at step {state.step} (t={state.t:.6e}): the "
-                "radiation carry went NaN/Inf. Last good snapshot is the newest in the output dir.")
+                "radiation carry went NaN/Inf. Last good snapshot is the newest in the output dir."
+            )
         if self._dt_ion is None:
             return self.dt_max
         return min(self.dt_max, float(self._dt_ion(state.U, state.sources[self.name])))
@@ -166,6 +180,7 @@ class Radiation:
 
 class Corrector:
     """Learned 3D flux correction, applied once after the hydro with the full dt (innermost stage)."""
+
     name = "corrector"
 
     def __init__(self, apply, params):
@@ -185,6 +200,7 @@ class Corrector:
 
 class Orbits:
     """Prescribed-orbit point masses: half at the start position, hydro, advance, half at the end."""
+
     name = "particles"
 
     def __init__(self, pm):

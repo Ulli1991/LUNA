@@ -1,4 +1,5 @@
 """1D linear sound wave."""
+
 from dataclasses import dataclass
 
 import jax.numpy as jnp
@@ -9,6 +10,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Soundwave's parameters, cfg.problem."""
+
     single_mode: bool = True
 
 

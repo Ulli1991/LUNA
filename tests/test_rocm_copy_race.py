@@ -1,5 +1,6 @@
 """AMD_SERIALIZE_COPY=3 is set exactly when the run is on ROCm and the variable is unset,
 before the backend starts (luna/setup/jax_init.py); the platform check is mocked."""
+
 import os
 
 import pytest
@@ -18,6 +19,7 @@ def world(monkeypatch):
     def set_(rocm=True, started=False):
         monkeypatch.setattr(jax_init, "_on_rocm", lambda: rocm)
         monkeypatch.setattr(xla_bridge, "backends_are_initialized", lambda: started)
+
     return set_
 
 
@@ -59,29 +61,36 @@ def test_initialize_sets_it_first(world, monkeypatch):
     """initialize_jax_distributed calls it before anything else touches JAX."""
     calls = []
     monkeypatch.setattr(jax_init, "serialize_rocm_copies", lambda *a: calls.append("copy"))
-    monkeypatch.setattr(jax_init.jax.distributed, "initialize",
-                        lambda **k: calls.append("init") or (_ for _ in ()).throw(ValueError("x")))
+    monkeypatch.setattr(
+        jax_init.jax.distributed,
+        "initialize",
+        lambda **k: calls.append("init") or (_ for _ in ()).throw(ValueError("x")),
+    )
     monkeypatch.delenv("SLURM_NTASKS", raising=False)
     monkeypatch.setattr(jax_init.jax.config, "update", lambda *a, **k: None)
     jax_init.initialize_jax_distributed()
     assert calls[:2] == ["copy", "init"]
 
 
-@pytest.mark.parametrize("plats,plugin,want", [
-    ("rocm", False, True),
-    ("rocm,cpu", False, True),
-    ("cpu", True, False),
-    ("cuda", True, False),
-    ("", True, True),                     # unset: the installed plugin decides
-    ("", False, False),
-    ("gpu", True, True),
-])
+@pytest.mark.parametrize(
+    "plats,plugin,want",
+    [
+        ("rocm", False, True),
+        ("rocm,cpu", False, True),
+        ("cpu", True, False),
+        ("cuda", True, False),
+        ("", True, True),  # unset: the installed plugin decides
+        ("", False, False),
+        ("gpu", True, True),
+    ],
+)
 def test_rocm_detection_needs_no_backend(monkeypatch, plats, plugin, want):
     import importlib.metadata as md
 
     class Dist:
         def __init__(self, name):
             self.metadata = {"Name": name}
+
     names = ["numpy", "jax"] + (["jax-rocm7-pjrt"] if plugin else [])
     monkeypatch.setattr(md, "distributions", lambda: [Dist(n) for n in names])
     monkeypatch.setenv("JAX_PLATFORMS", plats)

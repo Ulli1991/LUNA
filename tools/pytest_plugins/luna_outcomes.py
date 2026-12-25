@@ -5,12 +5,13 @@ xfailed, xpassed, error. A strict xfail that passes is "failed", as pytest repor
 setup or teardown is "error" and wins over the call outcome. A module-level skip or a collection
 error is recorded under the file's id, so a file that runs nothing still leaves a trace.
 """
+
 import json
 import os
 
 _CONFIG = None
-_PHASES = {}       # test id -> categories of its non-empty phases, in order
-_COLLECT = {}      # file id -> "skipped" | "error"
+_PHASES = {}  # test id -> categories of its non-empty phases, in order
+_COLLECT = {}  # file id -> "skipped" | "error"
 
 
 def pytest_configure(config):
@@ -47,7 +48,10 @@ def pytest_sessionfinish(session, exitstatus):
     path = os.environ.get("LUNA_TEST_OUTCOMES")
     if not path:
         return
-    out = {"collect": _COLLECT, "tests": {k: _outcome(v) for k, v in _PHASES.items()},
-           "exitstatus": int(exitstatus)}
+    out = {
+        "collect": _COLLECT,
+        "tests": {k: _outcome(v) for k, v in _PHASES.items()},
+        "exitstatus": int(exitstatus),
+    }
     with open(path, "w") as f:
         json.dump(out, f, indent=1, sort_keys=True)

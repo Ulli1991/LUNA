@@ -19,8 +19,7 @@ def rotate_primitive_pair(W_L, W_R, axis):
     order = [axis] + [k for k in range(ndim) if k != axis]
     v_L = [W_L[1 + k] for k in order] + [z] * (3 - ndim)
     v_R = [W_R[1 + k] for k in order] + [z] * (3 - ndim)
-    return (rho_L, rho_R, v_L[0], v_R[0], P_L, P_R,
-            v_L[1], v_R[1], v_L[2], v_R[2])
+    return (rho_L, rho_R, v_L[0], v_R[0], P_L, P_R, v_L[1], v_R[1], v_L[2], v_R[2])
 
 
 def unrotate_flux(F_rho, F_mn, F_mt1, F_mt2, F_E, *, axis, ndim):
@@ -60,8 +59,7 @@ def _nz(d):
     return jnp.where(d == 0, 1.0, d)
 
 
-def _hllc_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
-               vt1_L, vt1_R, vt2_L, vt2_R, gamma):
+def _hllc_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R, vt1_L, vt1_R, vt2_L, vt2_R, gamma):
     """HLLC flux (F_rho, F_mn, F_mt1, F_mt2, F_E) in the normal frame (Toro 2009, ch. 10)."""
     # Reciprocals reused: 7 divisions per face instead of 11.
     inv_gm1 = 1.0 / (gamma - 1.0)
@@ -98,25 +96,48 @@ def _hllc_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
         f_starL = F_L_i + S_L * (U_star_L_i - U_L_i)
         f_starR = F_R_i + S_R * (U_star_R_i - U_R_i)
         return jnp.where(
-            ok & (S_L >= 0), F_L_i,
-            jnp.where(ok & (S_M >= 0), f_starL, jnp.where(ok & (S_R > 0), f_starR, F_R_i)))
+            ok & (S_L >= 0),
+            F_L_i,
+            jnp.where(ok & (S_M >= 0), f_starL, jnp.where(ok & (S_R > 0), f_starR, F_R_i)),
+        )
 
     F_rho = comp(rho_vn_L, rho_vn_R, rho_L, rho_R, rho_star_L, rho_star_R)
-    F_mn = comp(rho_vn_L * vn_L + P_L, rho_vn_R * vn_R + P_R,
-                rho_L * vn_L, rho_R * vn_R, rho_star_L * S_M, rho_star_R * S_M)
-    F_mt1 = comp(rho_vn_L * vt1_L, rho_vn_R * vt1_R,
-                 rho_L * vt1_L, rho_R * vt1_R,
-                 rho_star_L * vt1_L, rho_star_R * vt1_R)
-    F_mt2 = comp(rho_vn_L * vt2_L, rho_vn_R * vt2_R,
-                 rho_L * vt2_L, rho_R * vt2_R,
-                 rho_star_L * vt2_L, rho_star_R * vt2_R)
-    F_E = comp((E_L + P_L) * vn_L, (E_R + P_R) * vn_R, E_L, E_R,
-               rho_star_L * E_star_L, rho_star_R * E_star_R)
+    F_mn = comp(
+        rho_vn_L * vn_L + P_L,
+        rho_vn_R * vn_R + P_R,
+        rho_L * vn_L,
+        rho_R * vn_R,
+        rho_star_L * S_M,
+        rho_star_R * S_M,
+    )
+    F_mt1 = comp(
+        rho_vn_L * vt1_L,
+        rho_vn_R * vt1_R,
+        rho_L * vt1_L,
+        rho_R * vt1_R,
+        rho_star_L * vt1_L,
+        rho_star_R * vt1_R,
+    )
+    F_mt2 = comp(
+        rho_vn_L * vt2_L,
+        rho_vn_R * vt2_R,
+        rho_L * vt2_L,
+        rho_R * vt2_R,
+        rho_star_L * vt2_L,
+        rho_star_R * vt2_R,
+    )
+    F_E = comp(
+        (E_L + P_L) * vn_L,
+        (E_R + P_R) * vn_R,
+        E_L,
+        E_R,
+        rho_star_L * E_star_L,
+        rho_star_R * E_star_R,
+    )
     return F_rho, F_mn, F_mt1, F_mt2, F_E
 
 
-def _hllc_core_fast(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
-                    vt1_L, vt1_R, vt2_L, vt2_R, gamma):
+def _hllc_core_fast(rho_L, rho_R, vn_L, vn_R, P_L, P_R, vt1_L, vt1_R, vt2_L, vt2_R, gamma):
     """Single-side 4-division HLLC core for the fused Pallas kernel, algebraically equal to ``_hllc_core``.
 
     Float64 difference from ``_hllc_core``: at most 4e-16 of the face's flux scale (rho, P and the wave speeds),
@@ -192,14 +213,13 @@ def hllc_flux_primitive(W_L, W_R, axis, gamma):
     return solve_in_normal_frame(_hllc_core, W_L, W_R, axis, gamma)
 
 
-def _hll_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R,
-              vt1_L, vt1_R, vt2_L, vt2_R, gamma):
+def _hll_core(rho_L, rho_R, vn_L, vn_R, P_L, P_R, vt1_L, vt1_R, vt2_L, vt2_R, gamma):
     """Two-wave HLL flux (F_rho, F_mn, F_mt1, F_mt2, F_E) in the normal frame; no contact wave."""
     # Reciprocals reused: 3 divisions per face instead of 5.
     inv_gm1 = 1.0 / (gamma - 1.0)
     inv_rho_L = 1.0 / rho_L
     inv_rho_R = 1.0 / rho_R
-    c2_L = gamma * P_L * inv_rho_L     # c^2 < 0: c = 0 by a safe sqrt (finite VJP)
+    c2_L = gamma * P_L * inv_rho_L  # c^2 < 0: c = 0 by a safe sqrt (finite VJP)
     c2_R = gamma * P_R * inv_rho_R
     c_L = jnp.where(c2_L > 0, jnp.sqrt(jnp.where(c2_L > 0, c2_L, 1.0)), 0.0)
     c_R = jnp.where(c2_R > 0, jnp.sqrt(jnp.where(c2_R > 0, c2_R, 1.0)), 0.0)

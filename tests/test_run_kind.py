@@ -15,6 +15,7 @@ def _cfg(**kw):
     from dataclasses import replace
 
     from luna.template_config import Config
+
     return replace(Config(), **kw)
 
 
@@ -38,11 +39,18 @@ def test_kind(what, kw, expect):
 
 REFUSED = [
     ("dm + AMR: ran dm, ignored AMR", {"run": "dm", "AMR": True}, "no dark-matter-only"),
-    ("dm + adjoint: ran dm, ignored adjoint", {"run": "dm", "autodiff_mode": True}, "dense gas loop only"),
+    (
+        "dm + adjoint: ran dm, ignored adjoint",
+        {"run": "dm", "autodiff_mode": True},
+        "dense gas loop only",
+    ),
     ("coupled + adjoint", {"run": "gas+dm", "autodiff_mode": True}, "dense gas loop only"),
     ("AMR + adjoint: ran AMR", {"AMR": True, "autodiff_mode": True}, "no refinement"),
-    ("comoving + adjoint: ran adjoint, DROPPED comoving",
-     {"CosmologicalIntegration": True, "autodiff_mode": True}, "proper time only"),
+    (
+        "comoving + adjoint: ran adjoint, DROPPED comoving",
+        {"CosmologicalIntegration": True, "autodiff_mode": True},
+        "proper time only",
+    ),
     ("typo", {"run": "gas+DM"}, "expected one of"),
 ]
 

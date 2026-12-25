@@ -11,6 +11,7 @@ Run:    pytest tests/test_robustness.py -v
 """
 
 import pytest
+
 pytestmark = pytest.mark.slow
 
 
@@ -107,6 +108,7 @@ def test_sedov_pressure_stays_positive():
     )
     from luna.ic_generation.ic import initial_conditions
     from tests._helpers import check_conserved
+
     U0 = np.asarray(initial_conditions(cfg))
     U = _run_short(cfg, U0)
     # zero-gradient faces, but the blast is inside and the faces see the ambient at rest: round-off
@@ -255,9 +257,7 @@ def test_checkpoint_write_read_roundtrip():
     tmp = tempfile.mkdtemp(prefix="luna_ckpt_test_")
     try:
         path = write_checkpoint(U_init, cfg, t=0.123, step=42, checkpoint_dir=tmp)
-        assert path is not None and os.path.exists(path), (
-            f"Checkpoint not written at {path}"
-        )
+        assert path is not None and os.path.exists(path), f"Checkpoint not written at {path}"
 
         data = read_checkpoint(path)
         U_read_np = np.asarray(data["U"])
@@ -266,9 +266,7 @@ def test_checkpoint_write_read_roundtrip():
             U_np,
             err_msg="Checkpoint U did not round-trip exactly",
         )
-        assert abs(float(data["time"]) - 0.123) < 1e-12, (
-            f"time did not round-trip: {data['time']}"
-        )
+        assert abs(float(data["time"]) - 0.123) < 1e-12, f"time did not round-trip: {data['time']}"
         assert int(data["step"]) == 42, f"step did not round-trip: {data['step']}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -310,7 +308,8 @@ def test_restart_from_checkpoint_continues_correctly():
         U_loaded = np.asarray(data["U"])
         # The loaded state must match what we just wrote (round-trip).
         np.testing.assert_array_equal(
-            U_loaded, np.asarray(U_mid),
+            U_loaded,
+            np.asarray(U_mid),
             err_msg="Checkpoint did not round-trip U exactly",
         )
 
@@ -333,10 +332,12 @@ def test_restart_from_checkpoint_continues_correctly():
         )
         # And it must end close to the reference final state.
         np.testing.assert_allclose(
-            U_restart, U_ref, rtol=1e-2, atol=1e-3,
+            U_restart,
+            U_ref,
+            rtol=1e-2,
+            atol=1e-3,
             err_msg=(
-                "Restarted run does not match continuous reference to "
-                "PLM-truncation accuracy"
+                "Restarted run does not match continuous reference to PLM-truncation accuracy"
             ),
         )
     finally:

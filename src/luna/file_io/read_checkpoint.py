@@ -2,6 +2,7 @@
 
 See docs/RUNNING.md (Checkpoints).
 """
+
 import glob
 import os
 import re
@@ -15,25 +16,40 @@ _STEP_RE = re.compile(r"checkpoint_(\d+)(?:\.(\d+))?\.hdf5$")
 
 
 def _read_meta(f):
-    grid = {k: (int if k in ("Nx", "Ny", "Nz", "SPATIAL_DIMENSION", "BOUNDARY") else float)(
-        f["grid"].attrs[k]) for k in ("Nx", "Ny", "Nz", "Lx", "Ly", "Lz",
-                                      "SPATIAL_DIMENSION", "BOUNDARY")}
+    grid = {
+        k: (int if k in ("Nx", "Ny", "Nz", "SPATIAL_DIMENSION", "BOUNDARY") else float)(
+            f["grid"].attrs[k]
+        )
+        for k in ("Nx", "Ny", "Nz", "Lx", "Ly", "Lz", "SPATIAL_DIMENSION", "BOUNDARY")
+    }
     physics = {"gamma": float(f["physics"].attrs["gamma"])}
-    numerics = {"ORDER": int(f["numerics"].attrs["ORDER"]),
-                "LIMITER": int(f["numerics"].attrs["LIMITER"]),
-                "CFL": float(f["numerics"].attrs["CFL"])}
-    time_control = {k: float(f["time_control"].attrs[k])
-                    for k in ("t_start", "t_end", "time_bet_snaps")}
+    numerics = {
+        "ORDER": int(f["numerics"].attrs["ORDER"]),
+        "LIMITER": int(f["numerics"].attrs["LIMITER"]),
+        "CFL": float(f["numerics"].attrs["CFL"]),
+    }
+    time_control = {
+        k: float(f["time_control"].attrs[k]) for k in ("t_start", "t_end", "time_bet_snaps")
+    }
     units = None
     if "units" in f:
-        units = {k: float(f["units"].attrs[k]) for k in
-                 ("UnitLength_in_cm", "UnitMass_in_g", "UnitVelocity_in_cm_per_s")}
+        units = {
+            k: float(f["units"].attrs[k])
+            for k in ("UnitLength_in_cm", "UnitMass_in_g", "UnitVelocity_in_cm_per_s")
+        }
     extra = {}
     if "extra" in f:
         extra = {name: np.asarray(ds) for name, ds in f["extra"].items()}
-    return dict(time=float(f["state"].attrs["time"]), step=int(f["state"].attrs["step"]),
-                grid=grid, physics=physics, numerics=numerics,
-                time_control=time_control, units=units, extra=extra)
+    return dict(
+        time=float(f["state"].attrs["time"]),
+        step=int(f["state"].attrs["step"]),
+        grid=grid,
+        physics=physics,
+        numerics=numerics,
+        time_control=time_control,
+        units=units,
+        extra=extra,
+    )
 
 
 def read_checkpoint(checkpoint_filename):
@@ -86,16 +102,19 @@ def checkpoint_step_files(checkpoint_filename, prefix="checkpoint"):
     def _pid(fn):
         mm = _STEP_RE.match(os.path.basename(fn))
         return int(mm.group(2)) if mm and mm.group(2) is not None else -1
+
     return sorted(set(files), key=_pid)
 
 
 def _sharding_for(mesh, spatial_dimension):
     from jax.sharding import NamedSharding, PartitionSpec as P
+
     return NamedSharding(mesh, P(None, *("x", "y", "z")[:spatial_dimension]))
 
 
-def load_checkpoint_sharded(checkpoint_filename, mesh, spatial_dimension,
-                            prefix="checkpoint", sharding=None):
+def load_checkpoint_sharded(
+    checkpoint_filename, mesh, spatial_dimension, prefix="checkpoint", sharding=None
+):
     """Assemble the sharded ``U`` of a checkpoint set on ``mesh``; return (U_sharded, metadata).
 
     Each device's block is filled from the stored shards that overlap it, so decompositions may differ.
@@ -107,13 +126,19 @@ def load_checkpoint_sharded(checkpoint_filename, mesh, spatial_dimension,
         return jax.device_put(meta["U"], sharding), meta
 
     gshape = meta["global_shape"]
-    stored = []                                   # (file, group, start, stop)
+    stored = []  # (file, group, start, stop)
     dtype = None
     for fn in checkpoint_step_files(checkpoint_filename, prefix):
         with h5py.File(fn, "r") as f:
             for k, g in f["shards"].items():
-                stored.append((fn, k, tuple(int(v) for v in g.attrs["start"]),
-                               tuple(int(v) for v in g.attrs["stop"])))
+                stored.append(
+                    (
+                        fn,
+                        k,
+                        tuple(int(v) for v in g.attrs["start"]),
+                        tuple(int(v) for v in g.attrs["stop"]),
+                    )
+                )
                 if dtype is None:
                     dtype = g["U"].dtype
     if not stored:
@@ -136,8 +161,10 @@ def load_checkpoint_sharded(checkpoint_filename, mesh, spatial_dimension,
                 block[dst_sl] = f["shards"][k]["U"][src_sl]
             filled += int(np.prod([h - l for l, h in zip(lo, hi)]))
         if filled != block.size:
-            raise ValueError(f"checkpoint shards cover {filled} of {block.size} cells of "
-                             f"the block {start}..{stop} on {dev}")
+            raise ValueError(
+                f"checkpoint shards cover {filled} of {block.size} cells of "
+                f"the block {start}..{stop} on {dev}"
+            )
         bufs.append(jax.device_put(block, dev))
     U = jax.make_array_from_single_device_arrays(gshape, sharding, bufs)
     return U, meta
@@ -146,6 +173,7 @@ def load_checkpoint_sharded(checkpoint_filename, mesh, spatial_dimension,
 def find_latest_checkpoint(checkpoint_dir="checkpoints"):
     """Return one file of the newest complete checkpoint set in checkpoint_dir, or None."""
     from luna.file_io.checkpoint_sets import latest_step
+
     if not os.path.exists(checkpoint_dir):
         return None
     step = latest_step(checkpoint_dir)
@@ -158,5 +186,6 @@ def find_latest_checkpoint(checkpoint_dir="checkpoints"):
     def _key(fn):
         m = _STEP_RE.match(os.path.basename(fn))
         return (int(m.group(1)) if m else -1, os.path.getmtime(fn))
+
     files.sort(key=_key, reverse=True)
     return files[0]

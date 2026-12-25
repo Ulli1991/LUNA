@@ -10,8 +10,8 @@ every push and PR; the full CPU suite in 12 shards, the 2-device files and the A
 push to main and nightly; coverage over those plus the committed Raven GPU reports). The paragraph below is
 the 2026-10 audit finding, kept for the record.
 
-Multi-device tests skip silently with too few devices (`test_isolated_gravity.py:62`,
-`test_pm_blocks.py:16`); `test_poisson_multigrid_multigpu.py:60` runs unsharded on one device.
+Multi-device tests skip silently with too few devices (`test_isolated_gravity.py:85`,
+`test_pm_blocks.py:17`); `test_poisson_multigrid_multigpu.py:61` runs unsharded on one device.
 
 ## Standards for an accuracy test
 
@@ -52,11 +52,11 @@ Multi-device tests skip silently with too few devices (`test_isolated_gravity.py
   similarity collapse (profiles at several times rescaled onto one curve).
 - A teeth check: a deliberately broken run must fail the bound.
 - A known bug is a strict xfail with its reason, so a fix turns it red.
-- Test FP32 as well as FP64: FP32 is the production default (`src/luna/template_config.py:45`).
+- Test FP32 as well as FP64: FP32 is the production default (`src/luna/template_config.py:50`).
 
 ## Strong today
 
-- Riemann fluxes vs the exact Godunov flux, Toro 1-5, to 1e-14 (`test_hydro_accuracy_riemann.py:76`).
+- Riemann fluxes vs the exact Godunov flux, Toro 1-5, to 1e-14 (`test_hydro_accuracy_riemann.py:80`).
 - Shock tubes and smooth problems with fitted orders, 1D-3D; Sedov, Noh, isentropic vortex,
   Taylor-Green vs references; Galilean invariance; Pallas == XLA.
 - Sharded == one device to round-off, hydro and every gravity backend.
@@ -65,16 +65,16 @@ Multi-device tests skip silently with too few devices (`test_isolated_gravity.py
 
 ## Gaps
 
-- No FP32 accuracy test. All accuracy runs use minmod + HLLC + FP64 (`tests/_helpers.py:125`).
+- No FP32 accuracy test. All accuracy runs use minmod + HLLC + FP64 (`tests/_helpers.py:150`).
 - No accuracy test for recon32, the fused path, ORDER=0; van Leer only in LeBlanc (MC in LeBlanc,
   Titarev-Toro, Shu-Osher, Woodward-Colella; `BOUNDARY=2` in Woodward-Colella).
 - Most accuracy tests bound L1 only.
 - Bounds are ~1.3x measured: regression guards, not quality statements; low-Mach bounds ~0.6.
 - Poisson: one resolution, rel < 1e-2, no order; Neumann has no analytic test.
 - No PM (particle) momentum conservation, no PM gather-force test (gas: Evrard, Jeans energy and momentum)
-  (promised in `test_pm_blocks.py:3`).
-- Hygiene: `test_regressions.py:103` sets x64 globally and never restores it;
-  `test_floor_conservation.py:129` uses ORDER=2, which `validate()` refuses, and the AMUSE
+  (promised in `test_pm_blocks.py:4`).
+- Hygiene: `test_regressions.py:120` sets x64 globally and never restores it;
+  `test_floor_conservation.py:155` uses ORDER=2, which `validate()` refuses, and the AMUSE
   stepper never validates, so it silently runs PLM. `docs/GRAVITY.md:123-126` table is stale.
 
 - Sinks (open, Phase C / W6): `docs/specs/sinks/test_coupling_sink_accretion.py` and
@@ -86,16 +86,16 @@ Multi-device tests skip silently with too few devices (`test_isolated_gravity.py
 
 ## Open bugs (strict xfails)
 
-- HLLC carbuncle at grid-aligned strong shocks (`test_hydro_hard_carbuncle.py:119`).
-- Cold ambient drains through diode faces, pressure < 0 near 2.85 t_sc (`test_hydro_hard_well_balanced.py:126`).
-- Registered Lane-Emden IC has rho = 0 at the surface (`test_hydro_hard_well_balanced.py:164`).
+- HLLC carbuncle at grid-aligned strong shocks (`test_hydro_hard_carbuncle.py:154`).
+- Cold ambient drains through diode faces, pressure < 0 near 2.85 t_sc (`test_hydro_hard_well_balanced.py:158`).
+- Registered Lane-Emden IC has rho = 0 at the surface (`test_hydro_hard_well_balanced.py:219`).
 - Boss-Bodenheimer scripts need `cfg.units`; CC85 injection runs the step in FP32 (`tests/_run_script_cases.py`).
 - Well-balance drift (`tests/test_hydro_hard_well_balanced.py`): the n = 1 polytrope's central density
   drifts 23% over 10 crossings under the RAMSES dt rule (CFL 0.8), 20% under the old per-axis 0.4;
   the bound failed unnoticed from 2026-10-05 (slow tier, no nightly) and was re-measured.
   To fix: a well-balanced gravity source (reconstruction about the hydrostatic profile).
 - Isothermal mode, MUSCL-Hancock predictor uses the adiabatic c^2 = gamma P / rho
-  (`src/luna/hydro/jacobian.py:11`, `:30`) before the projection (`src/luna/setup/assemble.py:192`):
+  (`src/luna/hydro/jacobian.py:11`, `:30`) before the projection (`src/luna/setup/assemble.py:271`):
   a numpy toy (not LUNA) drops to first order on a smooth isothermal wave (1.10 / 1.02 / 1.00 vs 1.9
   with an isothermal predictor); shocks converge at the isothermal-HLL rate. To measure in LUNA first
   (smooth isothermal wave ladder through the full stage pipeline), then decide.
@@ -519,7 +519,7 @@ Cleanup:
   4.9x MC's. AthenaK's drift does not depend on dt (CFL 0.4 vs 0.8 within 4 %); LUNA's does:
   MC at 1024 is 8.8e-7 at CFL 0.8, 6.8e-7 at 0.4, 3.8e-7 at 0.2 (van Leer 8.8e-7, 6.6e-7, 3.7e-7;
   `lit_a06/luna_a6_cfl.json`, job 31172324), still 3.4x AthenaK PLM at 0.2. Candidates, not pinned: the source-free
-  Hancock predictor (`src/luna/hydro/muscl_hancock.py:229`) and the Strang split around it. In the energy budget LUNA
+  Hancock predictor (`src/luna/hydro/muscl_hancock.py:272`) and the Strang split around it. In the energy budget LUNA
   MC and van Leer beat AthenaK PLM (0.10x, 0.22x at 2048, all three at order 3.0); AthenaK PPMX holds E + rho phi to
   1e-11..1e-14 from 256 on (no converging series), PPM4 converges at 4.0. The teeth run (phi -> -phi at 256) gives
   rho L1 1.28-1.29 in every scheme of both codes. Cost: 2048 cells in 1D are launch-latency bound (AthenaK PLM 0.48 ms
@@ -912,12 +912,12 @@ Notes and sources (AthenaK: CFL 0.4, HLLC, FP64, one A100; LUNA: MUSCL-Hancock, 
 - A11 c3: AthenaK PPMX/PLM with dfloor = pfloor = 1e-8. All five schemes converge at order ~1 (256-2048); the two 8192^2 references differ by 1.5e-4 here (LUNA's own 4096 vs 8192: 1.1e-4). Against AthenaK PPMX 8192^2: MC 0.000235, PLM 0.000225, PPMX 0.000185; MC / PLM 1.04, MC / PPMX 1.27. Sources: minmod: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c3_hllc-minmod_N2048.L1_out` (job 31169856); mc: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c3_hllc-mc_N2048.L1_out` (job 31169856); vl: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c3_hllc-vl_N2048.L1_out` (job 31169856); plm: `luna-reference-solutions/athenak/kt_riemann/a11_c3_plm_rk2_2048.npz` `c3_N2048_L1_out` (AthenaK jobs 31111397); ppmx: `luna-reference-solutions/athenak/kt_riemann/a11_c3_ppmx_rk4_8192.npz` `c3_N2048_L1_out` (AthenaK jobs 31111398, 31165946, 31165947, 31165948).
 - A11 c6 strip: Exact 1D. AthenaK PPMX is best to 2048; from 4096 its slip lines roll up (Kelvin-Helmholtz): front offsets 5.8 cells (strip 21, 4096) and 16 cells (strip 34, 8192). Sources: minmod: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c6_hllc-minmod_N2048.strip34_L1` (job 31169856); mc: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c6_hllc-mc_N2048.strip34_L1` (job 31169856); vl: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c6_hllc-vl_N2048.strip34_L1` (job 31169856); plm: `luna-reference-solutions/athenak/kt_riemann/a11_c6_plm_rk2_2048.npz` `c6_N2048_strip34_L1` (AthenaK jobs 31111397); ppmx: `luna-reference-solutions/athenak/kt_riemann/a11_c6_ppmx_rk4_8192.npz` `c6_N2048_strip34_L1` (AthenaK jobs 31111398, 31165946, 31165947, 31165948).
 - A11 c6: The reference is the laminar solution, code-independent (AthenaK PLM 4096 is 2.75e-4 from LUNA MC 4096); against an AthenaK PLM 4096 reference the ratios move <= ~15 % (MC / PLM 0.66, MC / PPMX 1.75 at 1024). From 2048 AthenaK PPMX's slip lines roll up (L1 5.1e-3 at 2048, 2.7e-2 at 8192), so AthenaK PPMX 8192^2 is no reference for config 6. Sources: minmod: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c6_hllc-minmod_N1024.L1_out` (job 31169856); mc: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c6_hllc-mc_N1024.L1_out` (job 31169856); vl: `luna_tests/lit_a11/ak/out/luna_gpu.json` `c6_hllc-vl_N1024.L1_out` (job 31169856); plm: `luna-reference-solutions/athenak/kt_riemann/a11_c6_plm_rk2_2048.npz` `c6_N1024_L1_out` (AthenaK jobs 31111397); ppmx: `luna-reference-solutions/athenak/kt_riemann/a11_c6_ppmx_rk4_8192.npz` `c6_N1024_L1_out` (AthenaK jobs 31111398, 31165946, 31165947, 31165948).
-- A13: AthenaK PLM and LUNA van Leer not run. LUNA values are the test's recorded GPU measurements. Sources: minmod: `tests/test_hydro_hard_rayleigh_taylor.py:117` (L1, measured, no job id); mc: `tests/test_hydro_hard_rayleigh_taylor.py:133` (L1, measured, no job id); ppmx: `luna-reference-solutions/athenak/rayleigh_taylor/rt_ppmx_rk4_512.npz` `N512_L1` (AthenaK jobs 31079751, 31079752, 31079753, 31079754).
-- A13 rate: As A13. Sources: minmod: `tests/test_hydro_hard_rayleigh_taylor.py:118` (sigma, measured, no job id); mc: `tests/test_hydro_hard_rayleigh_taylor.py:134` (sigma, measured, no job id); ppmx: `luna-reference-solutions/athenak/rayleigh_taylor/rt_ppmx_rk4_512.npz` `N512_sigma` (AthenaK jobs 31079751, 31079752, 31079753, 31079754).
-- A14 heavy-light: AthenaK PLM and LUNA van Leer not run; both codes converge at ~first order (vortex sheet). Sources: minmod: `tests/test_hydro_hard_richtmyer_meshkov.py:78` (L1, measured, no job id); mc: `tests/test_hydro_hard_richtmyer_meshkov.py:69` (L1, measured, no job id); ppmx: `luna-reference-solutions/athenak/richtmyer_meshkov/rm_ppmx_rk4_512.npz` `heavy-light_N512_L1` (AthenaK jobs 31078887, 31078888, 31078889, 31078890).
-- A14 heavy-light rate: AthenaK PLM and LUNA van Leer not run; both codes converge at ~first order (vortex sheet). Sources: minmod: `tests/test_hydro_hard_richtmyer_meshkov.py:78` (rate, measured, no job id); mc: `tests/test_hydro_hard_richtmyer_meshkov.py:69` (rate, measured, no job id); ppmx: `luna-reference-solutions/athenak/richtmyer_meshkov/rm_ppmx_rk4_512.npz` `heavy-light_N512_rate` (AthenaK jobs 31078887, 31078888, 31078889, 31078890).
-- A14 light-heavy: AthenaK PLM and LUNA van Leer not run; both codes converge at ~first order (vortex sheet). Sources: minmod: `tests/test_hydro_hard_richtmyer_meshkov.py:96` (L1, measured, no job id); mc: `tests/test_hydro_hard_richtmyer_meshkov.py:87` (L1, measured, no job id); ppmx: `luna-reference-solutions/athenak/richtmyer_meshkov/rm_ppmx_rk4_512.npz` `light-heavy_N512_L1` (AthenaK jobs 31078887, 31078888, 31078889, 31078890).
-- A14 light-heavy rate: AthenaK PLM and LUNA van Leer not run; both codes converge at ~first order (vortex sheet). Sources: minmod: `tests/test_hydro_hard_richtmyer_meshkov.py:96` (rate, measured, no job id); mc: `tests/test_hydro_hard_richtmyer_meshkov.py:87` (rate, measured, no job id); ppmx: `luna-reference-solutions/athenak/richtmyer_meshkov/rm_ppmx_rk4_512.npz` `light-heavy_N512_rate` (AthenaK jobs 31078887, 31078888, 31078889, 31078890).
+- A13: AthenaK PLM and LUNA van Leer not run. LUNA values are the test's recorded GPU measurements. Sources: minmod: `tests/test_hydro_hard_rayleigh_taylor.py:158` (L1, measured, no job id); mc: `tests/test_hydro_hard_rayleigh_taylor.py:190` (L1, measured, no job id); ppmx: `luna-reference-solutions/athenak/rayleigh_taylor/rt_ppmx_rk4_512.npz` `N512_L1` (AthenaK jobs 31079751, 31079752, 31079753, 31079754).
+- A13 rate: As A13. Sources: minmod: `tests/test_hydro_hard_rayleigh_taylor.py:159` (sigma, measured, no job id); mc: `tests/test_hydro_hard_rayleigh_taylor.py:191` (sigma, measured, no job id); ppmx: `luna-reference-solutions/athenak/rayleigh_taylor/rt_ppmx_rk4_512.npz` `N512_sigma` (AthenaK jobs 31079751, 31079752, 31079753, 31079754).
+- A14 heavy-light: AthenaK PLM and LUNA van Leer not run; both codes converge at ~first order (vortex sheet). Sources: minmod: `tests/test_hydro_hard_richtmyer_meshkov.py:95` (L1, measured, no job id); mc: `tests/test_hydro_hard_richtmyer_meshkov.py:84` (L1, measured, no job id); ppmx: `luna-reference-solutions/athenak/richtmyer_meshkov/rm_ppmx_rk4_512.npz` `heavy-light_N512_L1` (AthenaK jobs 31078887, 31078888, 31078889, 31078890).
+- A14 heavy-light rate: AthenaK PLM and LUNA van Leer not run; both codes converge at ~first order (vortex sheet). Sources: minmod: `tests/test_hydro_hard_richtmyer_meshkov.py:95` (rate, measured, no job id); mc: `tests/test_hydro_hard_richtmyer_meshkov.py:84` (rate, measured, no job id); ppmx: `luna-reference-solutions/athenak/richtmyer_meshkov/rm_ppmx_rk4_512.npz` `heavy-light_N512_rate` (AthenaK jobs 31078887, 31078888, 31078889, 31078890).
+- A14 light-heavy: AthenaK PLM and LUNA van Leer not run; both codes converge at ~first order (vortex sheet). Sources: minmod: `tests/test_hydro_hard_richtmyer_meshkov.py:117` (L1, measured, no job id); mc: `tests/test_hydro_hard_richtmyer_meshkov.py:106` (L1, measured, no job id); ppmx: `luna-reference-solutions/athenak/richtmyer_meshkov/rm_ppmx_rk4_512.npz` `light-heavy_N512_L1` (AthenaK jobs 31078887, 31078888, 31078889, 31078890).
+- A14 light-heavy rate: AthenaK PLM and LUNA van Leer not run; both codes converge at ~first order (vortex sheet). Sources: minmod: `tests/test_hydro_hard_richtmyer_meshkov.py:117` (rate, measured, no job id); mc: `tests/test_hydro_hard_richtmyer_meshkov.py:106` (rate, measured, no job id); ppmx: `luna-reference-solutions/athenak/richtmyer_meshkov/rm_ppmx_rk4_512.npz` `light-heavy_N512_rate` (AthenaK jobs 31078887, 31078888, 31078889, 31078890).
 - A7 stable: AthenaK multigrid self-gravity (upstream c5a0d7f, binary build_gpu_lunaic_mg), CFL 0.3 (PLM + RK2 at 0.4 grows a 3D instability by 128); at LUNA's dt (CFL 0.8/3, `a7eqdt_*`) AthenaK PLM gives 0.00103, PPMX 5.92e-07. Sources: minmod: `luna_tests/a07_a08_ak/luna_a7.json` `hllc-minmod_stable_N128.L1` (job 31167105); mc: `luna_tests/a07_a08_ak/luna_a7.json` `hllc-mc_stable_N128.L1` (job 31167105); vl: `luna_tests/a07_a08_ak/luna_a7.json` `hllc-vl_stable_N128.L1` (job 31167105); plm: `luna-reference-solutions/athenak/jeans_wave/a7_plm_rk2_128.npz` `stable_N128_L1` (AthenaK jobs 31167512); ppmx: `luna-reference-solutions/athenak/jeans_wave/a7_ppmx_rk4_128.npz` `stable_N128_L1` (AthenaK jobs 31167513).
 - A7 unstable: AthenaK multigrid self-gravity (upstream c5a0d7f, binary build_gpu_lunaic_mg), CFL 0.3 (PLM + RK2 at 0.4 grows a 3D instability by 128); at LUNA's dt (CFL 0.8/3, `a7eqdt_*`) AthenaK PLM gives 0.00117, PPMX 0.000653. Sources: minmod: `luna_tests/a07_a08_ak/luna_a7.json` `hllc-minmod_unstable_N128.L1` (job 31167105); mc: `luna_tests/a07_a08_ak/luna_a7.json` `hllc-mc_unstable_N128.L1` (job 31167105); vl: `luna_tests/a07_a08_ak/luna_a7.json` `hllc-vl_unstable_N128.L1` (job 31167105); plm: `luna-reference-solutions/athenak/jeans_wave/a7_plm_rk2_128.npz` `unstable_N128_L1` (AthenaK jobs 31167512); ppmx: `luna-reference-solutions/athenak/jeans_wave/a7_ppmx_rk4_128.npz` `unstable_N128_L1` (AthenaK jobs 31167513).
 - A8: Not a scheme-accuracy row: AthenaK couples gravity to the energy through the mass fluxes (Mullen, Hanawa & Gammie 2020), LUNA by a cell-centred kick; floors 1e-8, CFL 0.3. Left out of the figure (MC / PLM 6.5e4 would set its log axis). Sources: minmod: `luna_tests/a07_a08_ak/luna_a8_all.json` `hllc-minmod_N256.dE_t3` (job 31167760); mc: `luna_tests/a07_a08_ak/luna_a8_all.json` `hllc-mc_N256.dE_t3` (job 31167760); vl: `luna_tests/a07_a08_ak/luna_a8_all.json` `hllc-vl_N256.dE_t3` (job 31167760); plm: `luna-reference-solutions/athenak/evrard/a8_plm_rk2_256.npz` `N256_dE_t3` (AthenaK jobs 31167525, 31167787, 31167791); ppmx: `luna-reference-solutions/athenak/evrard/a8_ppmx_rk4_256.npz` `N256_dE_t3` (AthenaK jobs 31167526, 31167790, 31168615).
@@ -1158,7 +1158,7 @@ option in `tools/run_tests.py` would replace the runner.
 - Full tier on the GPU (`python tools/run_tests.py --tier full --update-costs`), with `LUNA_DATA` set
   (chemistry) and AMUSE installed (coupling). 59 of 192 test files have no measured cost in
   `tests/tiers.json`: they run in the full and slow tiers but never in the fast
-  tier (`UNKNOWN_COST = 1e9`, `tools/run_tests.py:47`), cheap guards such as `test_halo_local`
+  tier (`UNKNOWN_COST = 1e9`, `tools/run_tests.py:48`), cheap guards such as `test_halo_local`
   included. Copy the re-timed costs from `tests/.costs.local.json` into `tests/tiers.json`.
 - Re-measure the GPU ladders at powers of 2 with L2, HLL and conservation: `test_toro_1d_gpu`
   (800/1600/3200 -> 1024/2048/4096), `test_sod_3d_directions_gpu`, `test_smooth_ladder_gpu`.
@@ -1371,7 +1371,7 @@ cooling_stratified.md`; checked items marked):
   stable decay q = 10 (N 16-128): 1.0e-2, 6.0e-3, 3.1e-3, 1.6e-3; angle (1, 2) q = 10 (N 32-128): 1.6e-3, 1.0e-3,
   5.9e-4; MC / van Leer at q = 10 within 15 % of minmod. The error is the time split: at equilibrium t_cool =
   T / |dT/dt| is infinite, so each cooling half-step is ONE forward-Euler step of dt / 2 whatever `cooling_dt_frac`
-  (`src/luna/sources/cooling.py:274-279`). N = 64, CFL 0.8 -> 0.05: q = 0.3 (dt / tau 0.25 -> 0.016) 1.1e-2 -> 2.9e-4
+  (`src/luna/sources/cooling.py:279-284`). N = 64, CFL 0.8 -> 0.05: q = 0.3 (dt / tau 0.25 -> 0.016) 1.1e-2 -> 2.9e-4
   (order 1.28 in dt), q = 10 1.1e-3 -> 1.3e-5 (CFL 0.8 -> 0.1, order 2.07); the isochoric mode (q = 0.03, s =
   -0.590, decays at alpha / tau) 4.1e-2, 2.2e-2, 1.1e-2, 5.8e-3 at dt / tau 0.32 -> 0.04 (order 0.95). At fixed
   dt / tau ~ 1e-3 the spatial residual is -2.6e-3, -4.4e-4, +1.3e-5, +1.1e-4 at N = 16-128 (sign change). Teeth:
@@ -1388,14 +1388,14 @@ Open decisions:
 - Remove the duplicated sound ladders now covered by A1 (`test_hydro_accuracy_smooth.py`,
   `test_regressions.py`).
 - Production default limiter: minmod (LIMITER 0) is far behind MC on every smooth test (LW smooth 30x).
-- `gravity_precision` is silently ignored for proper runs (`src/luna/setup/cosmo_common.py:50`): refuse the
+- `gravity_precision` is silently ignored for proper runs (`src/luna/setup/cosmo_common.py:52`): refuse the
   combination instead (standing rule: refuse, don't fall back).
 - The joint verification table (35 claims, final section of the catalogue) still needs both checks.
 
 Sinks and collapse:
 - LUNA has no Bondi accretion mode: `ACCRETION_MODES = ("threshold", "federrath")`
-  (`src/luna/species/sinks.py:21`), "bondi" is refused (`tests/test_sink_flash_rules.py:367`); sinks
-  start inactive (`sinks.py:102-106`), so no sink can be placed at t = 0; eps = r_acc = 2 dx by
+  (`src/luna/species/sinks.py:23`), "bondi" is refused (`tests/test_sink_flash_rules.py:404`); sinks
+  start inactive (`sinks.py:125-132`), so no sink can be placed at t = 0; eps = r_acc = 2 dx by
   default (`:63-64`). Bondi and Shu tests need a pre-placed sink (an IC or init option) first.
 - Bondi (1952): lambda(gamma) from Bondi's Table I (isothermal e^1.5/4 = 1.12042; 4/3 0.707, 1.4
   0.625, 1.5 0.500, 5/3 0.250); Krumholz, McKee & Klein 2004 Table 1 gives Mdot errors vs r_B/dx

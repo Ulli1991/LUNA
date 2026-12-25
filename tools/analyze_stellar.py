@@ -23,7 +23,9 @@ def analyze(initial_path, paths, report_path, profiles_path):
     cfg.validate()
     if cfg.geometry != "spherical" or not cfg.gravity or cfg.neutrinos != "none":
         raise ValueError("budgets require spherical self-gravity without neutrino losses")
-    state, temperature, time, steps, initial_diagnostics = read_checkpoint(initial_path, cfg, table_hash)
+    state, temperature, time, steps, initial_diagnostics = read_checkpoint(
+        initial_path, cfg, table_hash
+    )
     if time != 0 or steps != 0:
         raise ValueError("initial checkpoint must precede all evolution")
     initial, _ = measure(state, temperature, cfg.length / cfg.cells)
@@ -62,10 +64,16 @@ def analyze(initial_path, paths, report_path, profiles_path):
             report["budget_checks_passed"] &= (
                 budget["mass_budget_error"] < 2e-12 and budget["energy_budget_error"] < 1e-9
             )
-            report["runs"].append(dict(
-                checkpoint=str(path), time_s=time, steps=steps, **current, **budget,
-                controller=diagnostics,
-            ))
+            report["runs"].append(
+                dict(
+                    checkpoint=str(path),
+                    time_s=time,
+                    steps=steps,
+                    **current,
+                    **budget,
+                    controller=diagnostics,
+                )
+            )
             group = profiles.create_group(f"step_{steps:08d}")
             group.attrs["time_s"] = time
             group.attrs["checkpoint"] = str(path)
@@ -85,6 +93,12 @@ if __name__ == "__main__":
     parser.add_argument("--profiles", type=Path, required=True)
     args = parser.parse_args()
     result = analyze(args.initial, args.checkpoints, args.report, args.profiles)
-    print(json.dumps(dict(checkpoints=len(result["runs"]),
-                          final_time_s=result["runs"][-1]["time_s"],
-                          budget_checks_passed=result["budget_checks_passed"])))
+    print(
+        json.dumps(
+            dict(
+                checkpoints=len(result["runs"]),
+                final_time_s=result["runs"][-1]["time_s"],
+                budget_checks_passed=result["budget_checks_passed"],
+            )
+        )
+    )

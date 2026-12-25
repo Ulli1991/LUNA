@@ -16,6 +16,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Pulsating-Polytrope-3D's parameters, cfg.problem."""
+
     n: float = 1.5
     rho_c: float = 1.0
     R: float = 1.0
@@ -42,7 +43,9 @@ def pulsating_polytrope_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     K_polytrope = 4.0 * np.pi * G * r_n * r_n * rho_c ** (1.0 - 1.0 / n) / (n + 1.0)
     rho_amb = rho_amb_cfg if rho_amb_cfg > 0.0 else 1.0e-3 * rho_c
 
-    dx = Lx / Nx; dy = Ly / Ny; dz = Lz / Nz
+    dx = Lx / Nx
+    dy = Ly / Ny
+    dz = Lz / Nz
     cx, cy, cz = 0.5 * Lx, 0.5 * Ly, 0.5 * Lz
     xs, xe = local_range(Nx, x_slice)
     ys, ye = local_range(Ny, y_slice)
@@ -56,7 +59,7 @@ def pulsating_polytrope_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
 
     xi = r / r_n
     theta = np.interp(xi, xi_grid, theta_grid, left=1.0, right=0.0)
-    rho_poly = rho_c * theta ** n
+    rho_poly = rho_c * theta**n
     # floor at the ambient so ρ meets it smoothly at the surface
     rho = np.maximum(rho_poly, rho_amb)
     P = K_polytrope * rho ** (1.0 + 1.0 / n)
@@ -69,8 +72,11 @@ def pulsating_polytrope_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     vy = v_r * Y * inv_r
     vz = v_r * Z * inv_r
 
-    rho = jnp.asarray(rho); P = jnp.asarray(P)
-    vx = jnp.asarray(vx); vy = jnp.asarray(vy); vz = jnp.asarray(vz)
+    rho = jnp.asarray(rho)
+    P = jnp.asarray(P)
+    vx = jnp.asarray(vx)
+    vy = jnp.asarray(vy)
+    vz = jnp.asarray(vz)
     E = P / (gamma - 1.0) + 0.5 * rho * (vx * vx + vy * vy + vz * vz)
 
     return jnp.stack([rho, rho * vx, rho * vy, rho * vz, E])

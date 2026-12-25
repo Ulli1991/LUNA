@@ -14,6 +14,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Maclaurin-Spheroid-3D's parameters, cfg.problem."""
+
     e: float = 0.5
     a: float = 1.0
     rho: float = 1.0
@@ -26,7 +27,7 @@ def _maclaurin_omega2(e, G, rho):
         return 0.0
     e2 = e * e
     s = np.sqrt(1.0 - e2)
-    term1 = (2.0 * s / e ** 3) * (3.0 - 2.0 * e2) * np.arcsin(e)
+    term1 = (2.0 * s / e**3) * (3.0 - 2.0 * e2) * np.arcsin(e)
     term2 = 6.0 * (1.0 - e2) / e2
     return np.pi * G * rho * (term1 - term2)
 
@@ -51,7 +52,9 @@ def maclaurin_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     # P_c = π G ρ² a² with f(e) = 1: a practical choice, not the exact HSE value
     P_c = np.pi * G * rho_inside * rho_inside * a * a
 
-    dx = Lx / Nx; dy = Ly / Ny; dz = Lz / Nz
+    dx = Lx / Nx
+    dy = Ly / Ny
+    dz = Lz / Nz
     cx, cy, cz = 0.5 * Lx, 0.5 * Ly, 0.5 * Lz
     xs, xe = local_range(Nx, x_slice)
     ys, ye = local_range(Ny, y_slice)
@@ -82,8 +85,11 @@ def maclaurin_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     vy = omega * X * smooth
     vz = np.zeros_like(rho)
 
-    rho = jnp.asarray(rho); P = jnp.asarray(P)
-    vx = jnp.asarray(vx); vy = jnp.asarray(vy); vz = jnp.asarray(vz)
+    rho = jnp.asarray(rho)
+    P = jnp.asarray(P)
+    vx = jnp.asarray(vx)
+    vy = jnp.asarray(vy)
+    vz = jnp.asarray(vz)
     E = P / (gamma - 1.0) + 0.5 * rho * (vx * vx + vy * vy + vz * vz)
 
     return jnp.stack([rho, rho * vx, rho * vy, rho * vz, E])

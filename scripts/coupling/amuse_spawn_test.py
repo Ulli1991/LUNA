@@ -1,4 +1,5 @@
 """AMUSE spawn smoke test: start the LUNA worker over sockets and round-trip calls."""
+
 import os
 import sys
 
@@ -16,8 +17,19 @@ def main():
 
     # --- configure a small 3D box ---
     N = 8
-    for k, v in dict(SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N, Lx=1.0, Ly=1.0, Lz=1.0,
-                     gamma=1.4, ORDER=1, LIMITER=1, BOUNDARY=0).items():
+    for k, v in dict(
+        SPATIAL_DIMENSION=3,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        gamma=1.4,
+        ORDER=1,
+        LIMITER=1,
+        BOUNDARY=0,
+    ).items():
         code.set_config_value(k, float(v))
     print(">> config set", flush=True)
 
@@ -30,19 +42,32 @@ def main():
 
     # --- full-grid index lists ---
     import numpy as np
+
     ii, jj, kk = np.meshgrid(np.arange(N), np.arange(N), np.arange(N), indexing="ij")
-    i = ii.ravel(); j = jj.ravel(); k = kk.ravel()
+    i = ii.ravel()
+    j = jj.ravel()
+    k = kk.ravel()
     ig = np.zeros_like(i)
     rho = np.ones_like(i, dtype=float)
     zero = np.zeros_like(rho)
-    eint = np.full_like(rho, 1.0 / (1.4 - 1.0))   # P = 1
+    eint = np.full_like(rho, 1.0 / (1.4 - 1.0))  # P = 1
 
     # --- set/get grid state round-trip through AMUSE marshalling ---
-    print(">> set_grid_state rc:", code.set_grid_state(i, j, k, ig, rho, zero, zero, zero, eint), flush=True)
+    print(
+        ">> set_grid_state rc:",
+        code.set_grid_state(i, j, k, ig, rho, zero, zero, zero, eint),
+        flush=True,
+    )
     g_rho, g_mx, g_my, g_mz, g_eint, rc = code.get_grid_state(i, j, k, ig)
-    print(">> get_grid_state rc:", rc,
-          "| rho==1?", np.allclose(g_rho, 1.0),
-          "| eint matches?", np.allclose(g_eint, 1.0 / (1.4 - 1.0)), flush=True)
+    print(
+        ">> get_grid_state rc:",
+        rc,
+        "| rho==1?",
+        np.allclose(g_rho, 1.0),
+        "| eint matches?",
+        np.allclose(g_eint, 1.0 / (1.4 - 1.0)),
+        flush=True,
+    )
 
     print(">> get_time:", code.get_time(), flush=True)
     print(">> evolve_model(0.02) rc:", code.evolve_model(0.02), flush=True)
@@ -66,8 +91,16 @@ def main():
     g = code.get_gravity_at_point([0.0, 0.0], [0.4, 0.6], [0.5, 0.5], [0.5, 0.5])
     ax = _v(g, "ax")
     print(">> get_gravity_at_point ax:", ax, "| finite:", bool(np.all(np.isfinite(ax))), flush=True)
-    print(">> apply_particle_gravity_on_gas rc:", code.apply_particle_gravity_on_gas(0.001), flush=True)
-    print(">> apply_gas_gravity_on_particles rc:", code.apply_gas_gravity_on_particles(0.001), flush=True)
+    print(
+        ">> apply_particle_gravity_on_gas rc:",
+        code.apply_particle_gravity_on_gas(0.001),
+        flush=True,
+    )
+    print(
+        ">> apply_gas_gravity_on_particles rc:",
+        code.apply_gas_gravity_on_particles(0.001),
+        flush=True,
+    )
 
     print(">> cleanup_code rc:", code.cleanup_code(), flush=True)
     code.stop()

@@ -1,5 +1,6 @@
 """Kelvin-Helmholtz linear growth: the exact compressible eigenmode of the layer (luna.hydro.exact_kh_linear.linear_mode),
 seeded small, against its exact growth: v_y norms at T and the growth rate, with orders."""
+
 import functools
 
 import numpy as np
@@ -8,25 +9,38 @@ import pytest
 from tests._helpers import accuracy_cfg, check, evolve, gpu_only
 
 TIMES = np.arange(0.0, 4.01, 0.25)
-AMP = 1e-6                          # max |v_y| of the seed; 1e-7 and +-AMP agree to 4 digits
+AMP = 1e-6  # max |v_y| of the seed; 1e-7 and +-AMP agree to 4 digits
 NS, NS_GPU = (32, 64), (64, 128, 256)
 NAMES = ("L1", "L2", "Linf", "sigma")
 # {N: bound}, 1.3x measured, orders -0.1 .. +0.3: (v_y - exact) / (AMP e^{sigma T}) and |sigma_fit / sigma - 1|
-BOUNDS = dict(L1={32: 0.23, 64: 0.057}, L1_order=(1.91, 2.31),
-    L2={32: 0.3, 64: 0.076}, L2_order=(1.86, 2.26),
-    Linf={32: 0.75, 64: 0.25}, Linf_order=(1.52, 1.92),
-    sigma={32: 0.22, 64: 0.04}, sigma_order=(2.35, 2.75))
+BOUNDS = dict(
+    L1={32: 0.23, 64: 0.057},
+    L1_order=(1.91, 2.31),
+    L2={32: 0.3, 64: 0.076},
+    L2_order=(1.86, 2.26),
+    Linf={32: 0.75, 64: 0.25},
+    Linf_order=(1.52, 1.92),
+    sigma={32: 0.22, 64: 0.04},
+    sigma_order=(2.35, 2.75),
+)
 # L1 0.174, 0.0433; 2.01 | L2 0.227, 0.0582; 1.96 | Linf 0.572, 0.186; 1.62 | sigma 0.164, 0.03; 2.45
-BOUNDS_GPU = dict(L1={64: 0.057, 128: 0.013, 256: 0.0031}, L1_order=(2.01, 2.41),
-    L2={64: 0.076, 128: 0.017, 256: 0.0041}, L2_order=(2.01, 2.41),
-    Linf={64: 0.25, 128: 0.058, 256: 0.016}, Linf_order=(1.90, 2.30),
-    sigma={64: 0.04, 128: 0.0081, 256: 0.002}, sigma_order=(2.08, 2.48))
+BOUNDS_GPU = dict(
+    L1={64: 0.057, 128: 0.013, 256: 0.0031},
+    L1_order=(2.01, 2.41),
+    L2={64: 0.076, 128: 0.017, 256: 0.0041},
+    L2_order=(2.01, 2.41),
+    Linf={64: 0.25, 128: 0.058, 256: 0.016},
+    Linf_order=(1.90, 2.30),
+    sigma={64: 0.04, 128: 0.0081, 256: 0.002},
+    sigma_order=(2.08, 2.48),
+)
 # L1 0.0433, 0.00958, 0.00232; 2.11 | L2 0.0582, 0.0128, 0.00314; 2.11 | Linf 0.186, 0.0445, 0.0117; 2.00 | sigma 0.03, 0.00618, 0.00146; 2.18
 
 
 @functools.lru_cache(maxsize=None)
 def mode():
     from luna.hydro.exact_kh_linear import geometry, linear_mode
+
     g = geometry()
     return g, *linear_mode(g)
 
@@ -34,20 +48,26 @@ def mode():
 def seeded(nx, amp):
     """Conserved U on nx x 2nx: the layer plus amp times the eigenmode, both as the test grid sees them."""
     from luna.hydro.exact_kh_linear import cell_average_y, profile
+
     g, s, q, _ = mode()
     ny = 2 * nx
     x = (np.arange(nx) + 0.5) * g["Lx"] / nx
     y = (np.arange(ny) + 0.5) * g["Ly"] / ny
-    ex = np.exp(1j * g["k"] * x) * np.sinc(g["k"] * g["Lx"] / nx / (2 * np.pi))   # cell average of e^{ikx}
-    up, vp, pp = (amp * np.real(ex[:, None] * cell_average_y(q[i], g["Ly"], ny)[None, :]) for i in range(3))
+    ex = np.exp(1j * g["k"] * x) * np.sinc(
+        g["k"] * g["Lx"] / nx / (2 * np.pi)
+    )  # cell average of e^{ikx}
+    up, vp, pp = (
+        amp * np.real(ex[:, None] * cell_average_y(q[i], g["Ly"], ny)[None, :]) for i in range(3)
+    )
     u = profile(y, g["Ly"], g["d"], g["dU"])[None, :] + up
-    rho, p = g["rho"] + pp / g["cs"] ** 2, g["p"] + pp                          # isentropic: rho' = p' / cs^2
+    rho, p = g["rho"] + pp / g["cs"] ** 2, g["p"] + pp  # isentropic: rho' = p' / cs^2
     return np.stack([rho, rho * u, rho * vp, p / (g["gamma"] - 1) + 0.5 * rho * (u * u + vp * vp)])
 
 
 def exact_v(nx, t):
     """The cell-averaged v_y of the unit mode at t."""
     from luna.hydro.exact_kh_linear import cell_average_y
+
     g, s, q, _ = mode()
     x = (np.arange(nx) + 0.5) * g["Lx"] / nx
     ex = np.exp(1j * g["k"] * x) * np.sinc(g["k"] * g["Lx"] / nx / (2 * np.pi))
@@ -60,15 +80,29 @@ def errors(nx, amp=AMP, frac=1.0, order=1):
     |sigma_fit / sigma - 1| from ln |v_y mode| over the run."""
     g, s, _, _ = mode()
     times = TIMES * frac
-    cfg = accuracy_cfg(test_problem="Kelvin-Helmholtz", SPATIAL_DIMENSION=2, Nx=nx, Ny=2 * nx,
-                       Lx=g["Lx"], Ly=g["Ly"], BOUNDARY=0, gamma=g["gamma"], ORDER=order)
+    cfg = accuracy_cfg(
+        test_problem="Kelvin-Helmholtz",
+        SPATIAL_DIMENSION=2,
+        Nx=nx,
+        Ny=2 * nx,
+        Lx=g["Lx"],
+        Ly=g["Ly"],
+        BOUNDARY=0,
+        gamma=g["gamma"],
+        ORDER=order,
+    )
     states, _ = evolve(cfg, seeded(nx, amp), times)
     v = [U[2] / U[0] for U in states]
     a = np.array([np.sqrt(np.sum(np.abs(np.fft.rfft(w, axis=0)[1]) ** 2)) for w in v])
     sigma = np.polyfit(times, np.log(a), 1)[0]
     T = TIMES[-1]
     e = (v[-1] - amp * exact_v(nx, T)) / (amp * np.exp(s.real * T))
-    return float(np.abs(e).mean()), float(np.sqrt((e * e).mean())), float(np.abs(e).max()), abs(sigma / s.real - 1)
+    return (
+        float(np.abs(e).mean()),
+        float(np.sqrt((e * e).mean())),
+        float(np.abs(e).max()),
+        abs(sigma / s.real - 1),
+    )
 
 
 def gate(ns, b):

@@ -1,6 +1,7 @@
 """DM-only restart, part A (blocks loop through main.run): the growth test's
 growing mode with a checkpoint every 10 steps; keep the checkpoints and the
 final sorted particle x for part B (its own process). GPU test."""
+
 import glob
 import os
 import shutil
@@ -26,12 +27,25 @@ def dm_run(out, ic, **kw):
     from luna import main
     from luna.template_config import Config
     from test_cosmo_dm_growth import A_END, NP
-    cfg = replace(Config(), run="dm", CosmologicalIntegration=True, music_ic_path=ic,
-                  Nx=NP, a_end=A_END, dloga_max=0.02, output_dir=out,
-                  clear_output_dir=True, PLOT_AFTER_SIM=False,
-                  decomposition="blocks", checkpoint_dir=CK, **kw)
+
+    cfg = replace(
+        Config(),
+        run="dm",
+        CosmologicalIntegration=True,
+        music_ic_path=ic,
+        Nx=NP,
+        a_end=A_END,
+        dloga_max=0.02,
+        output_dir=out,
+        clear_output_dir=True,
+        PLOT_AFTER_SIM=False,
+        decomposition="blocks",
+        checkpoint_dir=CK,
+        **kw,
+    )
     main.run(cfg)
     import h5py
+
     snap = sorted(glob.glob(os.path.join(out, "snap_a*.hdf5")))[-1]
     with h5py.File(snap, "r") as f:
         a_f = float(f["Header"].attrs["Time"])
@@ -43,6 +57,7 @@ def test_dm_blocks_run_with_checkpoints(tmp_path):
     if jax.device_count() < 2:
         pytest.skip("needs >=2 devices")
     from test_cosmo_dm_growth import _growing_mode_ic
+
     shutil.rmtree(CK, ignore_errors=True)
     os.makedirs(CK, exist_ok=True)
     ic = os.path.join(CK, "ic.hdf5")

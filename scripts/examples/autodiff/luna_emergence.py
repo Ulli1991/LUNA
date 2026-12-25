@@ -8,6 +8,7 @@ The hydro step is the production one; the IC and loop are built here.
     python -m scripts.examples.autodiff.blast_emergence_run nx=256 n_steps=300 n_iter=200
     python -m scripts.examples.autodiff.turb_emergence_run nx=256 nc=32 mach=3 movie=frames/
 """
+
 import os
 import time
 
@@ -22,15 +23,27 @@ def _render_text_target(Nx, text, lo, hi):
     """Render `text` to an Nx x Nx target field (hi on the glyphs, lo elsewhere)
     -- the late-time morphology the forward run is optimized to form."""
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from jax.image import resize as jresize
+
     fig = plt.figure(figsize=(4, 4), dpi=100)
     fig.patch.set_facecolor("black")
-    ax = fig.add_axes([0, 0, 1, 1]); ax.set_facecolor("black"); ax.axis("off")
-    ax.text(0.5, 0.5, text, ha="center", va="center", color="white",
-            fontsize=260.0 / max(1, len(text)), fontweight="bold",
-            transform=ax.transAxes)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_facecolor("black")
+    ax.axis("off")
+    ax.text(
+        0.5,
+        0.5,
+        text,
+        ha="center",
+        va="center",
+        color="white",
+        fontsize=260.0 / max(1, len(text)),
+        fontweight="bold",
+        transform=ax.transAxes,
+    )
     fig.canvas.draw()
     buf = np.asarray(fig.canvas.buffer_rgba())[..., 0].astype(np.float64) / 255.0
     plt.close(fig)
@@ -45,20 +58,43 @@ def _render_image_target(Nx, path, lo, hi):
     an image file is read as grayscale. Used for the 'emerge from explosions'
     demo with an arbitrary picture instead of a rendered word."""
     from jax.image import resize as jresize
+
     if str(path).endswith(".npy"):
         img = np.load(path).astype(np.float64)
     else:
         from PIL import Image
+
         img = np.asarray(Image.open(path).convert("L"), np.float64) / 255.0
     img = np.asarray(jresize(jnp.asarray(img), (Nx, Nx), method="linear"))
     img = np.clip(img, 0.0, 1.0)
     return lo + (hi - lo) * img
 
 
-def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", seeds=0,
-         emax=50.0, contrast=4.0, match="e", cfl=0.25, lr=0.2, nc=32, mach=3.0,
-         n_iter=100, movie="", movie_every=2, movie_nframe=240, ckpt="", hostloop=False,
-         maxit_per_proc=2):
+def task(
+    init,
+    cfg,
+    physics,
+    is_main,
+    *,
+    driver="blast",
+    target="",
+    image="",
+    seeds=0,
+    emax=50.0,
+    contrast=4.0,
+    match="e",
+    cfl=0.25,
+    lr=0.2,
+    nc=32,
+    mach=3.0,
+    n_iter=100,
+    movie="",
+    movie_every=2,
+    movie_nframe=240,
+    ckpt="",
+    hostloop=False,
+    maxit_per_proc=2,
+):
     """Optimise the IC field so the late-time field forms the target.
 
     driver: "blast" or "turbulence". target: the word (default: the image's
@@ -110,13 +146,16 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
         if n_seeds > 0:
             ys = rng.randint(0, Nx, n_seeds)
             xs = rng.randint(0, Nx, n_seeds)
-            theta0[ys, xs] = 3.0                       # e_of(3) -> ~e_max hot site
+            theta0[ys, xs] = 3.0  # e_of(3) -> ~e_max hot site
         theta0 = jnp.asarray(theta0)
         nparams = Nx * Nx
 
         def first_panel(theta):
-            return (np.log10(np.maximum(np.asarray(e_of(theta)), 1e-30)),
-                    "optimized e(x,0)", "inferno")
+            return (
+                np.log10(np.maximum(np.asarray(e_of(theta)), 1e-30)),
+                "optimized e(x,0)",
+                "inferno",
+            )
 
     elif driver == "turbulence":
         # free band-limited velocity v(x,0) (coarse control grid upsampled,
@@ -124,7 +163,7 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
         Nc = int(nc)
         cs2 = 1.0
         v_max = float(mach) * float(np.sqrt(cs2))
-        dt = cfl * dx / float(np.sqrt(gamma * cs2 + v_max ** 2))
+        dt = cfl * dx / float(np.sqrt(gamma * cs2 + v_max**2))
 
         def v_of(theta):
             vx = jax.image.resize(theta[0], (Nx, Nx), method="linear")
@@ -134,11 +173,11 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
         def build_from_theta(theta):
             vx, vy = v_of(theta)
             rho = jnp.full((Nx, Nx), rho0)
-            E = cs2 * rho0 / (gamma - 1.0) + 0.5 * rho0 * (vx ** 2 + vy ** 2)
+            E = cs2 * rho0 / (gamma - 1.0) + 0.5 * rho0 * (vx**2 + vy**2)
             return jnp.stack([rho, rho0 * vx, rho0 * vy, E], axis=0)
 
         def body(U, _):
-            U = step_fn(U, dt)                                  # + isothermal thermostat
+            U = step_fn(U, dt)  # + isothermal thermostat
             ke = 0.5 * (U[1] ** 2 + U[2] ** 2) / U[0]
             return U.at[-1].set(cs2 * U[0] / (gamma - 1.0) + ke), None
 
@@ -150,7 +189,7 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
 
         def first_panel(theta):
             vx, vy = v_of(theta)
-            return np.asarray(jnp.sqrt(vx ** 2 + vy ** 2)), "optimized v(x,0)", "cividis"
+            return np.asarray(jnp.sqrt(vx**2 + vy**2)), "optimized v(x,0)", "cividis"
     else:
         raise NotImplementedError(f"luna_emergence driver '{driver}' unknown")
 
@@ -177,8 +216,11 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
 
     theta = theta0
     if is_main:
-        print(f"  luna_emergence[{driver}]: Nx={Nx} ({nparams} free params), "
-              f"n_steps={n_steps}, n_iter={n_iter}, target='{text}'", flush=True)
+        print(
+            f"  luna_emergence[{driver}]: Nx={Nx} ({nparams} free params), "
+            f"n_steps={n_steps}, n_iter={n_iter}, target='{text}'",
+            flush=True,
+        )
     loss_grad = jax.jit(jax.value_and_grad(loss))
     # movie: (a) the optimized final state every movie_every iterations (the
     # "learning" sequence) and (b) a dense replay of the optimized IC (the
@@ -189,8 +231,7 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
     # remat'd simulate as a second forward-only executable next to loss_grad
     # segfaults ROCm XLA (target.npy+opt_00000 then SIGSEGV); remat buys
     # nothing without a reverse pass anyway.
-    sim_jit = jax.jit(lambda th: jax.lax.scan(
-        body, build_from_theta(th), None, length=n_steps)[0])
+    sim_jit = jax.jit(lambda th: jax.lax.scan(body, build_from_theta(th), None, length=n_steps)[0])
     if movie_dir and is_main:
         os.makedirs(movie_dir, exist_ok=True)
         np.save(f"{movie_dir}/target.npy", tgt_np)
@@ -216,11 +257,14 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
         return (th, m_, v_), (L_, th)
 
     if not hostloop:
+
         @jax.jit
         def optimize(th0):
             return jax.lax.scan(
-                adam_body, (th0, jnp.zeros_like(th0), jnp.zeros_like(th0)),
-                jnp.arange(n_iter, dtype=th0.dtype))
+                adam_body,
+                (th0, jnp.zeros_like(th0), jnp.zeros_like(th0)),
+                jnp.arange(n_iter, dtype=th0.dtype),
+            )
 
         (theta, _, _), (Ls, thetas) = optimize(theta)
         jax.block_until_ready(theta)
@@ -229,40 +273,52 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
                 print(f"    it {it:4d}  L={float(Ls[it]):.3e}", flush=True)
         if movie_dir and is_main:
             for it in range(0, n_iter, movie_every):
-                np.save(f"{movie_dir}/opt_{it:05d}.npy",
-                        np.asarray(observe(sim_jit(thetas[it])),
-                                   dtype=np.float32))
+                np.save(
+                    f"{movie_dir}/opt_{it:05d}.npy",
+                    np.asarray(observe(sim_jit(thetas[it])), dtype=np.float32),
+                )
     else:
         # HOST-LOOP FALLBACK for the ROCm 3rd-invocation deadlock: run at
         # most maxit_per_proc iterations (default 2 -- the proven
         # per-process budget), checkpoint ONCE at the end (per-iteration
         # ckpt syncs move the deadlock one call earlier), and let a driver
         # loop restart the process until n_iter is reached.
-        m = jnp.zeros_like(theta); v = jnp.zeros_like(theta)
+        m = jnp.zeros_like(theta)
+        v = jnp.zeros_like(theta)
         it0 = 0
         if ckpt and os.path.exists(ckpt):
             z = np.load(ckpt)
-            theta = jnp.asarray(z["theta"]); m = jnp.asarray(z["m"])
-            v = jnp.asarray(z["v"]); it0 = int(z["it"])
+            theta = jnp.asarray(z["theta"])
+            m = jnp.asarray(z["m"])
+            v = jnp.asarray(z["v"])
+            it0 = int(z["it"])
             if is_main:
                 print(f"  resumed from {ckpt} at it {it0}", flush=True)
         it_end = min(n_iter, it0 + int(maxit_per_proc))
         for it in range(it0, it_end):
             if movie_dir and is_main and it % movie_every == 0:
-                np.save(f"{movie_dir}/opt_{it:05d}.npy",
-                        np.asarray(observe(sim_jit(theta)), dtype=np.float32))
+                np.save(
+                    f"{movie_dir}/opt_{it:05d}.npy",
+                    np.asarray(observe(sim_jit(theta)), dtype=np.float32),
+                )
             L_, g = loss_grad(theta)
             m = 0.9 * m + 0.1 * g
             v = 0.999 * v + 0.001 * g * g
-            bc1 = 1 - 0.9 ** (it + 1); bc2 = 1 - 0.999 ** (it + 1)
+            bc1 = 1 - 0.9 ** (it + 1)
+            bc2 = 1 - 0.999 ** (it + 1)
             theta = theta - lr * (m / bc1) / (jnp.sqrt(v / bc2) + 1e-8)
             if is_main:
                 print(f"    it {it:4d}  L={float(L_):.3e}", flush=True)
         if ckpt and is_main:
-            np.savez(ckpt + ".tmp.npz", theta=np.asarray(theta),
-                     m=np.asarray(m), v=np.asarray(v), it=it_end)
+            np.savez(
+                ckpt + ".tmp.npz",
+                theta=np.asarray(theta),
+                m=np.asarray(m),
+                v=np.asarray(v),
+                it=it_end,
+            )
             os.replace(ckpt + ".tmp.npz", ckpt)
-        if it_end < n_iter:            # driver loop restarts us; skip movie
+        if it_end < n_iter:  # driver loop restarts us; skip movie
             if is_main:
                 print(f"  chunk done at it {it_end}/{n_iter}", flush=True)
             return {"loss": float(L_) if is_main else None, "driver": driver}
@@ -270,20 +326,17 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
         np.save(f"{movie_dir}/theta_final.npy", np.asarray(theta))
         stride = max(1, n_steps // int(movie_nframe))
         U = build_from_theta(theta)
-        np.save(f"{movie_dir}/replay_00000.npy",
-                np.asarray(observe(U), dtype=np.float32))
-        replay_chunk = jax.jit(lambda U: jax.lax.scan(body, U, None,
-                                                      length=stride)[0])
+        np.save(f"{movie_dir}/replay_00000.npy", np.asarray(observe(U), dtype=np.float32))
+        replay_chunk = jax.jit(lambda U: jax.lax.scan(body, U, None, length=stride)[0])
         for ns in range(stride, n_steps + 1, stride):
             U = replay_chunk(U)
-            np.save(f"{movie_dir}/replay_{ns:05d}.npy",
-                    np.asarray(observe(U), dtype=np.float32))
+            np.save(f"{movie_dir}/replay_{ns:05d}.npy", np.asarray(observe(U), dtype=np.float32))
         print(f"  movie frames -> {movie_dir} (stride {stride})", flush=True)
     if not is_main:
         return {"loss": None, "driver": driver}
-    print(f"  done ({time.time()-t0:.0f}s)", flush=True)
+    print(f"  done ({time.time() - t0:.0f}s)", flush=True)
 
-    fracs = [0.0, 0.12, 0.30, 0.55, 1.0]          # time montage of the optimized IC
+    fracs = [0.0, 0.12, 0.30, 0.55, 1.0]  # time montage of the optimized IC
     panel0, panel0_lab, panel0_cmap = first_panel(theta)
     frames = []
     for f in fracs:
@@ -292,6 +345,5 @@ def task(init, cfg, physics, is_main, *, driver="blast", target="", image="", se
         if ns > 0:
             U, _ = jax.lax.scan(body, U, None, length=ns)
         frames.append(np.asarray(observe(U)))
-    save_emergence_montage(panel0, panel0_lab, panel0_cmap, frames, fracs,
-                            tgt_np, Nx, text, driver)
+    save_emergence_montage(panel0, panel0_lab, panel0_cmap, frames, fracs, tgt_np, Nx, text, driver)
     return {"loss": float(loss(theta)), "Nx": Nx, "driver": driver}

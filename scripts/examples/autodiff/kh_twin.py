@@ -16,6 +16,7 @@ Delta V; the observation is the velocity field at T = 20 t_g (t_g = delta / Delt
 luna-cpp's hand-written derivatives run the same problem (its scripts/examples/kh_twin.py); pass its dt and steps to match.
 Parameters: nx, steps, dt (0: Courant 0.4 at the largest signal speed), starts, maxiter, limiter, out.
 """
+
 import sys
 import time
 
@@ -41,14 +42,14 @@ def fields(nx):
     c = (np.arange(nx) + 0.5) / nx
     x, y = np.meshgrid(c, c, indexing="ij")
     vx = 0.5 * DV * (np.tanh((y - 0.5) / DELTA) - np.tanh((y - 1.0) / DELTA) - np.tanh(y / DELTA))
-    env = np.exp(-((y - 0.5) / W) ** 2)
+    env = np.exp(-(((y - 0.5) / W) ** 2))
     B = np.array([f(2 * np.pi * k * x) * env for k in KS for f in (np.cos, np.sin)])
     return jnp.asarray(vx), jnp.asarray(B)
 
 
 def truth(seed=0):
     p = np.random.default_rng(1000 + seed).standard_normal(10)
-    return p * 0.01 * DV / np.sqrt(np.sum(p ** 2) / 2)
+    return p * 0.01 * DV / np.sqrt(np.sum(p**2) / 2)
 
 
 def timed(f, *a):
@@ -62,24 +63,46 @@ def timed(f, *a):
 
 
 def main(nx=256, steps=0, dt=0.0, starts=4, maxiter=60, limiter=1, out="kh_twin_luna.npz"):
-    nx, steps, dt, starts, maxiter, limiter = int(nx), int(steps), float(dt), int(starts), int(maxiter), int(limiter)
+    nx, steps, dt, starts, maxiter, limiter = (
+        int(nx),
+        int(steps),
+        float(dt),
+        int(starts),
+        int(maxiter),
+        int(limiter),
+    )
     T = 20 * T_G
     if dt <= 0:
         dt_c = 0.4 / nx / (np.sqrt(GAMMA * P0) + 0.5 * DV + 0.05)
         steps = int(np.ceil(T / dt_c))
         dt = T / steps
-    cfg = Config(SPATIAL_DIMENSION=2, Nx=nx, Ny=nx, Lx=1.0, Ly=1.0, gamma=GAMMA, ORDER=1, LIMITER=limiter,
-                 riemann_solver="hllc", BOUNDARY=0, test_problem="Kelvin-Helmholtz", t_end=T, enable_x64=True,
-                 PLOT_AFTER_SIM=False, enable_checkpointing=False, hydro_kernel="xla")
+    cfg = Config(
+        SPATIAL_DIMENSION=2,
+        Nx=nx,
+        Ny=nx,
+        Lx=1.0,
+        Ly=1.0,
+        gamma=GAMMA,
+        ORDER=1,
+        LIMITER=limiter,
+        riemann_solver="hllc",
+        BOUNDARY=0,
+        test_problem="Kelvin-Helmholtz",
+        t_end=T,
+        enable_x64=True,
+        PLOT_AFTER_SIM=False,
+        enable_checkpointing=False,
+        hydro_kernel="xla",
+    )
     cfg.validate()
     devs = np.asarray(jax.devices()[:1]).reshape(1, 1)
     _, step, _ = create_solver_distributed(cfg, GridParams.from_config(cfg), Mesh(devs, ("x", "y")))
     vx, B = fields(nx)
-    dV = 1.0 / nx ** 2
+    dV = 1.0 / nx**2
 
     def U0(p):
         vy = jnp.tensordot(p, B, axes=1)
-        return jnp.stack([jnp.ones_like(vx), vx, vy, P0 / (GAMMA - 1) + 0.5 * (vx ** 2 + vy ** 2)])
+        return jnp.stack([jnp.ones_like(vx), vx, vy, P0 / (GAMMA - 1) + 0.5 * (vx**2 + vy**2)])
 
     def simulate(U):
         body = jax.checkpoint(lambda U, _: (step(U, dt), None))
@@ -96,7 +119,10 @@ def main(nx=256, steps=0, dt=0.0, starts=4, maxiter=60, limiter=1, out="kh_twin_
     vg = jax.jit(jax.value_and_grad(loss))
     jf = jax.jit(jax.jacfwd(loss))
     fwd = jax.jit(loss)
-    print(f"LUNA {nx}^2 on {jax.devices()[0].device_kind}: T = {T}, dt = {dt:.4e} ({steps} steps), LIMITER {limiter}", flush=True)
+    print(
+        f"LUNA {nx}^2 on {jax.devices()[0].device_kind}: T = {T}, dt = {dt:.4e} ({steps} steps), LIMITER {limiter}",
+        flush=True,
+    )
     res = dict(n=nx, steps=steps, dt=dt, p_true=ps, device=str(jax.devices()[0].device_kind))
     # 1. gradient checks
     p0 = np.random.default_rng(0).normal(0, 0.01, 10)
@@ -104,17 +130,27 @@ def main(nx=256, steps=0, dt=0.0, starts=4, maxiter=60, limiter=1, out="kh_twin_
     g = np.asarray(g)
     g_fwd = np.asarray(jf(jnp.asarray(p0)))
     h = 1e-7
-    g_fd = np.array([(float(fwd(jnp.asarray(p0 + h * e))) - float(fwd(jnp.asarray(p0 - h * e)))) / (2 * h) for e in np.eye(10)])
+    g_fd = np.array(
+        [
+            (float(fwd(jnp.asarray(p0 + h * e))) - float(fwd(jnp.asarray(p0 - h * e)))) / (2 * h)
+            for e in np.eye(10)
+        ]
+    )
     res.update(p0=p0, L0=float(L0), g_adjoint=g, g_tangent=g_fwd, g_fd=g_fd)
     res["ms_forward"] = timed(fwd, jnp.asarray(p0))
     res["ms_grad"] = timed(vg, jnp.asarray(p0))
     res["ms_jacfwd"] = timed(jf, jnp.asarray(p0))
     res["peak_bytes"] = int((jax.devices()[0].memory_stats() or {}).get("peak_bytes_in_use", 0))
     sc = np.linalg.norm(g)
-    print(f"L(p0) = {float(L0):.6e}; ||grad - jacfwd|| / ||g|| = {np.linalg.norm(g - g_fwd) / sc:.2e}, "
-          f"||grad - FD|| / ||g|| = {np.linalg.norm(g - g_fd) / sc:.2e}")
-    print(f"ms: forward {res['ms_forward']:.0f}, value_and_grad {res['ms_grad']:.0f}, jacfwd (ten tangents) {res['ms_jacfwd']:.0f}; "
-          f"device peak {res['peak_bytes'] / 2**20:.0f} MiB ({res['peak_bytes'] / nx**2:.0f} B/cell)", flush=True)
+    print(
+        f"L(p0) = {float(L0):.6e}; ||grad - jacfwd|| / ||g|| = {np.linalg.norm(g - g_fwd) / sc:.2e}, "
+        f"||grad - FD|| / ||g|| = {np.linalg.norm(g - g_fd) / sc:.2e}"
+    )
+    print(
+        f"ms: forward {res['ms_forward']:.0f}, value_and_grad {res['ms_grad']:.0f}, jacfwd (ten tangents) {res['ms_jacfwd']:.0f}; "
+        f"device peak {res['peak_bytes'] / 2**20:.0f} MiB ({res['peak_bytes'] / nx**2:.0f} B/cell)",
+        flush=True,
+    )
     # 2. the inversion
     hists, finals = [], []
     t0 = time.perf_counter()
@@ -127,17 +163,30 @@ def main(nx=256, steps=0, dt=0.0, starts=4, maxiter=60, limiter=1, out="kh_twin_
             hist.append((float(L), np.linalg.norm(p - ps) / np.linalg.norm(ps)))
             return float(L), np.asarray(gg)
 
-        r = minimize(f, start, jac=True, method="L-BFGS-B", options=dict(maxiter=maxiter, ftol=1e-16, gtol=1e-14))
+        r = minimize(
+            f,
+            start,
+            jac=True,
+            method="L-BFGS-B",
+            options=dict(maxiter=maxiter, ftol=1e-16, gtol=1e-14),
+        )
         hists.append(np.array(hist))
         finals.append(r.x)
-        print(f"  start {s}: L {hist[0][0]:.3e} -> {hist[-1][0]:.3e}, IC error {hist[0][1]:.3f} -> {hist[-1][1]:.2e}, "
-              f"{len(hist)} gradients", flush=True)
+        print(
+            f"  start {s}: L {hist[0][0]:.3e} -> {hist[-1][0]:.3e}, IC error {hist[0][1]:.3f} -> {hist[-1][1]:.2e}, "
+            f"{len(hist)} gradients",
+            flush=True,
+        )
     res["inversion_wall_s"] = time.perf_counter() - t0
     H = np.full((starts, max(len(h) for h in hists), 2), np.nan)
     for k, hh in enumerate(hists):
-        H[k, :len(hh)] = hh
-    res.update(histories=H, finals=np.array(finals), rho_true=np.asarray(Uf[0]),
-               rho_rec=np.asarray(jax.jit(lambda p: simulate(U0(p)))(jnp.asarray(finals[0]))[0]))
+        H[k, : len(hh)] = hh
+    res.update(
+        histories=H,
+        finals=np.array(finals),
+        rho_true=np.asarray(Uf[0]),
+        rho_rec=np.asarray(jax.jit(lambda p: simulate(U0(p)))(jnp.asarray(finals[0]))[0]),
+    )
     np.savez(out, **res)
     print(f"wrote {out}; inversion {res['inversion_wall_s']:.0f} s")
 

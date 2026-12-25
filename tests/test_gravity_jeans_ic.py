@@ -11,27 +11,44 @@ from tests._helpers import accuracy_cfg
 
 GAM, AMP = 5.0 / 3.0, 1e-4
 # bound: the Taylor terms above, plus FP64 round-off of ln at O(1) values (1e-14)
-BOUND = GAM * (GAM - 1) / 2 * AMP ** 2 + GAM * (GAM ** 2 - 1) / 3 * AMP ** 3 + 1e-14
+BOUND = GAM * (GAM - 1) / 2 * AMP**2 + GAM * (GAM**2 - 1) / 3 * AMP**3 + 1e-14
 
 
 def cfg_for(G, eigenmode=True, k=(0.0, 0.0, 0.0)):
     """16 x 8 x 8 cells of 1 x 0.5 x 0.5, c_s = 1; G sets the mode stable (small) or unstable (large)."""
     from luna.ic_generation import jeans3d
-    return accuracy_cfg(test_problem="Jeans-Instability-3D", SPATIAL_DIMENSION=3, Nx=16, Ny=8, Nz=8,
-                        Lx=1.0, Ly=0.5, Lz=0.5, BOUNDARY=0, gamma=GAM, SELF_GRAVITY=True, GRAVITATIONAL_G=G,
-                        problem=jeans3d.Params(rho0=1.0, P0=1.0 / GAM, amp=AMP, kx=k[0], ky=k[1], kz=k[2],
-                                               eigenmode=eigenmode))
+
+    return accuracy_cfg(
+        test_problem="Jeans-Instability-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=16,
+        Ny=8,
+        Nz=8,
+        Lx=1.0,
+        Ly=0.5,
+        Lz=0.5,
+        BOUNDARY=0,
+        gamma=GAM,
+        SELF_GRAVITY=True,
+        GRAVITATIONAL_G=G,
+        problem=jeans3d.Params(
+            rho0=1.0, P0=1.0 / GAM, amp=AMP, kx=k[0], ky=k[1], kz=k[2], eigenmode=eigenmode
+        ),
+    )
 
 
-CASES = {"stable": (0.1, True, (0.0, 0.0, 0.0)),            # 4 pi G = 1.26 < c^2 k^2 = 39.5
-         "stable oblique": (0.1, True, (2 * np.pi, 4 * np.pi, 4 * np.pi)),
-         "unstable eigenmode": (10.0, True, (0.0, 0.0, 0.0)),
-         "unstable at rest": (10.0, False, (0.0, 0.0, 0.0))}
+CASES = {
+    "stable": (0.1, True, (0.0, 0.0, 0.0)),  # 4 pi G = 1.26 < c^2 k^2 = 39.5
+    "stable oblique": (0.1, True, (2 * np.pi, 4 * np.pi, 4 * np.pi)),
+    "unstable eigenmode": (10.0, True, (0.0, 0.0, 0.0)),
+    "unstable at rest": (10.0, False, (0.0, 0.0, 0.0)),
+}
 
 
 def state(cfg):
     """(rho, v, P) of the registered IC."""
     from luna.ic_generation.ic import initial_conditions
+
     U = np.asarray(initial_conditions(cfg), np.float64)
     v = U[1:4] / U[0]
     return U[0], v, (GAM - 1) * (U[4] - 0.5 * U[0] * (v * v).sum(0))
@@ -49,14 +66,17 @@ def entropy_and_cs2(rho, P, cfg):
 def test_registered_ic_is_adiabatic(name):
     """No first-order entropy content; delta P / delta rho = c_s^2 = gamma P0 / rho0 = 1; at rest when stable."""
     from luna.ic_generation.jeans3d import sigma_squared
+
     cfg = cfg_for(*CASES[name])
     assert (sigma_squared(cfg) > 0) == name.startswith("unstable")
     rho, v, P = state(cfg)
     ds, cs2 = entropy_and_cs2(rho, P, cfg)
-    print(f"MEASURED jeans IC {name}: max |delta ln s| = {ds:.3g} (bound {BOUND:.3g}), dP/drho = {cs2:.12f}")
-    assert np.abs(rho - 1.0).max() > 0.9 * AMP                  # the mode is there
+    print(
+        f"MEASURED jeans IC {name}: max |delta ln s| = {ds:.3g} (bound {BOUND:.3g}), dP/drho = {cs2:.12f}"
+    )
+    assert np.abs(rho - 1.0).max() > 0.9 * AMP  # the mode is there
     assert ds <= BOUND
-    assert abs(cs2 - 1.0) < 1e-8                                # round-off of P from E, ~1e-16 / (gamma P0 amp) = 1e-12
+    assert abs(cs2 - 1.0) < 1e-8  # round-off of P from E, ~1e-16 / (gamma P0 amp) = 1e-12
     if name.startswith("stable") or name.endswith("at rest"):
         assert np.abs(v).max() == 0.0
 

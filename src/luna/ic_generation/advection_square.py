@@ -1,4 +1,5 @@
 """2D square density advected diagonally."""
+
 import jax.numpy as jnp
 
 from ._grid import local_range

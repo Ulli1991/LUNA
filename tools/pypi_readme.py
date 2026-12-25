@@ -1,4 +1,5 @@
 """Rewrite README.md's relative links and images to absolute GitHub URLs at one ref, for PyPI."""
+
 # Usage (release workflow, before `python -m build`): python tools/pypi_readme.py v0.1.0
 # PyPI renders the long description without the repository, so `docs/X.md` and `code_paper_figs/x.png`
 # must become github.com/.../blob/<ref>/docs/X.md and raw.githubusercontent.com/.../<ref>/code_paper_figs/x.png.
@@ -22,9 +23,14 @@ def absolute(target, ref, image):
 
 def rewrite(text, ref):
     """README text with every relative markdown link, markdown image and <img src> made absolute."""
-    text = re.sub(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)",
-                  lambda m: f"{m[1]}[{m[2]}]({absolute(m[3], ref, bool(m[1]))})", text)
-    return re.sub(r'(<img\s[^>]*src=")([^"]+)(")', lambda m: m[1] + absolute(m[2], ref, True) + m[3], text)
+    text = re.sub(
+        r"(!?)\[([^\]]*)\]\(([^)\s]+)\)",
+        lambda m: f"{m[1]}[{m[2]}]({absolute(m[3], ref, bool(m[1]))})",
+        text,
+    )
+    return re.sub(
+        r'(<img\s[^>]*src=")([^"]+)(")', lambda m: m[1] + absolute(m[2], ref, True) + m[3], text
+    )
 
 
 if __name__ == "__main__":

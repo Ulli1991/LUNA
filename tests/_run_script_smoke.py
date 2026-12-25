@@ -1,7 +1,8 @@
 """Run one shipped run script as `python -m <module> <argv>` would, and write what it did as JSON.
 
-    python tests/_run_script_smoke.py OUT.json scripts.validation.runs.kh_run nx=16 max_steps=2
+python tests/_run_script_smoke.py OUT.json scripts.validation.runs.kh_run nx=16 max_steps=2
 """
+
 import json
 import os
 import runpy
@@ -15,7 +16,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def _cell_volume(cfg):
     """The volume (area, length) of one cell of the grid `cfg` describes."""
     d = cfg.SPATIAL_DIMENSION
-    return cfg.Lx / cfg.Nx * (cfg.Ly / cfg.Ny if d > 1 else 1.0) * (cfg.Lz / cfg.Nz if d > 2 else 1.0)
+    return (
+        cfg.Lx / cfg.Nx * (cfg.Ly / cfg.Ny if d > 1 else 1.0) * (cfg.Lz / cfg.Nz if d > 2 else 1.0)
+    )
 
 
 def _gas_mass(U, dV):
@@ -27,28 +30,44 @@ def _gas_mass(U, dV):
 def _cc85_injected(cfg, elapsed):
     """The mass CC85 puts into the injection cells over `elapsed`, from the run's own parameters."""
     from luna.sources.cc85 import _MSUN_G, _PC_CM, _SEC_PER_YR
+
     u = cfg.units
-    mdot = cfg.cc85_eta_M * cfg.cc85_SFR_Msun_per_yr * _MSUN_G / _SEC_PER_YR / u.UnitMass_in_g * u.UnitTime_in_s
+    mdot = (
+        cfg.cc85_eta_M
+        * cfg.cc85_SFR_Msun_per_yr
+        * _MSUN_G
+        / _SEC_PER_YR
+        / u.UnitMass_in_g
+        * u.UnitTime_in_s
+    )
     R = cfg.cc85_R_star_pc * _PC_CM / u.UnitLength_in_cm
-    c = [(np.arange(n, dtype=np.float32) + 0.5) * (L / n) - 0.5 * L
-         for n, L in ((cfg.Nx, cfg.Lx), (cfg.Ny, cfg.Ly), (cfg.Nz, cfg.Lz))]
+    c = [
+        (np.arange(n, dtype=np.float32) + 0.5) * (L / n) - 0.5 * L
+        for n, L in ((cfg.Nx, cfg.Lx), (cfg.Ny, cfg.Ly), (cfg.Nz, cfg.Lz))
+    ]
     X, Y, Z = np.meshgrid(*c, indexing="ij")
     n_inj = int(np.sum(X * X + Y * Y + Z * Z < R * R))
-    return mdot / (4.0 / 3.0 * np.pi * R ** 3) * elapsed * n_inj * _cell_volume(cfg)
+    return mdot / (4.0 / 3.0 * np.pi * R**3) * elapsed * n_inj * _cell_volume(cfg)
 
 
 def _dense_snapshots(out):
     """(mass, finite, dtype) of the first and the last dense snapshot a refinement run wrote."""
     import glob
     from luna.file_io.read_snapshot import read_snapshot
+
     dirs = sorted(glob.glob(os.path.join(out, "snapdir_*")))
     rows = []
     for d in (dirs[0], dirs[-1]):
         s = read_snapshot(d)
         dV = s["dx"] * s.get("dy", 1.0) * s.get("dz", 1.0)
         rho = np.asarray(s["rho"])
-        rows.append((float(np.sum(rho, dtype=np.float64) * dV),
-                     bool(np.isfinite(rho).all() and np.isfinite(np.asarray(s["P"])).all()), str(rho.dtype)))
+        rows.append(
+            (
+                float(np.sum(rho, dtype=np.float64) * dV),
+                bool(np.isfinite(rho).all() and np.isfinite(np.asarray(s["P"])).all()),
+                str(rho.dtype),
+            )
+        )
     return rows
 
 
@@ -65,19 +84,25 @@ def _leaves_finite(x):
 def main(out, module, argv):
     import luna.main
     import luna.setup.ics
+
     rec = {"module": module, "argv": argv}
     read_ics, run = luna.setup.ics.read_ics, luna.main.run
 
     def spy_ics(cfg, *a, **k):
         init = read_ics(cfg, *a, **k)
         rec["ic"] = True
-        rec["t0"] = float(init.cfg.a_init) if init.cfg.CosmologicalIntegration else float(init.t_start)
+        rec["t0"] = (
+            float(init.cfg.a_init) if init.cfg.CosmologicalIntegration else float(init.t_start)
+        )
         if init.U is not None:
             rec["dV"] = _cell_volume(init.cfg)
             rec["m0"], rec["ic_finite"], rec["dtype"] = _gas_mass(init.U, rec["dV"])
         if init.dm is not None:
-            rec["n_dm0"] = int(np.sum(np.asarray(init.dm.active) > 0)) if init.dm.active is not None \
+            rec["n_dm0"] = (
+                int(np.sum(np.asarray(init.dm.active) > 0))
+                if init.dm.active is not None
                 else int(np.asarray(init.dm.pos).shape[0])
+            )
             rec["m_dm0"] = float(np.sum(np.asarray(init.dm.mass, np.float64)))
         return init
 
@@ -102,8 +127,10 @@ def main(out, module, argv):
             rec["m_dm1"] = None if ex.get("mass") is None else float(np.asarray(ex["mass"]))
             rec["dm_finite"] = bool(np.isfinite(np.asarray(ex["dm_pos"])[act]).all())
         if cfg.autodiff_mode:
-            rec["task_sizes"] = {str(k): len(v) if isinstance(v, (list, tuple, dict)) else int(np.size(v))
-                                 for k, v in ex.items()}
+            rec["task_sizes"] = {
+                str(k): len(v) if isinstance(v, (list, tuple, dict)) else int(np.size(v))
+                for k, v in ex.items()
+            }
             rec["task_finite"] = _leaves_finite(ex)
         return res
 

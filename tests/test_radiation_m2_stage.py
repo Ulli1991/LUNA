@@ -5,6 +5,7 @@ half-step is the single-device one, and the default is bitwise what it was.
 The crossing thresholds are set from measurements (docs/RADIATION.md, "M2 as a
 stage"): the numbers the test prints are the ones the thresholds came from.
 """
+
 import hashlib
 
 import numpy as np
@@ -23,22 +24,40 @@ CHAT = 3.0
 def _mesh(shape):
     from jax.experimental import mesh_utils
     from jax.sharding import Mesh
+
     n = int(np.prod(shape))
     return Mesh(mesh_utils.create_device_mesh(shape, jax.devices()[:n]), ("x", "y", "z"))
 
 
 def _one():
     from jax.sharding import NamedSharding, PartitionSpec as P
+
     return NamedSharding(_mesh((1, 1, 1)), P(None, "x", "y", "z"))
 
 
 def _cfg(n, **kw):
     from dataclasses import replace
     from luna.template_config import Config
-    base = dict(SPATIAL_DIMENSION=3, Nx=n, Ny=n, Nz=n, Lx=1.0, Ly=1.0, Lz=1.0,
-                BOUNDARY=0, enable_x64=True, radiation_enabled=True, rad_groups=2,
-                rad_chat=CHAT, rad_E0=1.0, rad_kappa_a=0.7, rad_kappa_s=0.3,
-                rad_source=0.4, rad_substeps=2)
+
+    base = dict(
+        SPATIAL_DIMENSION=3,
+        Nx=n,
+        Ny=n,
+        Nz=n,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        BOUNDARY=0,
+        enable_x64=True,
+        radiation_enabled=True,
+        rad_groups=2,
+        rad_chat=CHAT,
+        rad_E0=1.0,
+        rad_kappa_a=0.7,
+        rad_kappa_s=0.3,
+        rad_source=0.4,
+        rad_substeps=2,
+    )
     base.update(kw)
     return replace(Config(), **base)
 
@@ -48,7 +67,7 @@ def _gas(n, seed=0):
     rho = rng.uniform(0.5, 1.5, size=(n, n, n))
     mom = rng.normal(0.0, 0.1, size=(3, n, n, n))
     e_int = rng.uniform(1.0, 2.0, size=(n, n, n))
-    E = e_int + 0.5 * np.sum(mom ** 2, axis=0) / rho
+    E = e_int + 0.5 * np.sum(mom**2, axis=0) / rho
     return jnp.asarray(np.concatenate([rho[None], mom, E[None]], axis=0))
 
 
@@ -60,7 +79,7 @@ def _m2(n, g=2, seed=1, mix=0.2):
         E = rng.uniform(0.1, 1.0, size=(n, n, n))
         for _ in range(3):
             d = rng.normal(size=(3, n, n, n))
-            d /= np.sqrt((d ** 2).sum(axis=0))
+            d /= np.sqrt((d**2).sum(axis=0))
             w = rng.uniform(0.0, 1.0, size=(n, n, n)) * (1.0 - mix) / 3.0
             u = [d[i] for i in range(3)]
             out[k, 1:4] += w * E * d
@@ -85,30 +104,44 @@ def _crossing(closure):
     force) to ct = 0.2 on 32^3; the error against the analytic answer (the
     beams ignore each other) and the mid-plane peak."""
     from luna.sources.radiation import setup_radiation
+
     n = N_CROSS
-    cfg = _cfg(n, rad_closure=closure, rad_chat=1.0, rad_groups=1, rad_E0=0.0,
-               rad_kappa_a=0.0, rad_kappa_s=0.0, rad_source=0.0, rad_force=False,
-               rad_cfl=0.3, rad_substeps=1, BOUNDARY=1)
+    cfg = _cfg(
+        n,
+        rad_closure=closure,
+        rad_chat=1.0,
+        rad_groups=1,
+        rad_E0=0.0,
+        rad_kappa_a=0.0,
+        rad_kappa_s=0.0,
+        rad_source=0.0,
+        rad_force=False,
+        rad_cfl=0.3,
+        rad_substeps=1,
+        BOUNDARY=1,
+    )
     rad = setup_radiation(cfg, _one(), is_main=False)
     x = (np.arange(n) + 0.5) / n
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
 
     def blob(c):
-        return np.exp(-0.5 * (((X - c) ** 2 + (Y - 0.5) ** 2 + (Z - 0.5) ** 2) / SIG ** 2))
+        return np.exp(-0.5 * (((X - c) ** 2 + (Y - 0.5) ** 2 + (Z - 0.5) ** 2) / SIG**2))
 
     eL, eR = blob(0.3), blob(0.7)
     if closure == "m1":
         R = jnp.asarray(np.stack([eL + eR, eL - eR, 0 * eL, 0 * eL]))[None]
     else:
-        R = m2_3d.add(m2_3d.beam(jnp.asarray(eL), (1.0, 0.0, 0.0)),
-                      m2_3d.beam(jnp.asarray(eR), (-1.0, 0.0, 0.0)))[None]
-    steps = int(round(CT / (2.0 * cfg.rad_cfl / n)))          # the split CFL, 11 steps
+        R = m2_3d.add(
+            m2_3d.beam(jnp.asarray(eL), (1.0, 0.0, 0.0)),
+            m2_3d.beam(jnp.asarray(eR), (-1.0, 0.0, 0.0)),
+        )[None]
+    steps = int(round(CT / (2.0 * cfg.rad_cfl / n)))  # the split CFL, 11 steps
     U = _gas(n)
     for _ in range(steps):
         U, R = rad["before"](U, R, CT / steps)
     exact = blob(0.3 + CT) + blob(0.7 - CT)
     E = np.asarray(R[0, 0])
-    err = float(np.sqrt(np.mean((E - exact) ** 2) / np.mean(exact ** 2)))
+    err = float(np.sqrt(np.mean((E - exact) ** 2) / np.mean(exact**2)))
     return err, float(E[n // 2].max()), float(exact[n // 2].max())
 
 
@@ -120,8 +153,10 @@ def test_the_beams_cross_with_the_learned_closure_and_pile_up_with_m1():
     switched off: 0.207)."""
     m1_err, m1_peak, exact_peak = _crossing("m1")
     m2_err, m2_peak, _ = _crossing("m2_learned")
-    print(f"crossing error M1 {m1_err:.4f} (mid-plane peak {m1_peak:.3f}), "
-          f"learned M2 {m2_err:.4f} ({m2_peak:.3f}), exact peak {exact_peak:.3f}")
+    print(
+        f"crossing error M1 {m1_err:.4f} (mid-plane peak {m1_peak:.3f}), "
+        f"learned M2 {m2_err:.4f} ({m2_peak:.3f}), exact peak {exact_peak:.3f}"
+    )
     assert m1_err > 0.40, f"M1 {m1_err:.4f}: the pile-up this test is built on is gone"
     assert m2_err < 0.11, f"learned M2 {m2_err:.4f}"
     assert m2_err < 0.25 * m1_err
@@ -135,6 +170,7 @@ def test_the_m2_half_step_conserves_energy_and_momentum(closure):
     c_true = c_hat: gas plus radiation energy and momentum are fixed to
     round-off, trace(m2) = m0 in every cell, and the gas was pushed."""
     from luna.sources.radiation import setup_radiation
+
     n = 8
     cfg = _cfg(n, rad_closure=closure, rad_c_true=CHAT, rad_substeps=1)
     rad = setup_radiation(cfg, _one(), is_main=False)
@@ -161,9 +197,9 @@ def test_the_stage_runs_in_the_real_step_with_m2_and_conserves_energy():
     from luna.setup.ics import read_ics
     from luna.setup.mesh import build_mesh, decomposition
     from luna.setup.run_kind import run_kind
+
     n = 16
-    cfg = resolve(_cfg(n, rad_closure="m2_learned", test_problem="Soundwave-3D",
-                       t_end=1.0))
+    cfg = resolve(_cfg(n, rad_closure="m2_learned", test_problem="Soundwave-3D", t_end=1.0))
     kind = run_kind(cfg)
     layout = decomposition(cfg, kind)
     mesh, _ = build_mesh(cfg, layout, kind)
@@ -181,8 +217,11 @@ def test_the_stage_runs_in_the_real_step_with_m2_and_conserves_energy():
     assert abs(tot - tot0) / abs(tot0) < 1e-12, f"total energy moved by {tot - tot0:.3e}"
     # periodic, c_true = c_hat (rad_c_true=0): gas mass, and gas + radiation momentum, to round-off
     check("rad real step |dM|/M", abs(float(jnp.sum(state.U[0])) / m0 - 1.0), 1e-13)
-    check("rad real step |dP|/sqrt(M E)", float(np.abs(np.asarray(_momentum(state.U, R)) - p0).max())
-          / np.sqrt(m0 * abs(tot0)), 1e-13)
+    check(
+        "rad real step |dP|/sqrt(M E)",
+        float(np.abs(np.asarray(_momentum(state.U, R)) - p0).max()) / np.sqrt(m0 * abs(tot0)),
+        1e-13,
+    )
     assert abs(float(R[:, 0].mean()) - cfg.rad_E0) > 1e-3 * cfg.rad_E0
 
 
@@ -191,12 +230,27 @@ def test_absorption_by_ionisation_keeps_an_m2_field_realizable():
     ionisations, every moment scaled together. Photons are conserved against
     ionisations (no recombination), and trace(m2) = m0."""
     from luna.sources.radiation import setup_radiation
+
     n = 16
-    cfg = _cfg(n, rad_closure="m2_learned", rad_groups=1, rad_ionization=True, rad_E0=0.0,
-               rad_kappa_a=0.0, rad_kappa_s=0.0, rad_source=0.0, BOUNDARY=0,
-               rad_sigma=50.0, rad_alpha_B=0.0, rad_m_H=1.0, rad_photon_rate=20.0,
-               rad_cs2_neutral=0.01, rad_cs2_ionized=1.0, rad_source_radius=0.1,
-               gamma=5.0 / 3.0)
+    cfg = _cfg(
+        n,
+        rad_closure="m2_learned",
+        rad_groups=1,
+        rad_ionization=True,
+        rad_E0=0.0,
+        rad_kappa_a=0.0,
+        rad_kappa_s=0.0,
+        rad_source=0.0,
+        BOUNDARY=0,
+        rad_sigma=50.0,
+        rad_alpha_B=0.0,
+        rad_m_H=1.0,
+        rad_photon_rate=20.0,
+        rad_cs2_neutral=0.01,
+        rad_cs2_ionized=1.0,
+        rad_source_radius=0.1,
+        gamma=5.0 / 3.0,
+    )
     rad = setup_radiation(cfg, _one(), is_main=False)
     U = _gas(n)
     c = rad["R0"]
@@ -204,9 +258,9 @@ def test_absorption_by_ionisation_keeps_an_m2_field_realizable():
     for _ in range(3):
         U, c = rad["before"](U, c, h)
     R, x, _ = c
-    dV = 1.0 / n ** 3
+    dV = 1.0 / n**3
     photons = float(jnp.sum(R[0, 0]) * dV)
-    ionised = float(jnp.sum(U[0] * x) * dV)                 # m_H = 1
+    ionised = float(jnp.sum(U[0] * x) * dV)  # m_H = 1
     injected = 3 * h * cfg.rad_photon_rate
     assert float(jnp.max(x)) > 0.5, "nothing was ionised"
     assert abs(photons + ionised - injected) < 1e-12 * injected
@@ -226,14 +280,29 @@ def test_the_sharded_m2_half_step_is_the_single_device_one(ionization, shape):
     from dataclasses import replace
     from jax.sharding import NamedSharding, PartitionSpec as P
     from luna.sources.radiation import setup_radiation
+
     n = 16
     cfg = _cfg(n, rad_closure="m2_learned")
     if ionization:
-        cfg = replace(cfg, rad_groups=1, rad_ionization=True, rad_E0=0.0, rad_kappa_a=0.0,
-                      rad_kappa_s=0.0, rad_source=0.0, BOUNDARY=1, rad_boundary=1,
-                      rad_sigma=50.0, rad_alpha_B=0.3, rad_m_H=1.0, rad_photon_rate=20.0,
-                      rad_cs2_neutral=0.01, rad_cs2_ionized=1.0, rad_source_radius=0.1,
-                      gamma=5.0 / 3.0)
+        cfg = replace(
+            cfg,
+            rad_groups=1,
+            rad_ionization=True,
+            rad_E0=0.0,
+            rad_kappa_a=0.0,
+            rad_kappa_s=0.0,
+            rad_source=0.0,
+            BOUNDARY=1,
+            rad_boundary=1,
+            rad_sigma=50.0,
+            rad_alpha_B=0.3,
+            rad_m_H=1.0,
+            rad_photon_rate=20.0,
+            rad_cs2_neutral=0.01,
+            rad_cs2_ionized=1.0,
+            rad_source_radius=0.1,
+            gamma=5.0 / 3.0,
+        )
     many = NamedSharding(_mesh(shape), P(None, "x", "y", "z"))
     rad1 = setup_radiation(cfg, _one(), is_main=False)
     rad8 = setup_radiation(cfg, many, is_main=False)
@@ -281,14 +350,20 @@ DEFAULT_SHA = {
     ("cpu", "0.10.2"): {
         "R_after": "7020ea0c789093ba7b3b34707cd8600947b2df92e113a48d0b5c8cd0832fb9a0",
         "R_before": "011aa98451098208cf9658c2afbcf4d5e378c41d6e5caaa6d7237d025913b4ee",
-        "R_ion": ("036e00942b1a3e79a0c674257bedc2a75e676e24d00cd9394474711264a3ffa9",
-                  "cd83c8111fb5cd1d4fec1e2a828609c302e09fafe2d473b7992e8d530f66e742"),
+        "R_ion": (
+            "036e00942b1a3e79a0c674257bedc2a75e676e24d00cd9394474711264a3ffa9",
+            "cd83c8111fb5cd1d4fec1e2a828609c302e09fafe2d473b7992e8d530f66e742",
+        ),
         "U_after": "ef312f39bba54e9e0c64911f4aa51d01927220ecd29db7c6ee305ce60671df9d",
         "U_before": "fba657cb0773648d4fade84a08734d421412233221de2086cbf27bab9aedc74a",
-        "U_ion": ("ee180aa761e906cee4bcbc52266d2c4d8ae7728261cf4a41ad57dd246d48d162",
-                  "f9f8c61f38522b90530704f702397ee58ae164db446b52670c7564cda0ada26f"),
-        "x_ion": ("29b4723defc7cf2f7db48dd984812202cc44e30a6a92599cdc45953375956a97",
-                  "b2bae318485c2600a3323c9990655f3a6ae1b4dcd64f0f58dd36ad6a246a5211"),
+        "U_ion": (
+            "ee180aa761e906cee4bcbc52266d2c4d8ae7728261cf4a41ad57dd246d48d162",
+            "f9f8c61f38522b90530704f702397ee58ae164db446b52670c7564cda0ada26f",
+        ),
+        "x_ion": (
+            "29b4723defc7cf2f7db48dd984812202cc44e30a6a92599cdc45953375956a97",
+            "b2bae318485c2600a3323c9990655f3a6ae1b4dcd64f0f58dd36ad6a246a5211",
+        ),
     },
     # MI300A, fused M1 kernels. No U_ion: main itself gave two different
     # hashes for it in two jobs (every other output reproduced in five runs)
@@ -308,6 +383,7 @@ def default_outputs():
     (two groups, opacities, source, force) and three ionising half-steps."""
     from dataclasses import replace
     from luna.sources.radiation import setup_radiation
+
     n = 16
     cfg = _cfg(n)
     rad = setup_radiation(cfg, _one(), is_main=False)
@@ -315,17 +391,31 @@ def default_outputs():
     U = _gas(n)
     E = rng.uniform(0.1, 1.0, size=(2, n, n, n))
     d = rng.normal(size=(2, 3, n, n, n))
-    d /= np.sqrt((d ** 2).sum(axis=1))[:, None]
+    d /= np.sqrt((d**2).sum(axis=1))[:, None]
     f = rng.uniform(0.0, 0.9, size=(2, 1, n, n, n))
     R = jnp.asarray(np.concatenate([E[:, None], CHAT * E[:, None] * f * d], axis=1))
     U1, R1 = rad["before"](U, R, 1e-3)
     U2, R2 = rad["after"](U1, R1, 1e-3)
     out = {"U_before": U1, "R_before": R1, "U_after": U2, "R_after": R2}
-    icfg = replace(cfg, rad_groups=1, rad_ionization=True, rad_E0=0.0, rad_kappa_a=0.0,
-                   rad_kappa_s=0.0, rad_source=0.0, BOUNDARY=1, rad_boundary=1,
-                   rad_sigma=50.0, rad_alpha_B=0.3, rad_m_H=1.0, rad_photon_rate=20.0,
-                   rad_cs2_neutral=0.01, rad_cs2_ionized=1.0, rad_source_radius=0.1,
-                   gamma=5.0 / 3.0)
+    icfg = replace(
+        cfg,
+        rad_groups=1,
+        rad_ionization=True,
+        rad_E0=0.0,
+        rad_kappa_a=0.0,
+        rad_kappa_s=0.0,
+        rad_source=0.0,
+        BOUNDARY=1,
+        rad_boundary=1,
+        rad_sigma=50.0,
+        rad_alpha_B=0.3,
+        rad_m_H=1.0,
+        rad_photon_rate=20.0,
+        rad_cs2_neutral=0.01,
+        rad_cs2_ionized=1.0,
+        rad_source_radius=0.1,
+        gamma=5.0 / 3.0,
+    )
     irad = setup_radiation(icfg, _one(), is_main=False)
     c, V = irad["R0"], U
     for _ in range(3):
@@ -344,6 +434,7 @@ def test_the_default_stage_is_bitwise_what_it_was():
     only). A backend or jax version with no recorded reference skips; CPU-8 on
     jax 0.10.1 and 0.10.2 has one."""
     from luna.template_config import Config
+
     assert Config().rad_closure == "m1"
     key = (jax.default_backend(), jax.__version__)
     ref = DEFAULT_SHA.get(key, {})
@@ -354,11 +445,14 @@ def test_the_default_stage_is_bitwise_what_it_was():
     # an entry is one hash, or a tuple of the hashes of the x86 code paths that legitimately differ
     bad = [k for k in ref if got[k] not in ((ref[k],) if isinstance(ref[k], str) else ref[k])]
     detail = {k: (got[k], float(np.sum(np.asarray(out[k], np.float64)))) for k in bad}
-    assert not bad, f"the default stage changed: {bad} (jax {jax.__version__}); got (sha, sum): {detail}"
+    assert not bad, (
+        f"the default stage changed: {bad} (jax {jax.__version__}); got (sha, sum): {detail}"
+    )
 
 
 def test_the_config_refuses_m2_where_it_does_not_apply():
     from dataclasses import replace
+
     _cfg(8, rad_closure="m2_learned").validate()
     with pytest.raises(ValueError, match="rad_closure"):
         replace(_cfg(8), rad_closure="m3").validate()
@@ -375,34 +469,43 @@ def test_the_entropy_closure_refuses_the_fused_kernel():
     from dataclasses import replace
     from luna.radiation import m2_split
     from luna.sources.radiation import setup_radiation
+
     with pytest.raises(ValueError, match="rad_kernel"):
         replace(_cfg(8), rad_closure="m2_entropy", rad_kernel="pallas").validate()
     replace(_cfg(8), rad_closure="m2_entropy", rad_kernel="auto").validate()
     with pytest.raises(ValueError, match="rad_kernel"):
-        setup_radiation(_cfg(8, rad_closure="m2_entropy", rad_kernel="pallas"), _one(), is_main=False)
+        setup_radiation(
+            _cfg(8, rad_closure="m2_entropy", rad_kernel="pallas"), _one(), is_main=False
+        )
     U = _m2(4, g=1)[0]
     with pytest.raises(ValueError, match="rad_kernel"):
-        m2_split.split_step(U, 0.01, 0.25, chat=CHAT, closure_fn=m2_3d.third_moment, kernel="pallas")
+        m2_split.split_step(
+            U, 0.01, 0.25, chat=CHAT, closure_fn=m2_3d.third_moment, kernel="pallas"
+        )
 
 
 def test_the_stage_solves_the_entropy_closure_in_blocks(monkeypatch):
     """Unblocked, the stage's entropy solve at 128^3 asked XLA for 110-163 GiB
     on a 40 GB A100; in blocks of m2_stage.ENTROPY_CHUNK states it fits."""
     from luna.radiation import m2_stage
+
     seen = []
     real = m2_3d.third_moment
 
     def spy(U, *a, **kw):
         seen.append(kw.get("chunk", 0))
         return real(U, *a, **kw)
+
     monkeypatch.setattr(m2_3d, "third_moment", spy)
     R = _m2(4, g=1)
-    m2_stage.transport(R, 0.01, 0.25, chat=CHAT, boundary=0, pad=None, closure="m2_entropy",
-                       kernel="xla")
+    m2_stage.transport(
+        R, 0.01, 0.25, chat=CHAT, boundary=0, pad=None, closure="m2_entropy", kernel="xla"
+    )
     assert seen and all(c == m2_stage.ENTROPY_CHUNK for c in seen), seen
 
 
 def test_the_shipped_network_loads():
     from luna.radiation import m2_stage
+
     params = m2_stage.load_params()
     assert [p[0].shape for p in params] == [(32, 8), (32, 32), (7, 32)]

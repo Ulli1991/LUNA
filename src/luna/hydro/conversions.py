@@ -31,7 +31,7 @@ def cons_to_prim_floored(U, gamma, smallr, smallc):
     rho = jnp.maximum(U[0], smallr)
     inv_rho = 1.0 / rho
     vs = [U[i] * inv_rho for i in range(1, ndim + 1)]
-    smalle = smallc ** 2 / gamma / (gamma - 1.0)
+    smalle = smallc**2 / gamma / (gamma - 1.0)
     e = jnp.maximum(U[ndim + 1] - _kinetic_energy(rho, vs), smalle * rho)
     return jnp.stack([rho, *vs, (gamma - 1.0) * e])
 

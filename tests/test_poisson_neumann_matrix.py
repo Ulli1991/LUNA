@@ -22,12 +22,12 @@ import numpy as np
 import pytest
 
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
 pytestmark = pytest.mark.fast
 
-M = 8                      # cells per side: 512 unknowns
+M = 8  # cells per side: 512 unknowns
 DX = 1.0 / M
 
 
@@ -36,10 +36,11 @@ def _operator_matrix(boundary):
     the code's own halo for this boundary, to every unit vector."""
     from luna.gravity.poisson_bc import make_halo_3d
     from luna.gravity.poisson_multigrid import laplacian_7pt
+
     halo = make_halo_3d(boundary)
     apply = jax.jit(lambda u: laplacian_7pt(u.reshape(M, M, M), DX, halo).reshape(-1))
-    eye = jnp.eye(M ** 3)
-    return np.asarray(jax.vmap(apply)(eye)).T          # columns = A e_i
+    eye = jnp.eye(M**3)
+    return np.asarray(jax.vmap(apply)(eye)).T  # columns = A e_i
 
 
 @pytest.mark.parametrize("bc,name", [(0, "periodic"), (1, "Neumann")])
@@ -54,7 +55,8 @@ def test_the_discrete_operator_is_symmetric(bc, name):
     assert asym < 1e-12, (
         f"{name}: the discrete Laplacian is NOT symmetric (max |A - A^T| / "
         f"max|A| = {asym:.2e}). A solve with A is then not the adjoint of a "
-        "solve with A, so the implicit rule needs the transposed operator.")
+        "solve with A, so the implicit rule needs the transposed operator."
+    )
 
 
 @pytest.mark.parametrize("bc,name", [(0, "periodic"), (1, "Neumann")])
@@ -65,12 +67,13 @@ def test_the_gradient_matches_exact_linear_algebra(bc, name):
     wrong is named rather than inferred."""
     from luna.gravity.poisson_diff import solve_poisson_fmg_diff
     from luna.gravity.poisson_multigrid import solve_poisson_fmg
+
     A = _operator_matrix(bc)
-    Ap = np.linalg.pinv(A, rcond=1e-10)                # handles the null space
+    Ap = np.linalg.pinv(A, rcond=1e-10)  # handles the null space
     rng = np.random.default_rng(11)
-    b = rng.normal(size=M ** 3)
-    b -= b.mean()                                      # compatible RHS
-    exact = Ap.T @ (Ap @ b)                            # d/db 1/2||A^+ b||^2
+    b = rng.normal(size=M**3)
+    b -= b.mean()  # compatible RHS
+    exact = Ap.T @ (Ap @ b)  # d/db 1/2||A^+ b||^2
 
     rho = jnp.asarray(b.reshape(M, M, M))
 
@@ -79,14 +82,14 @@ def test_the_gradient_matches_exact_linear_algebra(bc, name):
         return 0.5 * jnp.sum(phi * phi)
 
     def loss_unrolled(r):
-        phi = solve_poisson_fmg(r, DX, 1.0, boundary=bc, n_vcycles_per_level=2,
-                                n_extra_vcycles=12)
+        phi = solve_poisson_fmg(r, DX, 1.0, boundary=bc, n_vcycles_per_level=2, n_extra_vcycles=12)
         if bc == 0:
             phi = phi - jnp.mean(phi)
         return 0.5 * jnp.sum(phi * phi)
 
     gc = np.asarray(jax.jit(jax.grad(loss_custom))(rho)).ravel()
     gu = np.asarray(jax.jit(jax.grad(loss_unrolled))(rho)).ravel()
+
     # the null-space component of the gradient is gauge, not physics: compare
     # the part that acts on compatible sources
     def rel(g):
@@ -96,4 +99,5 @@ def test_the_gradient_matches_exact_linear_algebra(bc, name):
     r_custom, r_unrolled = rel(gc), rel(gu)
     assert r_custom < 1e-2, (
         f"{name}: the implicit adjoint differs from exact linear algebra by "
-        f"{r_custom:.2e} (unrolled autodiff differs by {r_unrolled:.2e})")
+        f"{r_custom:.2e} (unrolled autodiff differs by {r_unrolled:.2e})"
+    )

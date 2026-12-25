@@ -8,6 +8,7 @@ transverse momentum, total energy per volume), states split at Lx/2, gamma = 1.4
 
 Exact solution: luna.hydro.exact_riemann; v rides the contact.
 """
+
 import jax.numpy as jnp
 
 from ._grid import local_range
@@ -15,7 +16,7 @@ from ._grid import local_range
 
 def _states(m, n, E):
     """(rho, u, v, p) left and right of Athena's rho = 1, m = -+m, n = +-n, E."""
-    g1 = 0.4                                     # gamma - 1; the problems are defined at 1.4
+    g1 = 0.4  # gamma - 1; the problems are defined at 1.4
     p = g1 * (E - 0.5 * (m * m + n * n))
     return (1.0, -m, n, p), (1.0, m, -n, p)
 

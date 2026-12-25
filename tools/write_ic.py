@@ -5,6 +5,7 @@
 The same config form as main.py. The run then takes ic_dir=DIR and each
 rank reads only its own cells. Host-side numpy only: no GPU, no JAX.
 """
+
 import sys
 import time
 from dataclasses import replace
@@ -21,8 +22,11 @@ def main(argv):
     cfg = resolve(replace(configure([a for a in argv if not a.startswith("out=")]), ic_dir=""))
     t0 = time.time()
     write_ic(cfg, out[0][4:])
-    print(f"wrote {cfg.test_problem} {cfg.Nx}x{cfg.Ny}x{cfg.Nz} to {out[0][4:]} "
-          f"in {time.time() - t0:.0f} s", flush=True)
+    print(
+        f"wrote {cfg.test_problem} {cfg.Nx}x{cfg.Ny}x{cfg.Nz} to {out[0][4:]} "
+        f"in {time.time() - t0:.0f} s",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

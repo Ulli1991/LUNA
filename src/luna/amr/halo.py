@@ -47,7 +47,7 @@ def fill_ghost_same_level(blk_data, neighbors, cfg):
     # physical-BC fill layered on top.
     for d in range(ndim):
         sax = 2 + d  # array axis for spatial dim d
-        plus_nb = out[neighbors[:, 2 * d]]       # running array: axes < d filled
+        plus_nb = out[neighbors[:, 2 * d]]  # running array: axes < d filled
         minus_nb = out[neighbors[:, 2 * d + 1]]
 
         # +d ghost band <- +d neighbour's first g interior cells along d
@@ -108,7 +108,7 @@ def fill_ghost_physical(ghosted, blk_data, cfg, coords=None, level=0):
         r = cfg.refinement_ratio
         dom = []
         for d in range(ndim):
-            nb_d = (cfg.base_grid[d] // cfg.block_shape[d]) * (r ** level)
+            nb_d = (cfg.base_grid[d] // cfg.block_shape[d]) * (r**level)
             dom.append((coords[:, d] == 0, coords[:, d] == nb_d - 1))
     for d in range(ndim):
         ax = 2 + d
@@ -130,8 +130,7 @@ def fill_ghost_physical(ghosted, blk_data, cfg, coords=None, level=0):
     return out
 
 
-def fill_ghost_from_coarse(fine_ghosted, fine_coords, parent_field, level, cfg,
-                           boundary=0):
+def fill_ghost_from_coarse(fine_ghosted, fine_coords, parent_field, level, cfg, boundary=0):
     """Fill remaining NaN fine-block ghosts from a prolonged DENSE coarse
     underlay ``parent_field`` (n_vars, *parent_grid at ``level-1``); the pad
     mode encodes the physical BC (``boundary``: 0 periodic, 1 Neumann,
@@ -142,7 +141,7 @@ def fill_ghost_from_coarse(fine_ghosted, fine_coords, parent_field, level, cfg,
     bs = cfg.block_shape
     if g % 2 != 0:
         raise ValueError(f"fill_ghost_from_coarse needs even n_ghost; got {g}")
-    gc = g // 2                                  # ghost width in coarse cells
+    gc = g // 2  # ghost width in coarse cells
     patch = tuple((bs[d] + 2 * g) // 2 for d in range(ndim))  # coarse patch size
     n_vars = parent_field.shape[0]
 
@@ -160,14 +159,15 @@ def fill_ghost_from_coarse(fine_ghosted, fine_coords, parent_field, level, cfg,
         start = [zero] + [fc[d] * (bs[d] // 2) - gc + patch[d] for d in range(ndim)]
         size = [n_vars] + list(patch)
         coarse_patch = jax.lax.dynamic_slice(parent_pad, start, size)
-        return prolong(coarse_patch, ndim)        # (n_vars, *(bs+2g))
+        return prolong(coarse_patch, ndim)  # (n_vars, *(bs+2g))
 
-    underlay = jax.vmap(one_block)(fine_coords)   # (n_slots, n_vars, *(bs+2g))
+    underlay = jax.vmap(one_block)(fine_coords)  # (n_slots, n_vars, *(bs+2g))
     return jnp.where(jnp.isnan(fine_ghosted), underlay, fine_ghosted)
 
 
-def fill_ghost_from_coarse_sparse(fine_ghosted, fine_coords, parent_slots,
-                                  coarse_ghosted, cfg, interp="const"):
+def fill_ghost_from_coarse_sparse(
+    fine_ghosted, fine_coords, parent_slots, coarse_ghosted, cfg, interp="const"
+):
     """Sparse coarse-fine ghost fill: gather each fine block's underlay from
     its parent BLOCK (``coarse_ghosted``, which must already be ghost-filled)
     and prolong. Needs even ``n_ghost``; corner ghosts tracing to parent NaN
@@ -190,8 +190,8 @@ def fill_ghost_from_coarse_sparse(fine_ghosted, fine_coords, parent_slots,
     n_vars = coarse_ghosted.shape[1]
 
     def one_block(fc, pslot):
-        parent = coarse_ghosted[pslot]                  # (n_vars, *(bs+2g))
-        q = jnp.maximum(fc, 0) % 2                       # quadrant per dim
+        parent = coarse_ghosted[pslot]  # (n_vars, *(bs+2g))
+        q = jnp.maximum(fc, 0) % 2  # quadrant per dim
         # extended footprint start in the parent's *ghosted* coords.
         start = [jnp.asarray(0, jnp.int32)] + [
             jnp.asarray(g + q[d] * (bs[d] // 2) - margin, jnp.int32) for d in range(ndim)
@@ -199,17 +199,27 @@ def fill_ghost_from_coarse_sparse(fine_ghosted, fine_coords, parent_slots,
         size = [n_vars] + list(patch)
         coarse_patch = jax.lax.dynamic_slice(parent, start, size)
         if interp == "linear":
-            up = prolong_linear(coarse_patch, ndim)      # (n_vars, *(bs+2g+4))
+            up = prolong_linear(coarse_patch, ndim)  # (n_vars, *(bs+2g+4))
             crop = (slice(None),) + (slice(2, -2),) * ndim
-            return up[crop]                              # (n_vars, *(bs+2g))
-        return prolong(coarse_patch, ndim)               # (n_vars, *(bs+2g))
+            return up[crop]  # (n_vars, *(bs+2g))
+        return prolong(coarse_patch, ndim)  # (n_vars, *(bs+2g))
 
     underlay = jax.vmap(one_block)(fine_coords, parent_slots)
     return jnp.where(jnp.isnan(fine_ghosted), underlay, fine_ghosted)
 
 
-def fill_level_ghosts(field, lvl, cfg, *, level=0, parent=None, parent_dense=None,
-                      interp=None, boundary=None, physical_first=False):
+def fill_level_ghosts(
+    field,
+    lvl,
+    cfg,
+    *,
+    level=0,
+    parent=None,
+    parent_dense=None,
+    interp=None,
+    boundary=None,
+    physical_first=False,
+):
     """Canonical level ghost fill: same-level, then coarse, then physical BC.
 
     The sequence was written out three times (the since-removed amr/hybrid,
@@ -226,10 +236,8 @@ def fill_level_ghosts(field, lvl, cfg, *, level=0, parent=None, parent_dense=Non
     if physical_first:
         gw = fill_ghost_physical(gw, field, cfg, coords=lvl.coords, level=level)
     if parent_dense is not None:
-        gw = fill_ghost_from_coarse(gw, lvl.coords, parent_dense, level, cfg,
-                                    boundary=boundary)
+        gw = fill_ghost_from_coarse(gw, lvl.coords, parent_dense, level, cfg, boundary=boundary)
     elif parent is not None:
         kw = {"interp": interp} if interp is not None else {}
-        gw = fill_ghost_from_coarse_sparse(gw, lvl.coords, lvl.parent_slots,
-                                           parent, cfg, **kw)
+        gw = fill_ghost_from_coarse_sparse(gw, lvl.coords, lvl.parent_slots, parent, cfg, **kw)
     return fill_ghost_physical(gw, field, cfg)

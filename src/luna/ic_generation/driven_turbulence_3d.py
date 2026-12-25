@@ -10,6 +10,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Driven-Turbulence-3D's parameters, cfg.problem."""
+
     rho0: float = 1.0
     P0: float = 1.0
 

@@ -2,7 +2,7 @@
 
 Before 2026-09-18 the non-fused sharded path built the seam flux from a
 reconstructed state on one side and the RAW cell-centred halo on the other
-(muscl_hancock.py:161-163). That is first order in the one cell layer next to
+(muscl_hancock.py:183-184). That is first order in the one cell layer next to
 each shard face, and -- worse -- the two shards sharing the face computed
 DIFFERENT fluxes for it, so the flux sum did not telescope and mass/energy
 drifted. The fused kernel never had this, because its 2-ghost pad lets it
@@ -25,10 +25,9 @@ import jax
 import jax.numpy as jnp
 
 
-
-from luna.hydro.conversions import prim_to_cons                      # noqa: E402
+from luna.hydro.conversions import prim_to_cons  # noqa: E402
 from luna.time_integration.integrators import create_muscl_hancock_modular_step  # noqa: E402
-from luna.utils.halo_exchange_shardmap import make_halo_shardmap     # noqa: E402
+from luna.utils.halo_exchange_shardmap import make_halo_shardmap  # noqa: E402
 
 N, GAMMA, L = 32, 5.0 / 3.0, 1.0
 DX = L / N
@@ -52,18 +51,35 @@ def _stepper(mesh, fused):
     pad = make_halo_shardmap(mesh, 3)
     inv = 1.0 / DX
     return create_muscl_hancock_modular_step(
-        pad, GAMMA, 1, 0, DX, DX, DX, inv, inv, inv,
-        0,                       # BOUNDARY 0 = periodic
-        3, 0.4, riemann_solver="hllc", use_shardmap=True, mesh=mesh, fused=fused)[1]
+        pad,
+        GAMMA,
+        1,
+        0,
+        DX,
+        DX,
+        DX,
+        inv,
+        inv,
+        inv,
+        0,  # BOUNDARY 0 = periodic
+        3,
+        0.4,
+        riemann_solver="hllc",
+        use_shardmap=True,
+        mesh=mesh,
+        fused=fused,
+    )[1]
 
 
 def _mesh(ndev):
     from jax.sharding import Mesh
+
     return Mesh(np.array(jax.devices()[:ndev]).reshape(ndev, 1, 1), ("x", "y", "z"))
 
 
 def _shard(U, mesh):
     from jax.sharding import NamedSharding, PartitionSpec as P
+
     return jax.device_put(U, NamedSharding(mesh, P(None, "x", "y", "z")))
 
 
@@ -86,10 +102,11 @@ def test_periodic_box_conserves_across_the_seam(fused):
     after = np.asarray([float(jnp.sum(Un[k])) for k in range(5)])
     drift = np.abs(after - before) / np.maximum(scale, 1e-30)
     names = ("rho", "mom_x", "mom_y", "mom_z", "E")
-    print(f"[seam fused={fused}] drift over 5 steps: "
-          + "  ".join(f"{n}={d:.2e}" for n, d in zip(names, drift)))
-    assert drift.max() < 1e-13, (
-        f"seam flux does not telescope: {dict(zip(names, drift))}")
+    print(
+        f"[seam fused={fused}] drift over 5 steps: "
+        + "  ".join(f"{n}={d:.2e}" for n, d in zip(names, drift))
+    )
+    assert drift.max() < 1e-13, f"seam flux does not telescope: {dict(zip(names, drift))}"
 
 
 def test_fused_and_unfused_agree_pointwise_on_a_seam():
@@ -115,7 +132,7 @@ def test_fused_and_unfused_agree_pointwise_on_a_seam():
 @pytest.mark.parametrize("dim", [1, 2])
 def test_low_dim_periodic_is_decomposition_independent(dim):
     """1D/2D periodic under shard_map wrapped a shard onto its OWN opposite
-    edge (muscl_hancock.py:239-243, 262-266), so a 2-device run solved a
+    edge (muscl_hancock.py:283-286, 262-266), so a 2-device run solved a
     different problem than a 1-device run.
 
     NOTE conservation is the WRONG probe for this bug: the self-wrap uses the
@@ -126,6 +143,7 @@ def test_low_dim_periodic_is_decomposition_independent(dim):
         pytest.skip("needs >= 2 devices for a real shard seam")
     from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
     from luna.hydro.conversions import prim_to_cons as p2c
+
     axes = ("x", "y", "z")[:dim]
     x = (np.arange(N) + 0.5) * DX
     g = np.meshgrid(*([x] * dim), indexing="ij")
@@ -133,8 +151,11 @@ def test_low_dim_periodic_is_decomposition_independent(dim):
     rho = 1.0 + 0.3 * np.sin(k * g[0])
     for a_ in range(1, dim):
         rho = rho * (1.0 + 0.2 * np.cos(k * g[a_]))
-    W = jnp.asarray(np.stack([rho] + [0.2 * np.cos(k * g[a_]) for a_ in range(dim)]
-                             + [1.0 + 0.2 * np.cos(k * g[0])]))
+    W = jnp.asarray(
+        np.stack(
+            [rho] + [0.2 * np.cos(k * g[a_]) for a_ in range(dim)] + [1.0 + 0.2 * np.cos(k * g[0])]
+        )
+    )
     U0 = p2c(W, GAMMA)
     inv = 1.0 / DX
 
@@ -143,8 +164,23 @@ def test_low_dim_periodic_is_decomposition_independent(dim):
         mesh = Mesh(devs, axes)
         U = jax.device_put(U0, NamedSharding(mesh, P(None, *axes)))
         step = create_muscl_hancock_modular_step(
-            make_halo_shardmap(mesh, dim), GAMMA, 1, 0, DX, DX, DX, inv, inv, inv,
-            0, dim, 0.4, riemann_solver="hllc", use_shardmap=True, mesh=mesh)[1]
+            make_halo_shardmap(mesh, dim),
+            GAMMA,
+            1,
+            0,
+            DX,
+            DX,
+            DX,
+            inv,
+            inv,
+            inv,
+            0,
+            dim,
+            0.4,
+            riemann_solver="hllc",
+            use_shardmap=True,
+            mesh=mesh,
+        )[1]
         for _ in range(5):
             U = step(U, 1e-3)
         return np.asarray(U)

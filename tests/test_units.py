@@ -12,6 +12,7 @@ Covered:
   - compute_dt == CFL * dx / (|v| + c_s)
   - shard_map periodic halo wraps correctly (1-device mesh)
 """
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -100,7 +101,7 @@ def test_slope_limiter_dispatch():
 def test_hllc_consistency_no_jump():
     """With no discontinuity (W_L == W_R == W) the HLLC flux must reduce to
     the exact analytic Euler flux F(W)."""
-    W = _random_prim(1)               # (3, n): [rho, vx, P]
+    W = _random_prim(1)  # (3, n): [rho, vx, P]
     F = np.asarray(hllc_flux_primitive_1d(W, W, 0, GAMMA))
     rho, vx, P = np.asarray(W)
     E = P / (GAMMA - 1.0) + 0.5 * rho * vx * vx
@@ -117,8 +118,7 @@ def test_compute_dt_cfl():
 
     rho, vx, P = 1.5, 0.7, 2.0
     CFL, dx = 0.4, 1.0 / 64
-    W = jnp.asarray(np.stack([np.full(32, rho), np.full(32, vx), np.full(32, P)],
-                             dtype=np.float32))
+    W = jnp.asarray(np.stack([np.full(32, rho), np.full(32, vx), np.full(32, P)], dtype=np.float32))
     U = prim_to_cons(W, GAMMA)
     dt = float(_make_compute_dt_fn(GAMMA, CFL, 1, dx, dx, dx)(U))
     cs = np.sqrt(GAMMA * P / rho)
@@ -139,11 +139,11 @@ def test_halo_periodic_1d_wraps():
     mesh = Mesh(np.asarray(jax.devices()[:1]).reshape((1,)), ("x",))
     halo = make_halo_shardmap(mesh, 1)
     U = jnp.asarray(np.arange(3 * 4, dtype=np.float32).reshape(3, 4))  # (Nvar, Nx)
-    padded = jax.jit(shard_map(
-        lambda u: halo(u, 0, 1), mesh=mesh,
-        in_specs=P(None, "x"), out_specs=P(None, "x")))(U)
+    padded = jax.jit(
+        shard_map(lambda u: halo(u, 0, 1), mesh=mesh, in_specs=P(None, "x"), out_specs=P(None, "x"))
+    )(U)
     padded = np.asarray(padded)
     assert padded.shape == (3, 6)
-    assert np.allclose(padded[:, 1:-1], np.asarray(U))   # interior unchanged
-    assert np.allclose(padded[:, 0], np.asarray(U)[:, -1])   # left ghost = last cell
-    assert np.allclose(padded[:, -1], np.asarray(U)[:, 0])   # right ghost = first cell
+    assert np.allclose(padded[:, 1:-1], np.asarray(U))  # interior unchanged
+    assert np.allclose(padded[:, 0], np.asarray(U)[:, -1])  # left ghost = last cell
+    assert np.allclose(padded[:, -1], np.asarray(U)[:, 0])  # right ghost = first cell

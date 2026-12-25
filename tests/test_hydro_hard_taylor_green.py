@@ -1,19 +1,21 @@
 """Inviscid Taylor-Green vortex at low Mach against a pseudo-spectral incompressible Euler reference.
 
 Measures LUNA's numerical dissipation (KE loss), velocity L2 error and enstrophy deficit in the reference's resolved window."""
+
 import numpy as np
 
 from tests import _tg_reference as tg
 from tests._helpers import check, gpu_only
 
-N_SPEC = 128                       # reference; within 6e-5 (rel. L2) of the 256^3 spectral run up to t = 2
+N_SPEC = 128  # reference; within 6e-5 (rel. L2) of the 256^3 spectral run up to t = 2
 TIMES = (1.0, 2.0)
 # n = 32, M = 0.1, default dt, CPU-8: (bound ~1.3x measured, measured) per metric.
-BOUND = {1.0: dict(ke_loss=(0.21, 0.162), l2=(0.155, 0.1195), z_deficit=(0.23, 0.179)),
-         2.0: dict(ke_loss=(0.47, 0.358), l2=(0.37, 0.283), z_deficit=(0.62, 0.477))}
+BOUND = {
+    1.0: dict(ke_loss=(0.21, 0.162), l2=(0.155, 0.1195), z_deficit=(0.23, 0.179)),
+    2.0: dict(ke_loss=(0.47, 0.358), l2=(0.37, 0.283), z_deficit=(0.62, 0.477)),
+}
 # M = 0.1 over M = 0.05 at n = 32, t = 1: rms(rho - 1) (~M^2: 4) and KE loss (~1/M: 0.5); measured 3.20, 0.536
 RATIO_BAND = {"drho": (2.46, 4.16), "ke_loss": (0.41, 0.70)}
-
 
 
 def measure(n, mach, times, mesh_shape=None):
@@ -25,7 +27,9 @@ def measure(n, mach, times, mesh_shape=None):
         m = tg.metrics(U, U0, ref, t)
         m["k_eff"] = tg.k_eff(m.pop("ek_ratio"), m.pop("e_ref"))
         m["z_deficit"] = 1.0 - m.pop("z_ratio")
-        print(f"MEASURED tg n={n} M={mach} t={t}: " + ", ".join(f"{k}={v:.5g}" for k, v in m.items()))
+        print(
+            f"MEASURED tg n={n} M={mach} t={t}: " + ", ".join(f"{k}={v:.5g}" for k, v in m.items())
+        )
         out[t] = m
     return out
 
@@ -56,15 +60,21 @@ def test_tg_mach_scaling():
 
 
 GPU_BOUND = {  # one MI300A (256^3 on two); (bound, measured) as above
-    64: {1.0: dict(ke_loss=(0.053, 0.0406), l2=(0.044, 0.0338), z_deficit=(0.059, 0.0453)),
-         2.0: dict(ke_loss=(0.148, 0.1139), l2=(0.124, 0.0950), z_deficit=(0.22, 0.1696))},
-    128: {1.0: dict(ke_loss=(0.0127, 0.00974), l2=(0.012, 0.00921), z_deficit=(0.0139, 0.01068)),
-          2.0: dict(ke_loss=(0.0385, 0.0296), l2=(0.0345, 0.0265), z_deficit=(0.0557, 0.0428))},
-    256: {1.0: dict(ke_loss=(0.003, 0.00229), l2=(0.0032, 0.00250), z_deficit=(0.0031, 0.00241)),
-          2.0: dict(ke_loss=(0.0092, 0.00707), l2=(0.0093, 0.00718), z_deficit=(0.0122, 0.00937))},
+    64: {
+        1.0: dict(ke_loss=(0.053, 0.0406), l2=(0.044, 0.0338), z_deficit=(0.059, 0.0453)),
+        2.0: dict(ke_loss=(0.148, 0.1139), l2=(0.124, 0.0950), z_deficit=(0.22, 0.1696)),
+    },
+    128: {
+        1.0: dict(ke_loss=(0.0127, 0.00974), l2=(0.012, 0.00921), z_deficit=(0.0139, 0.01068)),
+        2.0: dict(ke_loss=(0.0385, 0.0296), l2=(0.0345, 0.0265), z_deficit=(0.0557, 0.0428)),
+    },
+    256: {
+        1.0: dict(ke_loss=(0.003, 0.00229), l2=(0.0032, 0.00250), z_deficit=(0.0031, 0.00241)),
+        2.0: dict(ke_loss=(0.0092, 0.00707), l2=(0.0093, 0.00718), z_deficit=(0.0122, 0.00937)),
+    },
 }
-GPU_ORDER = (1.97, 2.37)           # KE loss at t = 1 over 64..256, measured 2.07 (-0.1, +0.3)
-GPU_RATIO_BAND = {"drho": (3.07, 5.2), "ke_loss": (0.39, 0.66)}   # n = 64; measured 3.996, 0.510
+GPU_ORDER = (1.97, 2.37)  # KE loss at t = 1 over 64..256, measured 2.07 (-0.1, +0.3)
+GPU_RATIO_BAND = {"drho": (3.07, 5.2), "ke_loss": (0.39, 0.66)}  # n = 64; measured 3.996, 0.510
 
 
 @gpu_only
@@ -72,7 +82,7 @@ def test_tg_dissipation_gpu():
     """64^3 to 256^3 on a GPU: the bounds and the second-order convergence of the KE loss."""
     loss = []
     for n in sorted(GPU_BOUND):
-        ms = (2, 1, 1) if n >= 256 else None             # 256^3 split over 2 GPUs; evolve raises with fewer
+        ms = (2, 1, 1) if n >= 256 else None  # 256^3 split over 2 GPUs; evolve raises with fewer
         res = measure(n, 0.1, TIMES, ms)
         assert_bounds(n, res, GPU_BOUND[n])
         loss.append(res[1.0]["ke_loss"])

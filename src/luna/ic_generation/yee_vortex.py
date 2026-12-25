@@ -11,10 +11,11 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Yee-Vortex-2D's and Yee-Vortex-3D's parameters, cfg.problem."""
+
     beta: float = 5.0
-    vx: float = 0.0                       # uniform flow carrying the vortex
+    vx: float = 0.0  # uniform flow carrying the vortex
     vy: float = 0.0
-    quad: int = 8                         # Gauss-Legendre points per axis of a cell; 1 samples the centre
+    quad: int = 8  # Gauss-Legendre points per axis of a cell; 1 samples the centre
 
 
 def transverse(cfg):

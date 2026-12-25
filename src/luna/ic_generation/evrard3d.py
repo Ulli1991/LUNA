@@ -13,6 +13,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Evrard-Collapse-3D's parameters, cfg.problem."""
+
     M: float = 1.0
     R: float = 1.0
     u: float = 0.05
@@ -32,9 +33,11 @@ def evrard_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
     if rho_amb_cfg > 0.0:
         rho_amb = rho_amb_cfg
     else:
-        rho_amb = 1.0e-3 * (3.0 * M / (4.0 * jnp.pi * R ** 3))
+        rho_amb = 1.0e-3 * (3.0 * M / (4.0 * jnp.pi * R**3))
 
-    dx = Lx / Nx; dy = Ly / Ny; dz = Lz / Nz
+    dx = Lx / Nx
+    dy = Ly / Ny
+    dz = Lz / Nz
     cx, cy, cz = 0.5 * Lx, 0.5 * Ly, 0.5 * Lz
 
     xs, xe = local_range(Nx, x_slice)

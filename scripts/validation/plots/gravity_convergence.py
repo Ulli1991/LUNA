@@ -8,6 +8,7 @@ radial binning from arepo_vs_luna.py. Solid lines, no titles, shared style.
 256³ snapshots are multi-GB to read — run this on a compute node (SLURM), not
 the login node.
 """
+
 import os
 import numpy as np
 from scripts.validation.plots._plotkit import mpl, save
@@ -15,14 +16,19 @@ from scripts.validation.plots._plotkit import mpl, save
 plt = mpl()
 from luna.utils.figstyle import decorate, FIGSIZE
 from scripts.validation.plots.arepo_vs_luna import (
-    AREPO_RUN, LUNA_SNAP, load_arepo, load_luna, radial_bins,
-    pick_snap_at_time, pick_luna_snap_at_time,
+    AREPO_RUN,
+    LUNA_SNAP,
+    load_arepo,
+    load_luna,
+    radial_bins,
+    pick_snap_at_time,
+    pick_luna_snap_at_time,
 )
 
 # (name, arepo_subdir, luna_subdir_template, target_t)
 TESTS = [
-    ("Evrard",   "evrard_3d",             "evrard_Nx{N}",   0.80),
-    ("BE sub",   "bonnor_ebert_3d_sub",   "be_xi5.0_Nx{N}", 3.00),
+    ("Evrard", "evrard_3d", "evrard_Nx{N}", 0.80),
+    ("BE sub", "bonnor_ebert_3d_sub", "be_xi5.0_Nx{N}", 3.00),
     ("BE super", "bonnor_ebert_3d_super", "be_xi10.0_Nx{N}", 3.00),
 ]
 RESOLUTIONS = [64, 128, 256]
@@ -35,7 +41,8 @@ def main():
 
         # AREPO reference (black).
         arepo_path = pick_snap_at_time(
-            os.path.join(AREPO_RUN, arepo_sub, "output", "snap_*.hdf5"), target_t)
+            os.path.join(AREPO_RUN, arepo_sub, "output", "snap_*.hdf5"), target_t
+        )
         if arepo_path:
             A = load_arepo(arepo_path)
             r_max = 0.5 * A["L"]
@@ -55,11 +62,11 @@ def main():
             LU = load_luna(luna_path)
             rm = r_max if r_max is not None else 0.5 * LU["L"]
             cL, mL = radial_bins(LU["r"], LU["rho"], n_bins=40, r_max=rm, log=True)
-            ax.loglog(cL, np.abs(mL), "-", lw=1.8, color=RES_COLOR[N],
-                      label=fr"LUNA $N={N}^3$")
+            ax.loglog(cL, np.abs(mL), "-", lw=1.8, color=RES_COLOR[N], label=rf"LUNA $N={N}^3$")
 
-        ax.set_xlabel(r"$r$"); ax.set_ylabel(r"$\rho$")
-        ax.set_xlim(left=2e-2)        # x-axis runs from 2e-2
+        ax.set_xlabel(r"$r$")
+        ax.set_ylabel(r"$\rho$")
+        ax.set_xlim(left=2e-2)  # x-axis runs from 2e-2
         ax.legend(loc="best")
         decorate(ax)
         fig.tight_layout()

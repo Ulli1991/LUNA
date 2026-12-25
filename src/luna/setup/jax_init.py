@@ -1,5 +1,6 @@
 """Process start-up: JAX distributed under SLURM (one GPU per task), float64
 as the config says, the compilation cache. Called once, before `run(cfg)`."""
+
 import os
 
 import jax
@@ -29,8 +30,11 @@ def _local_device_ids_from_slurm():
     # takes every GPU it can see. Say so explicitly -- given None, JAX's own
     # SLURM detection fills in [SLURM_LOCALID] and the process gets one GPU.
     if ntasks <= nnodes:
-        n = (len([x for x in visible.split(",") if x != ""]) if visible
-             else int(os.environ.get("SLURM_GPUS_ON_NODE") or 0))
+        n = (
+            len([x for x in visible.split(",") if x != ""])
+            if visible
+            else int(os.environ.get("SLURM_GPUS_ON_NODE") or 0)
+        )
         return list(range(n)) if n > 0 else None
     if visible is not None:
         n_visible = len([x for x in visible.split(",") if x != ""])
@@ -47,8 +51,11 @@ def _on_rocm():
     if plats and "gpu" not in plats:
         return "rocm" in plats
     from importlib.metadata import distributions
-    return any((d.metadata["Name"] or "").lower().replace("_", "-").startswith("jax-rocm")
-               for d in distributions())
+
+    return any(
+        (d.metadata["Name"] or "").lower().replace("_", "-").startswith("jax-rocm")
+        for d in distributions()
+    )
 
 
 def serialize_rocm_copies(print=print):
@@ -57,9 +64,13 @@ def serialize_rocm_copies(print=print):
     if "AMD_SERIALIZE_COPY" in os.environ or not _on_rocm():
         return False
     from jax._src import xla_bridge
+
     if xla_bridge.backends_are_initialized():
-        print("⚠ ROCm without AMD_SERIALIZE_COPY and the backend already started: "
-              "set AMD_SERIALIZE_COPY=3 in the job script (docs/ENV.md)", flush=True)
+        print(
+            "⚠ ROCm without AMD_SERIALIZE_COPY and the backend already started: "
+            "set AMD_SERIALIZE_COPY=3 in the job script (docs/ENV.md)",
+            flush=True,
+        )
         return False
     os.environ["AMD_SERIALIZE_COPY"] = "3"
     print("✓ AMD_SERIALIZE_COPY=3 (the ROCm copy-race workaround, docs/ENV.md)", flush=True)
@@ -83,10 +94,13 @@ def initialize_jax_distributed(enable_x64: bool = False):
     # ~17M lines / 777 MB of log per variant at 4096 ranks (job 1264426), all
     # funneled through srun onto the shared FS.
     import builtins
-    print = ((lambda *a, **k: None)
-             if int(os.environ.get("SLURM_PROCID", "0") or 0) != 0
-             else builtins.print)
-    serialize_rocm_copies(print)                 # before anything starts the backend
+
+    print = (
+        (lambda *a, **k: None)
+        if int(os.environ.get("SLURM_PROCID", "0") or 0) != 0
+        else builtins.print
+    )
+    serialize_rocm_copies(print)  # before anything starts the backend
     print("=" * 60)
     print("MULTI-NODE SHARDING MODE (1 GPU per process)")
     print("=" * 60)
@@ -101,8 +115,10 @@ def initialize_jax_distributed(enable_x64: bool = False):
     # fails ("hipDeviceGet HIP_ERROR_InvalidDevice" / topology-exchange timeout).
     local_device_ids = _local_device_ids_from_slurm()
 
-    if jax.distributed.is_initialized():           # a second launch in the same processes
-        print(f"✓ JAX distributed already initialized: process {jax.process_index()} / {jax.process_count()}")
+    if jax.distributed.is_initialized():  # a second launch in the same processes
+        print(
+            f"✓ JAX distributed already initialized: process {jax.process_index()} / {jax.process_count()}"
+        )
     else:
         try:
             init_kwargs = dict(
@@ -114,8 +130,7 @@ def initialize_jax_distributed(enable_x64: bool = False):
             # coordinator in time takes the whole job down with DEADLINE_EXCEEDED.
             # Keep it below the Slurm walltime so the failure is a clean error.
             if os.environ.get("LUNA_JAX_INIT_TIMEOUT"):
-                init_kwargs["initialization_timeout"] = int(
-                    os.environ["LUNA_JAX_INIT_TIMEOUT"])
+                init_kwargs["initialization_timeout"] = int(os.environ["LUNA_JAX_INIT_TIMEOUT"])
             if local_device_ids is not None:
                 init_kwargs["local_device_ids"] = local_device_ids
             jax.distributed.initialize(**init_kwargs)
@@ -133,15 +148,22 @@ def initialize_jax_distributed(enable_x64: bool = False):
                     f"JAX_COORDINATOR_ADDRESS={os.environ.get('JAX_COORDINATOR_ADDRESS')})"
                 ) from e
             print("  Running in single-process mode (use SLURM/MPI for multi-node)")
-            if os.environ.get("JAX_COORDINATOR_ADDRESS"):   # a coordinator was asked for: say why it failed
+            if os.environ.get(
+                "JAX_COORDINATOR_ADDRESS"
+            ):  # a coordinator was asked for: say why it failed
                 print(f"  jax.distributed.initialize failed: {e}")
 
     # Serialized launches deadlock RCCL across nodes: a bare ring ppermute
     # over 2 nodes never completes its first call (docs/AUTODIFF.md).
     nnodes = int(os.environ.get("SLURM_STEP_NUM_NODES") or os.environ.get("SLURM_NNODES") or 1)
-    if nnodes > 1 and (os.environ.get("HIP_LAUNCH_BLOCKING") or os.environ.get("AMD_SERIALIZE_KERNEL")):
-        print(f"⚠ HIP_LAUNCH_BLOCKING/AMD_SERIALIZE_KERNEL set on {nnodes} nodes: the "
-              "first cross-node collective will hang. Unset it.", flush=True)
+    if nnodes > 1 and (
+        os.environ.get("HIP_LAUNCH_BLOCKING") or os.environ.get("AMD_SERIALIZE_KERNEL")
+    ):
+        print(
+            f"⚠ HIP_LAUNCH_BLOCKING/AMD_SERIALIZE_KERNEL set on {nnodes} nodes: the "
+            "first cross-node collective will hang. Unset it.",
+            flush=True,
+        )
 
     # Configure JAX
     jax.config.update("jax_enable_x64", enable_x64)

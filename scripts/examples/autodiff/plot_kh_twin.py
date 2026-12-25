@@ -10,6 +10,7 @@ Panels:
   (c) True vs recovered 10 Fourier seed controls (a_k, b_k for k = 2..6).
   (d) L-BFGS-B velocity loss L and relative IC error ||v_y(p) - v_y(p*)|| / ||v_y(p*)|| across 4 starts.
 """
+
 import sys
 
 import numpy as np
@@ -44,21 +45,55 @@ def main(npz="kh_twin_luna.npz", out="code_paper_figs/autodiff_kh_twin.pdf"):
 
     # --- (a) True evolved density ---
     ax = axes[0, 0]
-    im0 = ax.imshow(rho_true.T, origin="lower", extent=[0, 1, 0, 1], cmap="magma", vmin=vmin, vmax=vmax, aspect="equal")
+    im0 = ax.imshow(
+        rho_true.T,
+        origin="lower",
+        extent=[0, 1, 0, 1],
+        cmap="magma",
+        vmin=vmin,
+        vmax=vmax,
+        aspect="equal",
+    )
     ax.set_xlabel(r"$x$")
     ax.set_ylabel(r"$y$")
-    ax.text(0.04, 0.94, r"(a) Truth $\rho_{\rm true}(T=20\,t_g)$", transform=ax.transAxes,
-            fontsize=11, color="white", fontweight="bold", va="top", ha="left")
+    ax.text(
+        0.04,
+        0.94,
+        r"(a) Truth $\rho_{\rm true}(T=20\,t_g)$",
+        transform=ax.transAxes,
+        fontsize=11,
+        color="white",
+        fontweight="bold",
+        va="top",
+        ha="left",
+    )
     cb0 = fig.colorbar(im0, ax=ax, fraction=0.046, pad=0.03)
     cb0.set_label(r"$\rho$", fontsize=12)
 
     # --- (b) Reconstructed evolved density ---
     ax = axes[0, 1]
-    im1 = ax.imshow(rho_rec.T, origin="lower", extent=[0, 1, 0, 1], cmap="magma", vmin=vmin, vmax=vmax, aspect="equal")
+    im1 = ax.imshow(
+        rho_rec.T,
+        origin="lower",
+        extent=[0, 1, 0, 1],
+        cmap="magma",
+        vmin=vmin,
+        vmax=vmax,
+        aspect="equal",
+    )
     ax.set_xlabel(r"$x$")
     ax.set_ylabel(r"$y$")
-    ax.text(0.03, 0.94, rf"(b) Recovered (RMS {rho_rms:.1e})", transform=ax.transAxes,
-            fontsize=10.5, color="white", fontweight="bold", va="top", ha="left")
+    ax.text(
+        0.03,
+        0.94,
+        rf"(b) Recovered (RMS {rho_rms:.1e})",
+        transform=ax.transAxes,
+        fontsize=10.5,
+        color="white",
+        fontweight="bold",
+        va="top",
+        ha="left",
+    )
     cb1 = fig.colorbar(im1, ax=ax, fraction=0.046, pad=0.03)
     cb1.set_label(r"$\rho$", fontsize=12)
 
@@ -66,18 +101,40 @@ def main(npz="kh_twin_luna.npz", out="code_paper_figs/autodiff_kh_twin.pdf"):
     ax = axes[1, 0]
     idx = np.arange(10)
     labels = [f"${s}_{k}$" for k in range(2, 7) for s in ("a", "b")]
-    ax.bar(idx, p_true * 1e3, width=0.58, color="#1f77b4", alpha=0.45, edgecolor="#1f77b4", lw=1.2, label=r"Truth $p^*$")
+    ax.bar(
+        idx,
+        p_true * 1e3,
+        width=0.58,
+        color="#1f77b4",
+        alpha=0.45,
+        edgecolor="#1f77b4",
+        lw=1.2,
+        label=r"Truth $p^*$",
+    )
     for s in range(finals.shape[0]):
-        ax.plot(idx, finals[s] * 1e3, "o", ms=5.5, color="#d95f02",
-                alpha=0.85, label="Recovered (4 starts)" if s == 0 else None)
+        ax.plot(
+            idx,
+            finals[s] * 1e3,
+            "o",
+            ms=5.5,
+            color="#d95f02",
+            alpha=0.85,
+            label="Recovered (4 starts)" if s == 0 else None,
+        )
     ax.axhline(0.0, color="0.4", lw=0.9)
     ax.set_xticks(idx)
     ax.set_xticklabels(labels, fontsize=11)
     ax.set_xlabel("Fourier seed mode")
     ax.set_ylabel(r"Amplitude ($\times 10^{-3}\,\Delta V$)")
-    ax.text(0.04, 0.06,
-            rf"(c)  $\|g-g_{{\rm fwd}}\|/\|g\|={rel_rf:.1e}$, $\|g-g_{{\rm FD}}\|/\|g\|={rel_fd:.1e}$",
-            transform=ax.transAxes, fontsize=10, va="bottom", ha="left")
+    ax.text(
+        0.04,
+        0.06,
+        rf"(c)  $\|g-g_{{\rm fwd}}\|/\|g\|={rel_rf:.1e}$, $\|g-g_{{\rm FD}}\|/\|g\|={rel_fd:.1e}$",
+        transform=ax.transAxes,
+        fontsize=10,
+        va="bottom",
+        ha="left",
+    )
     decorate(ax)
     ax.xaxis.grid(False)
     legend(ax, loc="upper right", fontsize=10.5)
@@ -91,10 +148,24 @@ def main(npz="kh_twin_luna.npz", out="code_paper_figs/autodiff_kh_twin.pdf"):
         ic = H[s, :, 1]
         valid = np.isfinite(L) & (L > 0)
         it = np.arange(1, valid.sum() + 1)
-        ax.semilogy(it, L[valid], "-", color="#1b9e77", lw=1.6, alpha=0.85,
-                    label=r"Velocity loss $L$" if s == 0 else None)
-        ax2.semilogy(it, ic[valid], "--", color="#7570b3", lw=1.5, alpha=0.85,
-                     label=r"IC error $\|p-p^*\|/\|p^*\|$" if s == 0 else None)
+        ax.semilogy(
+            it,
+            L[valid],
+            "-",
+            color="#1b9e77",
+            lw=1.6,
+            alpha=0.85,
+            label=r"Velocity loss $L$" if s == 0 else None,
+        )
+        ax2.semilogy(
+            it,
+            ic[valid],
+            "--",
+            color="#7570b3",
+            lw=1.5,
+            alpha=0.85,
+            label=r"IC error $\|p-p^*\|/\|p^*\|$" if s == 0 else None,
+        )
         ic_finals.append(float(ic[valid][-1]))
     ax.set_xlabel("L-BFGS-B gradient evaluations")
     ax.set_ylabel(r"Velocity loss $L(p)$", color="#1b9e77")
@@ -109,14 +180,23 @@ def main(npz="kh_twin_luna.npz", out="code_paper_figs/autodiff_kh_twin.pdf"):
     h2, l2 = ax2.get_legend_handles_labels()
     ax.legend(h1 + h2, l1 + l2, loc="upper right", frameon=False, fontsize=10.5)
     from matplotlib.ticker import MaxNLocator
+
     ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-    ax.text(0.04, 0.06,
-            f"(d)  4 starts: final IC err {min(ic_finals):.1e}\u2013{max(ic_finals):.1e}",
-            transform=ax.transAxes, fontsize=10.5, va="bottom", ha="left")
+    ax.text(
+        0.04,
+        0.06,
+        f"(d)  4 starts: final IC err {min(ic_finals):.1e}\u2013{max(ic_finals):.1e}",
+        transform=ax.transAxes,
+        fontsize=10.5,
+        va="bottom",
+        ha="left",
+    )
 
     save(fig, out, also_png=True, close=True)
-    print(f"wrote {out} (+ .png) | rel_rf={rel_rf:.2e} | rel_fd={rel_fd:.2e} | "
-          f"ic_err={min(ic_finals):.2e}..{max(ic_finals):.2e} | rho_max={rho_max:.2e}")
+    print(
+        f"wrote {out} (+ .png) | rel_rf={rel_rf:.2e} | rel_fd={rel_fd:.2e} | "
+        f"ic_err={min(ic_finals):.2e}..{max(ic_finals):.2e} | rho_max={rho_max:.2e}"
+    )
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """Serial HDF5 checkpoint writer (full simulation state for exact restart)."""
+
 import os
 import h5py
 

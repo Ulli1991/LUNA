@@ -14,6 +14,7 @@ tolerance. Each section has teeth: the same check with a perturbed input (gamma)
 - Noh (`tests/test_hydro_hard_noh_multid.py`, `tests/test_hydro_hard_noh_planar.py`): Noh 1987 (JCP 72, 78)
   closed form for gamma = 5/3: shock speed 1/3, post-shock rho = 4, 16, 64 and p = 4/3, 16/3, 64/3.
 """
+
 import numpy as np
 import pytest
 from scipy.integrate import quad
@@ -37,9 +38,13 @@ def half_unit(printed):
 
 # ---------------------------------------------------------------------------------------------------------- Riemann
 # Toro (2009) Table 4.2 (sec. 4.3.3) as printed, (p*, u*, rho*_L, rho*_R); er.TORO_STAR holds the same numbers.
-TORO_42 = {1: ("0.30313", "0.92745", "0.42632", "0.26557"), 2: ("0.00189", "0.00000", "0.02185", "0.02185"),
-           3: ("460.894", "19.5975", "0.57506", "5.99924"), 4: ("46.0950", "-6.19633", "5.99242", "0.57511"),
-           5: ("1691.64", "8.68975", "14.2823", "31.0426")}
+TORO_42 = {
+    1: ("0.30313", "0.92745", "0.42632", "0.26557"),
+    2: ("0.00189", "0.00000", "0.02185", "0.02185"),
+    3: ("460.894", "19.5975", "0.57506", "5.99924"),
+    4: ("46.0950", "-6.19633", "5.99242", "0.57511"),
+    5: ("1691.64", "8.68975", "14.2823", "31.0426"),
+}
 
 
 # Toro Table 4.1 test 5 data as printed (6 digits: the rounded star states of tests 3 and 4); tests 1-4 are exact.
@@ -100,8 +105,11 @@ def fan_misses(g_solver):
     xi = np.linspace(*w["left"], 201)[1:-1]
     rho, u, p = er.sample(WL, WR, g_solver, xi)
     a, aL = np.sqrt(g * p / rho), np.sqrt(g * WL[2] / WL[0])
-    return (float(np.abs(u - a - xi).max()), float(np.abs(p / rho ** g * WL[0] ** g / WL[2] - 1).max()),
-            float(np.abs(u + 2 * a / (g - 1) - 2 * aL / (g - 1)).max()))
+    return (
+        float(np.abs(u - a - xi).max()),
+        float(np.abs(p / rho**g * WL[0] ** g / WL[2] - 1).max()),
+        float(np.abs(u + 2 * a / (g - 1) - 2 * aL / (g - 1)).max()),
+    )
 
 
 def test_riemann_toro_test1_profile_teeth():
@@ -125,15 +133,29 @@ def test_riemann_toro_test1_profile():
     rho, u, p = er.sample(WL, WR, g, xi)
     a = np.sqrt(g * p / rho)
     check("Toro 1 fan max |u - a - xi|", float(np.abs(u - a - xi).max()), 1e-14)
-    check("Toro 1 fan max |p rho^-g / (p_L rho_L^-g) - 1|", float(np.abs(p / rho ** g * WL[0] ** g / WL[2] - 1).max()),
-          1e-14)
-    check("Toro 1 fan max |J+ - J+_L|", float(np.abs(u + 2 * a / (g - 1) - 2 * aL / (g - 1)).max()), 1e-14)
-    plateaus = {(tail + 0.5 * (w["u"] - tail)): (w["rho_L"], w["u"], w["p"]),
-                (w["u"] + 0.5 * (S - w["u"])): (w["rho_R"], w["u"], w["p"]),
-                (head - 0.1): WL, (S + 0.1): WR}
+    check(
+        "Toro 1 fan max |p rho^-g / (p_L rho_L^-g) - 1|",
+        float(np.abs(p / rho**g * WL[0] ** g / WL[2] - 1).max()),
+        1e-14,
+    )
+    check(
+        "Toro 1 fan max |J+ - J+_L|",
+        float(np.abs(u + 2 * a / (g - 1) - 2 * aL / (g - 1)).max()),
+        1e-14,
+    )
+    plateaus = {
+        (tail + 0.5 * (w["u"] - tail)): (w["rho_L"], w["u"], w["p"]),
+        (w["u"] + 0.5 * (S - w["u"])): (w["rho_R"], w["u"], w["p"]),
+        (head - 0.1): WL,
+        (S + 0.1): WR,
+    }
     for x, want in plateaus.items():
         got = [v[0] for v in er.sample(WL, WR, g, np.array([x]))]
-        check(f"Toro 1 plateau xi={x:.4f} max |W - W_exact|", max(abs(a_ - b) for a_, b in zip(got, want)), 0.0)
+        check(
+            f"Toro 1 plateau xi={x:.4f} max |W - W_exact|",
+            max(abs(a_ - b) for a_, b in zip(got, want)),
+            0.0,
+        )
     down, up = (w["rho_R"], w["u"], w["p"]), WR
 
     def flux(r, v, q):
@@ -141,18 +163,32 @@ def test_riemann_toro_test1_profile():
 
     def cons(r, v, q):
         return np.array([r, r * v, q / (g - 1) + 0.5 * r * v * v])
+
     rh = np.abs(flux(*down) - flux(*up) - S * (cons(*down) - cons(*up))).max()
     check("Toro 1 right shock max |[F] - S [U]|", float(rh), 1e-14)
     # Table 4.2 quantities through the sampled profile (not only through waves())
-    for name, m in zip(("p*", "u*", "rho*_L", "rho*_R"),
-                       [abs(v - float(s)) / half_unit(s) for v, s in zip(
-                           (plateaus[next(iter(plateaus))][2], plateaus[next(iter(plateaus))][1],
-                            er.sample(WL, WR, g, np.array([0.5 * (tail + w["u"])]))[0][0],
-                            er.sample(WL, WR, g, np.array([0.5 * (S + w["u"])]))[0][0]), TORO_42[1])]):
+    for name, m in zip(
+        ("p*", "u*", "rho*_L", "rho*_R"),
+        [
+            abs(v - float(s)) / half_unit(s)
+            for v, s in zip(
+                (
+                    plateaus[next(iter(plateaus))][2],
+                    plateaus[next(iter(plateaus))][1],
+                    er.sample(WL, WR, g, np.array([0.5 * (tail + w["u"])]))[0][0],
+                    er.sample(WL, WR, g, np.array([0.5 * (S + w["u"])]))[0][0],
+                ),
+                TORO_42[1],
+            )
+        ],
+    ):
         check(f"Toro 1 sampled {name} |exact - Table 4.2| / half unit", m, 1.0)
 
 
-VAC_L, VAC_R = (1.0, -4.0, 0.4), (1.0, 4.0, 0.4)       # Toro sec. 4.6: u_R - u_L = 8 > 2 (a_L + a_R) / (g - 1)
+VAC_L, VAC_R = (
+    (1.0, -4.0, 0.4),
+    (1.0, 4.0, 0.4),
+)  # Toro sec. 4.6: u_R - u_L = 8 > 2 (a_L + a_R) / (g - 1)
 
 
 def test_riemann_vacuum_refused():
@@ -171,7 +207,8 @@ def test_riemann_vacuum_refused():
 # Kamm & Timmes 2007 Tables 1-3 (gamma = 1.4, omega = 0): rows (V, lam, f, g, h), 4 decimals; as transcribed in
 # ExactPack exactpack/tests/test_sedov.py (TestSedovFunctionsTable1-3).
 KT_TABLES = {
-    1: ("0.5500 0.5400 0.5300 0.5200 0.5100 0.5000 0.4950 0.4900 0.4850 0.4820 0.4800 0.4790 0.4780 0.4770 0.4765 "
+    1: (
+        "0.5500 0.5400 0.5300 0.5200 0.5100 0.5000 0.4950 0.4900 0.4850 0.4820 0.4800 0.4790 0.4780 0.4770 0.4765 "
         "0.4763 0.4762 0.4762",
         "0.9797 0.9420 0.9013 0.8565 0.8050 0.7419 0.7029 0.6553 0.5925 0.5396 0.4912 0.4589 0.4161 0.3480 0.2810 "
         "0.2320 0.1680 0.1040",
@@ -180,8 +217,10 @@ KT_TABLES = {
         "0.8620 0.6662 0.5159 0.3981 0.3020 0.2201 0.1823 0.1453 0.1075 0.0826 0.0641 0.0535 0.0415 0.0263 0.0153 "
         "0.0095 0.0042 0.0013",
         "0.9159 0.7917 0.6922 0.6119 0.5458 0.4905 0.4661 0.4437 0.4230 0.4112 0.4037 0.4001 0.3964 0.3929 0.3911 "
-        "0.3905 0.3901 0.3900"),
-    2: ("0.4166 0.4100 0.4050 0.4000 0.3950 0.3900 0.3820 0.3770 0.3720 0.3670 0.3640 0.3620 0.3600 0.3585 0.3578 "
+        "0.3905 0.3901 0.3900",
+    ),
+    2: (
+        "0.4166 0.4100 0.4050 0.4000 0.3950 0.3900 0.3820 0.3770 0.3720 0.3670 0.3640 0.3620 0.3600 0.3585 0.3578 "
         "0.3575 0.3573 0.3572 0.3572 0.3571 0.3571 0.3571 0.3571",
         "0.9998 0.9802 0.9644 0.9476 0.9295 0.9096 0.8725 0.8442 0.8094 0.7629 0.7242 0.6894 0.6390 0.5745 0.5180 "
         "0.4748 0.4222 0.3654 0.3000 0.2500 0.2000 0.1500 0.1000",
@@ -190,8 +229,10 @@ KT_TABLES = {
         "0.9972 0.7651 0.6281 0.5161 0.4233 0.3450 0.2427 0.1892 0.1415 0.0974 0.0718 0.0545 0.0362 0.0208 0.0123 "
         "0.0079 0.0044 0.0021 0.0008 0.0003 0.0001 0.0000 0.0000",
         "0.9984 0.8658 0.7829 0.7122 0.6513 0.5982 0.5266 0.4884 0.4545 0.4241 0.4074 0.3969 0.3867 0.3794 0.3760 "
-        "0.3746 0.3737 0.3732 0.3730 0.3729 0.3729 0.3729 0.3729"),
-    3: ("0.3300 0.3250 0.3200 0.3120 0.3060 0.3000 0.2950 0.2915 0.2890 0.2870 0.2860 0.2857 0.2857 0.2857 0.2857 "
+        "0.3746 0.3737 0.3732 0.3730 0.3729 0.3729 0.3729 0.3729",
+    ),
+    3: (
+        "0.3300 0.3250 0.3200 0.3120 0.3060 0.3000 0.2950 0.2915 0.2890 0.2870 0.2860 0.2857 0.2857 0.2857 0.2857 "
         "0.2857",
         "0.9913 0.9773 0.9622 0.9342 0.9080 0.8747 0.8359 0.7950 0.7493 0.6788 0.5794 0.4560 0.3600 0.2960 0.2000 "
         "0.1040",
@@ -200,9 +241,10 @@ KT_TABLES = {
         "0.8388 0.6454 0.4984 0.3248 0.2275 0.1508 0.0968 0.0620 0.0379 0.0174 0.0052 0.0009 0.0001 0.0000 0.0000 "
         "0.0000",
         "0.9116 0.7992 0.7082 0.5929 0.5238 0.4674 0.4273 0.4021 0.3857 0.3732 0.3672 0.3656 0.3655 0.3655 0.3655 "
-        "0.3655"),
+        "0.3655",
+    ),
 }
-KT_HALF = 0.5e-4                                       # half a unit of the 4th decimal
+KT_HALF = 0.5e-4  # half a unit of the 4th decimal
 
 
 def kt_row_miss(j, gamma, row):
@@ -218,11 +260,14 @@ def kt_row_miss(j, gamma, row):
         dV = np.exp(np.atleast_1d(u))
         q = np.vstack([V0 + dV, *se._similarity_dv(dV, gamma, j)])
         return np.abs(q - np.asarray(row)[:, None]).max(0) / KT_HALF
+
     u = np.linspace(np.log(1e-300), np.log(top), 20001)
     m = miss(u)
     i = int(np.argmin(m))
     lo, hi = u[max(i - 1, 0)], u[min(i + 1, len(u) - 1)]
-    best = minimize_scalar(lambda x: miss(x)[0], bounds=(lo, hi), method="bounded", options=dict(xatol=1e-14))
+    best = minimize_scalar(
+        lambda x: miss(x)[0], bounds=(lo, hi), method="bounded", options=dict(xatol=1e-14)
+    )
     return float(min(m[i], best.fun))
 
 
@@ -248,18 +293,30 @@ def alpha_control(gamma, j):
     independent of the sigma substitution in exact_sedov.energy_integrals."""
     V0, V2 = se.v_range(gamma, j)
     a2 = -(gamma - 1) / (2.0 * (gamma - 1) + j)
-    a1 = (j + 2) * gamma / (2.0 + j * (gamma - 1)) * (2.0 * j * (2.0 - gamma) / (gamma * (j + 2) ** 2) - a2)
+    a1 = (
+        (j + 2)
+        * gamma
+        / (2.0 + j * (gamma - 1))
+        * (2.0 * j * (2.0 - gamma) / (gamma * (j + 2) ** 2) - a2)
+    )
     e = (2.0 + j * (gamma - 1)) / 2.0
 
     def dens(dV, part):
         lam, f, g, h = se._similarity_dv(dV, gamma, j)
         V = V0 + dV
         dlam = lam * (-2.0 / (j + 2) / V - a2 / dV + a1 * e / (1.0 - e * V))
-        w = (0.5 * (gamma + 1) / (gamma - 1) * g * (2.0 / (gamma + 1)) ** 2 * f ** 2 if part == 0
-             else (2.0 / (gamma + 1)) / (gamma - 1) * h)
+        w = (
+            0.5 * (gamma + 1) / (gamma - 1) * g * (2.0 / (gamma + 1)) ** 2 * f**2
+            if part == 0
+            else (2.0 / (gamma + 1)) / (gamma - 1) * h
+        )
         return w * lam ** (j - 1) * dlam
-    return tuple(se._ALPHA_PREFACTOR[j] * quad(dens, 0.0, V2 - V0, args=(k,), epsabs=0.0, epsrel=1e-12,
-                                               limit=500)[0] for k in (0, 1))
+
+    return tuple(
+        se._ALPHA_PREFACTOR[j]
+        * quad(dens, 0.0, V2 - V0, args=(k,), epsabs=0.0, epsrel=1e-12, limit=500)[0]
+        for k in (0, 1)
+    )
 
 
 # KT Table 4 (gamma = 1.4, t = 1): J1 (eval1) printed; alpha = c_j (J1 + 2 J2 / (gamma - 1)), c = 1/2, pi, 2 pi,
@@ -281,11 +338,20 @@ def test_sedov_alpha_against_kamm_timmes():
         check(f"Sedov j={j} |alpha / alpha_control - 1|", abs(alpha / (ck + ct) - 1), 1e-10)
         J1 = KT_PLANAR[j] * kin / KT_C[j]
         J2 = KT_PLANAR[j] * th * (G14 - 1) / (2 * KT_C[j])
-        print(f"MEASURED Sedov j={j} alpha={alpha:.9f} (KT convention {KT_PLANAR[j] * alpha:.9f}) J1={J1:.9g} "
-              f"J2={J2:.9g}")
-        check(f"Sedov j={j} |J1 - KT Table 4| / half unit", abs(J1 - float(KT_J1[j])) / half_unit(KT_J1[j]), 1.0)
-    check("Sedov j=3 |alpha - KT E0 0.851072| / half unit",
-          abs(se.sedov_alpha(G14, 3) - float(KT_E0_SPH)) / half_unit(KT_E0_SPH), 1.0)
+        print(
+            f"MEASURED Sedov j={j} alpha={alpha:.9f} (KT convention {KT_PLANAR[j] * alpha:.9f}) J1={J1:.9g} "
+            f"J2={J2:.9g}"
+        )
+        check(
+            f"Sedov j={j} |J1 - KT Table 4| / half unit",
+            abs(J1 - float(KT_J1[j])) / half_unit(KT_J1[j]),
+            1.0,
+        )
+    check(
+        "Sedov j=3 |alpha - KT E0 0.851072| / half unit",
+        abs(se.sedov_alpha(G14, 3) - float(KT_E0_SPH)) / half_unit(KT_E0_SPH),
+        1.0,
+    )
 
 
 def test_sedov_alpha_teeth():
@@ -299,14 +365,18 @@ def test_sedov_alpha_teeth():
 
 
 # KT Table 5 planar and cylindrical rows (rho2, u2, e2, p2) at r2 = 0.5, 0.75, t = 1, rho0 = 1.
-KT_T5 = {1: (0.5, ("6.0", "2.77778e-01", "3.85802e-02", "9.25926e-02")),
-         2: (0.75, ("6.0", "3.125e-01", "4.88281e-02", "1.17188e-01"))}
+KT_T5 = {
+    1: (0.5, ("6.0", "2.77778e-01", "3.85802e-02", "9.25926e-02")),
+    2: (0.75, ("6.0", "3.125e-01", "4.88281e-02", "1.17188e-01")),
+}
 
 
 def test_sedov_post_shock_teeth():
     """Teeth: the post-shock state at gamma = 1.41 misses KT Table 5 (rho2 = 6 at gamma = 1.4) in both rows."""
     for j, (r2, printed) in KT_T5.items():
-        rho = se.solution(np.array([r2]), 1.0, se.sedov_alpha(1.41, j) * r2 ** (j + 2), 1.0, 1.41, j)[0]
+        rho = se.solution(
+            np.array([r2]), 1.0, se.sedov_alpha(1.41, j) * r2 ** (j + 2), 1.0, 1.41, j
+        )[0]
         miss = abs(rho[0] - float(printed[0])) / half_unit(printed[0])
         print(f"MEASURED teeth Sedov j={j} gamma=1.41 rho2 miss / half unit = {miss:.3e}")
         assert miss > 1.0 + 1e-9
@@ -322,7 +392,11 @@ def test_sedov_post_shock_state_table_5(j):
     check(f"Sedov j={j} |R_s - r2|", abs(Rs - r2), 1e-14)
     got = (rho[0], u[0], p[0] / ((G14 - 1) * rho[0]), p[0])
     for name, v, sv in zip(("rho2", "u2", "e2", "p2"), got, printed):
-        check(f"Sedov j={j} {name} |exact - KT Table 5| / half unit", abs(v - float(sv)) / half_unit(sv), 1.0 + 1e-9)
+        check(
+            f"Sedov j={j} {name} |exact - KT Table 5| / half unit",
+            abs(v - float(sv)) / half_unit(sv),
+            1.0 + 1e-9,
+        )
 
 
 # ---------------------------------------------------------------------------------------------------------- Guderley
@@ -335,7 +409,11 @@ def test_guderley_exponent_rkb_table_1(key):
     lo, hi = eg._classify(1.0 / (a - 5e-10), g, j), eg._classify(1.0 / (a + 5e-10), g, j)
     print(f"MEASURED Guderley j={j} gamma={g:.4f} classify(alpha -+ 5e-10) = {lo}, {hi}")
     assert lo != hi, f"no eigenvalue within 5e-10 of RKB alpha {a}"
-    check(f"Guderley j={j} gamma={g:.4f} |1/exponent - RKB| / 5e-10", abs(1.0 / eg.exponent(j, g) - a) / 5e-10, 1.0)
+    check(
+        f"Guderley j={j} gamma={g:.4f} |1/exponent - RKB| / 5e-10",
+        abs(1.0 / eg.exponent(j, g) - a) / 5e-10,
+        1.0,
+    )
 
 
 def test_guderley_teeth_wrong_gamma():
@@ -354,22 +432,42 @@ def test_noh_against_noh_1987():
     exact rationals, bound FP64 round-off (4 ulp)."""
     import tests.test_hydro_hard_noh_multid as nm
     import tests.test_hydro_hard_noh_planar as npl
-    assert (nm.G, nm.RHO0, abs(nm.U0)) == (5.0 / 3.0, 1.0, 1.0) and (npl.G, npl.RHO0, abs(npl.U0)) == (5 / 3, 1, 1)
+
+    assert (nm.G, nm.RHO0, abs(nm.U0)) == (5.0 / 3.0, 1.0, 1.0) and (
+        npl.G,
+        npl.RHO0,
+        abs(npl.U0),
+    ) == (5 / 3, 1, 1)
     eps = 4 * np.finfo(float).eps
-    check("Noh shock speed |D - 1/3| (multid, planar)", max(abs(nm.D - 1 / 3), abs(npl.D - 1 / 3)), eps)
-    check("Noh planar |rho_s - 4|, |p_s - 4/3|", max(abs(npl.RHO_S - 4), abs(npl.P_S - 4 / 3)), 4 * eps)
+    check(
+        "Noh shock speed |D - 1/3| (multid, planar)",
+        max(abs(nm.D - 1 / 3), abs(npl.D - 1 / 3)),
+        eps,
+    )
+    check(
+        "Noh planar |rho_s - 4|, |p_s - 4/3|",
+        max(abs(npl.RHO_S - 4), abs(npl.P_S - 4 / 3)),
+        4 * eps,
+    )
     for d, (r_want, p_want) in {1: (4.0, 4 / 3), 2: (16.0, 16 / 3), 3: (64.0, 64 / 3)}.items():
-        check(f"Noh d={d} |rho_s / {r_want:g} - 1|, |p_s / p - 1|",
-              max(abs(nm.rho_s(d) / r_want - 1), abs(nm.p_s(d) / p_want - 1)), eps)
+        check(
+            f"Noh d={d} |rho_s / {r_want:g} - 1|, |p_s / p - 1|",
+            max(abs(nm.rho_s(d) / r_want - 1), abs(nm.p_s(d) / p_want - 1)),
+            eps,
+        )
         r, t = np.array([0.5, 0.8]), 0.6
         rho = nm.exact_point(d, r, t)[0]
-        check(f"Noh d={d} pre-shock |rho / (1 + t/r)^(d-1) - 1|", float(np.abs(rho / (1 + t / r) ** (d - 1) - 1).max()),
-              eps)
+        check(
+            f"Noh d={d} pre-shock |rho / (1 + t/r)^(d-1) - 1|",
+            float(np.abs(rho / (1 + t / r) ** (d - 1) - 1).max()),
+            eps,
+        )
 
 
 def test_noh_teeth_wrong_gamma(monkeypatch):
     """Teeth: the Noh helpers with the gamma = 7/5 compression (6) miss rho_s = 4, 16, 64 by far more than round-off."""
     import tests.test_hydro_hard_noh_multid as nm
+
     monkeypatch.setattr(nm, "COMP", (1.4 + 1.0) / (1.4 - 1.0))
     for d, want in ((1, 4.0), (2, 16.0), (3, 64.0)):
         miss = abs(nm.rho_s(d) / want - 1)

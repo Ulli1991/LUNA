@@ -8,6 +8,7 @@ dispatcher. A file written for another config is refused.
 Also pinned: the generator's own per-rank path. It used to index with the
 (start, end) pairs the ranks are given, taking two cells instead of a range.
 """
+
 from dataclasses import replace
 
 import numpy as np
@@ -25,12 +26,28 @@ RANGES = ((6, 18), (0, 12), (12, 24))
 
 
 def _cloud(**over):
-    units = UnitSystem(UnitLength_in_cm=3.085677581e18, UnitMass_in_g=1.98892e33,
-                       UnitVelocity_in_cm_per_s=1.0e5)
-    base = dict(test_problem="Turbulent-Sphere-3D", SPATIAL_DIMENSION=3, BOUNDARY=0,
-                Nx=N, Ny=N, Nz=N, Lx=8.0, Ly=8.0, Lz=8.0, gamma=5.0 / 3.0, units=units,
-                mass_msun=2000.0, radius_pc=2.0, T_K=15.0,
-                mach=8.0, sink_star_mu=2.3, seed=3)
+    units = UnitSystem(
+        UnitLength_in_cm=3.085677581e18, UnitMass_in_g=1.98892e33, UnitVelocity_in_cm_per_s=1.0e5
+    )
+    base = dict(
+        test_problem="Turbulent-Sphere-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=0,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=8.0,
+        Ly=8.0,
+        Lz=8.0,
+        gamma=5.0 / 3.0,
+        units=units,
+        mass_msun=2000.0,
+        radius_pc=2.0,
+        T_K=15.0,
+        mach=8.0,
+        sink_star_mu=2.3,
+        seed=3,
+    )
     base.update(over)
     return _with_problem(Params, **base)
 
@@ -43,7 +60,7 @@ def _sub(U, ranges):
 @pytest.fixture
 def written(tmp_path):
     cfg = _cloud()
-    write_ic(cfg, str(tmp_path), slab=5)          # 5 does not divide 24: a ragged last slab
+    write_ic(cfg, str(tmp_path), slab=5)  # 5 does not divide 24: a ragged last slab
     return replace(cfg, ic_dir=str(tmp_path)), turbulent_sphere_3d(cfg)
 
 
@@ -64,8 +81,9 @@ def test_the_dispatcher_reads_the_file_when_ic_dir_is_set(written):
 
 def test_the_generators_own_rank_path_takes_a_range():
     cfg = _cloud()
-    np.testing.assert_array_equal(turbulent_sphere_3d(cfg, *RANGES),
-                                  _sub(turbulent_sphere_3d(cfg), RANGES))
+    np.testing.assert_array_equal(
+        turbulent_sphere_3d(cfg, *RANGES), _sub(turbulent_sphere_3d(cfg), RANGES)
+    )
 
 
 def test_a_file_for_another_cloud_is_refused(written):

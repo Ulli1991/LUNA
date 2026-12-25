@@ -1,4 +1,5 @@
 """3D Kelvin-Helmholtz on a thin periodic z-slab."""
+
 import jax.numpy as jnp
 
 from ._grid import local_range
@@ -21,7 +22,7 @@ def kelvin_helmholtz_3d(cfg, x_slice=None, y_slice=None, z_slice=None):
         print("3D Kelvin-Helmholtz Configuration:")
         print(f"  X-Y plane: {Nx} x {Ny}, Lx={Lx}, Ly={Ly}")
         print(f"  Z-direction: Nz={Nz}, Lz={Lz:.6f} (auto, 16 cells, dz={dx:.6f})")
-        print(f"  Total cells: {Nx*Ny*Nz:,}")
+        print(f"  Total cells: {Nx * Ny * Nz:,}")
 
     x_start, x_end = local_range(Nx, x_slice)
 

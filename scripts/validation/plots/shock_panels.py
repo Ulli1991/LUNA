@@ -6,6 +6,7 @@ vs AthenaK PPMX (RK2) at Nx=8192 as the high-resolution reference.
 For each of Sod / Shu-Osher / Woodward-Colella we plot density, velocity
 and pressure as functions of x, in one row.
 """
+
 from pathlib import Path
 import matplotlib.pyplot as plt
 
@@ -25,23 +26,29 @@ PROBLEMS = {
     "Sod-Shock": dict(
         slug="sod",
         t_end=0.2,
-        x_min=0.0, x_max=1.0, lx_runner=1.0,
+        x_min=0.0,
+        x_max=1.0,
+        lx_runner=1.0,
         boundary=1,
-        gamma=5.0 / 3.0,             # Sod traditionally γ=5/3
+        gamma=5.0 / 3.0,  # Sod traditionally γ=5/3
     ),
     "Shu-Osher": dict(
         slug="shu_osher",
         t_end=1.8,
-        x_min=-5.0, x_max=5.0, lx_runner=10.0,
+        x_min=-5.0,
+        x_max=5.0,
+        lx_runner=10.0,
         boundary=1,
-        gamma=1.4,                   # textbook Shu-Osher uses γ=1.4
+        gamma=1.4,  # textbook Shu-Osher uses γ=1.4
     ),
     "Woodward-Colella": dict(
         slug="woodward_colella",
         t_end=0.038,
-        x_min=0.0, x_max=1.0, lx_runner=1.0,
-        boundary=2,                  # reflecting walls — the gas is contained
-        gamma=1.4,                   # textbook WC uses γ=1.4 (peak ρ ≈ 6)
+        x_min=0.0,
+        x_max=1.0,
+        lx_runner=1.0,
+        boundary=2,  # reflecting walls — the gas is contained
+        gamma=1.4,  # textbook WC uses γ=1.4 (peak ρ ≈ 6)
     ),
 }
 
@@ -52,12 +59,12 @@ AK_REF_DIR = Path("reference/athenak")
 
 
 def plot_one(problem_name, params):
-    slug    = params["slug"]
-    t_end   = params["t_end"]
-    x_min   = params["x_min"]
-    lx      = params["lx_runner"]
-    bnd     = params["boundary"]   # 1 = zero-gradient, 2 = reflecting
-    gam     = params["gamma"]
+    slug = params["slug"]
+    t_end = params["t_end"]
+    x_min = params["x_min"]
+    lx = params["lx_runner"]
+    bnd = params["boundary"]  # 1 = zero-gradient, 2 = reflecting
+    gam = params["gamma"]
 
     base = dict(
         test_problem=problem_name,
@@ -68,7 +75,7 @@ def plot_one(problem_name, params):
         t_end=t_end,
         time_bet_snaps=t_end,
         ORDER=1,
-        LIMITER=0,                 # minmod, per user spec
+        LIMITER=0,  # minmod, per user spec
         CFL=0.4,
         PLOT_AFTER_SIM=False,
         enable_x64=True,
@@ -78,12 +85,11 @@ def plot_one(problem_name, params):
     results = sweep(base, "Nx", NX_SCAN, output_dir_template=out_template)
 
     # One row of three; house style is (N*W, H) for an N-column multipanel.
-    fig, axes = plt.subplots(1, 3, figsize=(FIGSIZE[0] * 3, FIGSIZE[1]),
-                             sharex=True)
+    fig, axes = plt.subplots(1, 3, figsize=(FIGSIZE[0] * 3, FIGSIZE[1]), sharex=True)
     panels = [
         (axes[0], "rho", "density"),
-        (axes[1], "vx",  r"$v_x$"),
-        (axes[2], "P",   "pressure"),
+        (axes[1], "vx", r"$v_x$"),
+        (axes[2], "P", "pressure"),
     ]
 
     # AthenaK PPMX 8192 reference (load .bin via bin_convert; physical x in
@@ -94,8 +100,7 @@ def plot_one(problem_name, params):
             ref = load_ak(ak_path, gamma=gam)
             ref_fields = {"rho": ref["rho"], "vx": ref["vx"], "P": ref["P"]}
             for ax, key, _ in panels:
-                ax.plot(ref["x"], ref_fields[key], "k-", lw=2.0,
-                        label="AthenaK PPMX (Nx=8192)")
+                ax.plot(ref["x"], ref_fields[key], "k-", lw=2.0, label="AthenaK PPMX (Nx=8192)")
         except Exception as exc:
             print(f"WARN: could not load AthenaK reference {ak_path}: {exc}")
     else:
@@ -108,17 +113,15 @@ def plot_one(problem_name, params):
         fields = {"rho": snap["rho"], "vx": snap["vx"], "P": snap["P"]}
         color = cmap(0.15 + 0.7 * i / max(1, len(results) - 1))
         for ax, key, _ in panels:
-            ax.plot(x_phys, fields[key], color=color, lw=1.0,
-                    label=f"LUNA Nx={Nx}")
+            ax.plot(x_phys, fields[key], color=color, lw=1.0, label=f"LUNA Nx={Nx}")
 
     for ax, _, label in panels:
         ax.set_ylabel(label)
-        ax.set_xlabel("x")          # every panel is on the bottom row now
+        ax.set_xlabel("x")  # every panel is on the bottom row now
         decorate(ax)
     # Woodward-Colella: top-left (clear there); Sod / Shu-Osher: bottom-left
     leg_loc = "upper left" if slug == "woodward_colella" else "lower left"
-    axes[0].legend(loc=leg_loc, fontsize=10, handlelength=1.2,
-                   labelspacing=0.3, borderaxespad=0.3)
+    axes[0].legend(loc=leg_loc, fontsize=10, handlelength=1.2, labelspacing=0.3, borderaxespad=0.3)
 
     fig.tight_layout()
     fname_pdf = f"code_paper_figs/shock_panels_{slug}.pdf"

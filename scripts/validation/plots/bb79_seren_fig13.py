@@ -10,6 +10,7 @@ condensations.
 Reads snapshots/bb79_baro_Nx256 (barotropic) and snapshots/bb79_baro_Nx256_sinks
 (sinks); override base via LUNA_BB_SNAP_BARO / LUNA_BB_SNAP_SINK.
 """
+
 import os
 
 import numpy as np
@@ -21,19 +22,19 @@ plt = mpl()
 
 PC = 3.0856775814913673e18
 MYR = 1.0e6 * 3.15576e7
-UNIT_TIME_S = PC / 1.0e5                       # pc / (km/s)
-TIMES_MYR = [0.025, 0.033, 0.055]              # SEREN Fig 13 (a),(b),(c)
+UNIT_TIME_S = PC / 1.0e5  # pc / (km/s)
+TIMES_MYR = [0.025, 0.033, 0.055]  # SEREN Fig 13 (a),(b),(c)
 TIMES_CODE = [t * MYR / UNIT_TIME_S for t in TIMES_MYR]
-ZOOM_PC = 0.005                                # half-width of the SEREN Fig 13 frame
+ZOOM_PC = 0.005  # half-width of the SEREN Fig 13 frame
 
 ROWS = [
     ("barotropic", os.environ.get("LUNA_BB_SNAP_BARO", "snapshots/bb79_baro_Nx256")),
-    ("+ sinks",    os.environ.get("LUNA_BB_SNAP_SINK", "snapshots/bb79_baro_Nx256_sinks")),
+    ("+ sinks", os.environ.get("LUNA_BB_SNAP_SINK", "snapshots/bb79_baro_Nx256_sinks")),
 ]
 
 
 def main():
-    panels = {}                                # (row, col) -> (S, L)
+    panels = {}  # (row, col) -> (S, L)
     for r, (_, dp) in enumerate(ROWS):
         dirs, times = snap_times(dp)
         if len(dirs) == 0:
@@ -43,7 +44,9 @@ def main():
             k = int(np.argmin(np.abs(times - tc)))
             S, L, _ = luna_column_density(dirs[k])
             panels[(r, c)] = (np.maximum(S, 1e-30), L)
-            print(f"  row{r} {TIMES_MYR[c]*1e3:g}kyr -> snap t={times[k]*UNIT_TIME_S/MYR*1e3:.1f}kyr")
+            print(
+                f"  row{r} {TIMES_MYR[c] * 1e3:g}kyr -> snap t={times[k] * UNIT_TIME_S / MYR * 1e3:.1f}kyr"
+            )
     if not panels:
         raise SystemExit("no BB79 snapshots found")
 
@@ -60,21 +63,44 @@ def main():
     for r, (rlab, _) in enumerate(ROWS):
         for c, tmyr in enumerate(TIMES_MYR):
             ax = axes[r][c]
-            ax.grid(False); ax.set_xticks([]); ax.set_yticks([])
+            ax.grid(False)
+            ax.set_xticks([])
+            ax.set_yticks([])
             if (r, c) not in panels:
-                ax.text(0.5, 0.5, "(no data)", transform=ax.transAxes,
-                        ha="center", va="center", color="0.5", fontsize=10)
+                ax.text(
+                    0.5,
+                    0.5,
+                    "(no data)",
+                    transform=ax.transAxes,
+                    ha="center",
+                    va="center",
+                    color="0.5",
+                    fontsize=10,
+                )
             else:
                 S, L = panels[(r, c)]
-                im = ax.imshow(np.log10(S).T, origin="lower", extent=(0, L, 0, L),
-                               vmin=vmin, vmax=vmax, cmap="magma",
-                               interpolation="bilinear")
+                im = ax.imshow(
+                    np.log10(S).T,
+                    origin="lower",
+                    extent=(0, L, 0, L),
+                    vmin=vmin,
+                    vmax=vmax,
+                    cmap="magma",
+                    interpolation="bilinear",
+                )
                 ctr = 0.5 * L
                 ax.set_xlim(ctr - ZOOM_PC, ctr + ZOOM_PC)
                 ax.set_ylim(ctr - ZOOM_PC, ctr + ZOOM_PC)
-            if r == 0:                          # in-panel time label (no titles)
-                ax.text(0.05, 0.90, f"{tmyr * 1e3:g} kyr", transform=ax.transAxes,
-                        color="white", fontsize=11, fontweight="bold")
+            if r == 0:  # in-panel time label (no titles)
+                ax.text(
+                    0.05,
+                    0.90,
+                    f"{tmyr * 1e3:g} kyr",
+                    transform=ax.transAxes,
+                    color="white",
+                    fontsize=11,
+                    fontweight="bold",
+                )
             if c == 0:
                 ax.set_ylabel(rlab, fontsize=12)
     fig.tight_layout()

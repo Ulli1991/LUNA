@@ -1,24 +1,25 @@
 """Photodissociation, photoelectric field and shielding for networks 5 and 17 (calc_photo.F, photoinit_ism.F).
 Columns are arrays whose last axis is the TreeCol pixel, each weighted 1 / n_pix; docs/CHEMISTRY.md.
 """
+
 import jax.numpy as jnp
 import numpy as np
 
 from luna.chemistry import tables as tb
 
-AV_PER_NH = 5.348e-22            # A_V per H column at dust_to_gas = 1 (AV_conversion_factor)
-SIGMA_DUST_LW = 2e-21            # LW dust cross-section per H (calc_photo.F:273)
-K_H2_THIN = 3.3e-11              # H2 photodissociation rate at G0 = 1 [s^-1] (photoinit_ism.F:50)
+AV_PER_NH = 5.348e-22  # A_V per H column at dust_to_gas = 1 (AV_conversion_factor)
+SIGMA_DUST_LW = 2e-21  # LW dust cross-section per H (calc_photo.F:273)
+K_H2_THIN = 3.3e-11  # H2 photodissociation rate at G0 = 1 [s^-1] (photoinit_ism.F:50)
 
-K_CO_THIN = 1.235e-10            # CO photodissociation rate at G0 = 1 [s^-1] (photoinit_ism.F:101)
-K_CHX = 2.94e-10                 # CH_x photodestruction per G_dust, NL97 (rate_eq_simple.F:213)
+K_CO_THIN = 1.235e-10  # CO photodissociation rate at G0 = 1 [s^-1] (photoinit_ism.F:101)
+K_CHX = 2.94e-10  # CH_x photodestruction per G_dust, NL97 (rate_eq_simple.F:213)
 
 
 def _pixel_mean(values):
     """sum_i (1/n_pix) v_i over the last axis (calc_photo.F fac_uv_pix = 1/nray), in loop order."""
     w = values * (1.0 / values.shape[-1])
     s = w[..., 0]
-    for k in range(1, values.shape[-1]):         # not a reduction: same bits for any batch shape
+    for k in range(1, values.shape[-1]):  # not a reduction: same bits for any batch shape
         s = s + w[..., k]
     return s
 
@@ -41,8 +42,10 @@ def h2_self_shielding(n_h2_col, temp):
     b5 = jnp.sqrt(tb.KBOLTZ * jnp.asarray(temp, jnp.float64) / tb.MH) / 1e5
     x = n_h2_col / 5e14
     sq = jnp.sqrt(1.0 + x)
-    f = 9.65e-1 / ((1.0 + x / b5[..., None]) * (1.0 + x / b5[..., None])) \
+    f = (
+        9.65e-1 / ((1.0 + x / b5[..., None]) * (1.0 + x / b5[..., None]))
         + 3.5e-2 * jnp.exp(-8.5e-4 * sq) / sq
+    )
     return _pixel_mean(f)
 
 
@@ -54,13 +57,16 @@ def hd_self_shielding(n_hd_local, n_h2_col, x_h2, x_hd, abund_d, temp, weight_bo
     x = (n_hd_local[..., None] + ratio[..., None] * n_h2_col) / 5e14
     sq = jnp.sqrt(1.0 + x)
     a = jnp.where(x < 1e1, 9.5e-1, jnp.where(x < 1e4, 9.4e-1, 9.85e-1))
-    tail = jnp.where(x < 1e1, 5.0e-2 * jnp.exp(-8.5e-4 * sq) / sq,
-                     jnp.where(x < 1e4, 6.0e-2 / sq**1.5, 4.0e-3 / sq**0.9))
+    tail = jnp.where(
+        x < 1e1,
+        5.0e-2 * jnp.exp(-8.5e-4 * sq) / sq,
+        jnp.where(x < 1e4, 6.0e-2 / sq**1.5, 4.0e-3 / sq**0.9),
+    )
     d = 1.0 + x / b5[..., None]
     w = 1.0 / n_h2_col.shape[-1]
     terms = w * (a / (d * d) + tail) if weight_both else w * a / (d * d) + tail
     s = terms[..., 0]
-    for k in range(1, terms.shape[-1]):          # the Fortran's pixel loop order
+    for k in range(1, terms.shape[-1]):  # the Fortran's pixel loop order
         s = s + terms[..., k]
     return s
 
@@ -95,8 +101,7 @@ def co_shielding(n_co_col, n_h2_col):
     return theta_h2 * theta_co
 
 
-def photo_rates(g0, n_h_col, n_h2_col, n_co_col, dgr, av_local=0.0, g0_lw=None,
-                co_shield=False):
+def photo_rates(g0, n_h_col, n_h2_col, n_co_col, dgr, av_local=0.0, g0_lw=None, co_shield=False):
     """State-independent photo rates (calc_photo, iphoto = 6): dict k_h2_dust, k_co, g_dust, chi."""
     g0 = jnp.asarray(g0, jnp.float64)
     dgr = jnp.asarray(dgr, jnp.float64)
@@ -109,7 +114,9 @@ def photo_rates(g0, n_h_col, n_h2_col, n_co_col, dgr, av_local=0.0, g0_lw=None,
     if co_shield:
         k_co = k_co * co_shielding(n_co_col, n_h2_col)
     on = g0 != 0.0
-    return {"k_h2_dust": jnp.where(on, K_H2_THIN * g0_lw * f_dust, 0.0),
-            "k_co": jnp.where(on, k_co, 0.0),
-            "g_dust": jnp.where(on, 1.0 * g0 * f_simp, 0.0),
-            "chi": chi}
+    return {
+        "k_h2_dust": jnp.where(on, K_H2_THIN * g0_lw * f_dust, 0.0),
+        "k_co": jnp.where(on, k_co, 0.0),
+        "g_dust": jnp.where(on, 1.0 * g0 * f_simp, 0.0),
+        "chi": chi,
+    }

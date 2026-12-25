@@ -2,6 +2,7 @@
 
 A reference solution for tests and validation; the hydro step never calls it (it uses HLLC/HLL).
 States are primitive (rho, u, p)."""
+
 import numpy as np
 
 # Toro (2009) Table 4.1: (W_L, W_R, x0, t_end) of tests 1-5, gamma = 1.4.
@@ -38,10 +39,12 @@ def star(WL, WR, g):
     (rl, ul, pl), (rr, ur, pr) = WL, WR
     al, ar = np.sqrt(g * pl / rl), np.sqrt(g * pr / rr)
     if 2.0 * (al + ar) / (g - 1.0) <= ur - ul:
-        raise ValueError(f"the data generate vacuum (Toro eq. 4.40): u_R - u_L = {ur - ul} >= 2 (a_L + a_R) / (g - 1)"
-                         f" = {2.0 * (al + ar) / (g - 1.0)}; no star region")
+        raise ValueError(
+            f"the data generate vacuum (Toro eq. 4.40): u_R - u_L = {ur - ul} >= 2 (a_L + a_R) / (g - 1)"
+            f" = {2.0 * (al + ar) / (g - 1.0)}; no star region"
+        )
     z = (g - 1.0) / (2.0 * g)
-    p = ((al + ar - 0.5 * (g - 1.0) * (ur - ul)) / (al / pl ** z + ar / pr ** z)) ** (1.0 / z)
+    p = ((al + ar - 0.5 * (g - 1.0) * (ur - ul)) / (al / pl**z + ar / pr**z)) ** (1.0 / z)
     for _ in range(100):
         fl, dl = _f(p, rl, pl, g)
         fr, dr = _f(p, rr, pr, g)
@@ -78,8 +81,11 @@ def _fan(W, xi, g, s):
     rho, u, p = W
     a = np.sqrt(g * p / rho)
     c = 2.0 / (g + 1.0) - s * (g - 1.0) / ((g + 1.0) * a) * (u - xi)
-    return rho * c ** (2.0 / (g - 1.0)), 2.0 / (g + 1.0) * (-s * a + 0.5 * (g - 1.0) * u + xi), \
-        p * c ** (2.0 * g / (g - 1.0))
+    return (
+        rho * c ** (2.0 / (g - 1.0)),
+        2.0 / (g + 1.0) * (-s * a + 0.5 * (g - 1.0) * u + xi),
+        p * c ** (2.0 * g / (g - 1.0)),
+    )
 
 
 def sample(WL, WR, g, xi):
@@ -87,8 +93,10 @@ def sample(WL, WR, g, xi):
     xi = np.asarray(xi, dtype=np.float64)
     w = waves(WL, WR, g)
     out = [np.empty_like(xi) for _ in range(3)]
-    for s, W, rs, (head, tail) in ((-1.0, WL, w["rho_L"], w["left"]),
-                                   (1.0, WR, w["rho_R"], w["right"])):
+    for s, W, rs, (head, tail) in (
+        (-1.0, WL, w["rho_L"], w["left"]),
+        (1.0, WR, w["rho_R"], w["right"]),
+    ):
         side = (xi < w["u"]) if s < 0 else (xi >= w["u"])
         outer = side & (s * (xi - head) > 0)
         inner = side & (s * (xi - tail) <= 0)

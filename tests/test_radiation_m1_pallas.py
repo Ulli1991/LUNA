@@ -8,6 +8,7 @@ compiled Triton kernel matches one sweep to one unit in the last place, in
 the flux only (the floor rounds differently, 3.8e-16 relative, measured);
 over the six sweeps of a step that reaches the energy too.
 The interpreter cannot run inside a shard_map, so the mesh test needs GPUs."""
+
 from dataclasses import replace
 
 import numpy as np
@@ -29,7 +30,7 @@ def _field(groups, seed=0, n=N):
     rng = np.random.default_rng(seed)
     E = np.exp(rng.normal(size=(groups, n, n, n)))
     F = 0.6 * CHAT * E[:, None] * rng.uniform(-0.5, 0.5, size=(groups, 3, n, n, n))
-    E[:, 5:7, :, :] *= 1e-40                        # a front: the floor and minmod earn their keep
+    E[:, 5:7, :, :] *= 1e-40  # a front: the floor and minmod earn their keep
     return jnp.asarray(np.concatenate([E[:, None], F], axis=1))
 
 
@@ -51,8 +52,14 @@ def _padded_sweeps(R, dt, dx, boundary):
     """The fused split step as it was: an XLA pad along d before every sweep."""
     for d in m1_pallas.SWEEPS:
         Rp = jax.vmap(lambda r: m1._pad_axis_local(r, 2, boundary, d))(R)
-        R = jnp.stack([m1_pallas.sweep(Rp[k], 0.5 * dt, dx, d, chat=CHAT,
-                                       interpret=m1_pallas.interpret_mode()) for k in range(R.shape[0])])
+        R = jnp.stack(
+            [
+                m1_pallas.sweep(
+                    Rp[k], 0.5 * dt, dx, d, chat=CHAT, interpret=m1_pallas.interpret_mode()
+                )
+                for k in range(R.shape[0])
+            ]
+        )
     return R
 
 
@@ -63,7 +70,7 @@ def test_the_unpadded_split_step_is_the_padded_sweeps(boundary, once, monkeypatc
     the predictor once per cell (two kernels): bitwise the padded fused sweeps, two groups, a
     grid whose axes differ."""
     monkeypatch.setattr(m1_pallas, "KERNEL", "pallas")
-    monkeypatch.setattr(m1_pallas, "PREDICT_ONCE_MAX_CELLS", 2 ** 40 if once else 0)
+    monkeypatch.setattr(m1_pallas, "PREDICT_ONCE_MAX_CELLS", 2**40 if once else 0)
     shape = (8, 16, 32)
     rng = np.random.default_rng(7)
     E = np.exp(rng.normal(size=(2,) + shape))
@@ -76,17 +83,34 @@ def test_the_unpadded_split_step_is_the_padded_sweeps(boundary, once, monkeypatc
     np.testing.assert_array_equal(b, a)
 
 
-@pytest.mark.skipif(jax.default_backend() == "cpu" or jax.device_count() < 2,
-                    reason="the compiled kernel inside a shard_map: two GPUs")
+@pytest.mark.skipif(
+    jax.default_backend() == "cpu" or jax.device_count() < 2,
+    reason="the compiled kernel inside a shard_map: two GPUs",
+)
 def test_the_fused_stage_on_a_mesh_is_the_fused_stage_on_one_device(monkeypatch):
     """Sharded along x, the x sweeps take the halo and y and z the unpadded path: bitwise one device."""
     from luna.sources.radiation import setup_radiation
-    cfg = replace(_rad_cfg(N), rad_groups=1, rad_ionization=True, rad_E0=0.0,
-                  rad_kappa_a=0.0, rad_kappa_s=0.0, rad_source=0.0, rad_sigma=50.0,
-                  rad_alpha_B=0.3, rad_m_H=1.0, rad_photon_rate=20.0,
-                  rad_cs2_neutral=0.01, rad_cs2_ionized=1.0, rad_source_radius=0.1,
-                  gamma=5.0 / 3.0, rad_substeps=2, rad_kernel="pallas")
-    monkeypatch.setattr(m1_pallas, "KERNEL", "auto")      # restored after: the stage sets it
+
+    cfg = replace(
+        _rad_cfg(N),
+        rad_groups=1,
+        rad_ionization=True,
+        rad_E0=0.0,
+        rad_kappa_a=0.0,
+        rad_kappa_s=0.0,
+        rad_source=0.0,
+        rad_sigma=50.0,
+        rad_alpha_B=0.3,
+        rad_m_H=1.0,
+        rad_photon_rate=20.0,
+        rad_cs2_neutral=0.01,
+        rad_cs2_ionized=1.0,
+        rad_source_radius=0.1,
+        gamma=5.0 / 3.0,
+        rad_substeps=2,
+        rad_kernel="pallas",
+    )
+    monkeypatch.setattr(m1_pallas, "KERNEL", "auto")  # restored after: the stage sets it
     out = []
     for mesh_shape in ((1, 1, 1), (2, 1, 1)):
         sh = NamedSharding(_mesh(mesh_shape), P(None, "x", "y", "z"))
@@ -102,17 +126,33 @@ def test_the_fused_stage_on_a_mesh_is_the_fused_stage_on_one_device(monkeypatch)
         np.testing.assert_array_equal(b, a)
 
 
-@pytest.mark.skipif(jax.default_backend() == "cpu" or jax.device_count() < 2,
-                    reason="the compiled kernel inside a shard_map: two GPUs")
+@pytest.mark.skipif(
+    jax.default_backend() == "cpu" or jax.device_count() < 2,
+    reason="the compiled kernel inside a shard_map: two GPUs",
+)
 def test_the_fused_stage_on_a_mesh_is_the_xla_one(monkeypatch):
     from luna.sources.radiation import setup_radiation
-    cfg = replace(_rad_cfg(N), rad_groups=1, rad_ionization=True, rad_E0=0.0,
-                  rad_kappa_a=0.0, rad_kappa_s=0.0, rad_source=0.0, rad_sigma=50.0,
-                  rad_alpha_B=0.3, rad_m_H=1.0, rad_photon_rate=20.0,
-                  rad_cs2_neutral=0.01, rad_cs2_ionized=1.0, rad_source_radius=0.1,
-                  gamma=5.0 / 3.0, rad_substeps=2)
+
+    cfg = replace(
+        _rad_cfg(N),
+        rad_groups=1,
+        rad_ionization=True,
+        rad_E0=0.0,
+        rad_kappa_a=0.0,
+        rad_kappa_s=0.0,
+        rad_source=0.0,
+        rad_sigma=50.0,
+        rad_alpha_B=0.3,
+        rad_m_H=1.0,
+        rad_photon_rate=20.0,
+        rad_cs2_neutral=0.01,
+        rad_cs2_ionized=1.0,
+        rad_source_radius=0.1,
+        gamma=5.0 / 3.0,
+        rad_substeps=2,
+    )
     many = NamedSharding(_mesh((2, 1, 1)), P(None, "x", "y", "z"))
-    monkeypatch.setattr(m1_pallas, "KERNEL", "auto")      # restored after: the stage sets it
+    monkeypatch.setattr(m1_pallas, "KERNEL", "auto")  # restored after: the stage sets it
     out = {}
     for kernel in ("xla", "pallas"):
         rad = setup_radiation(replace(cfg, rad_kernel=kernel), many, is_main=False)
@@ -130,8 +170,9 @@ def test_the_fused_stage_on_a_mesh_is_the_xla_one(monkeypatch):
         np.testing.assert_allclose(b, a, rtol=1e-12, atol=1e-15 * max(np.abs(a).max(), 1e-300))
 
 
-@pytest.mark.skipif(jax.default_backend() not in ("gpu", "rocm", "cuda"),
-                    reason="the compiled kernel needs a GPU")
+@pytest.mark.skipif(
+    jax.default_backend() not in ("gpu", "rocm", "cuda"), reason="the compiled kernel needs a GPU"
+)
 def test_on_a_gpu_auto_picks_the_kernel_and_it_is_the_xla_sweep(monkeypatch):
     R = _field(1, n=64)
     monkeypatch.setattr(m1_pallas, "KERNEL", "auto")

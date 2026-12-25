@@ -1,6 +1,7 @@
 """Framework-agnostic worker behind the AMUSE interface, on a resident LunaState.
 
 No `amuse` dependency; get/set_grid_state exchange internal energy (docs/TORCH.md)."""
+
 from dataclasses import replace as _replace
 
 import jax
@@ -28,9 +29,10 @@ class LunaWorker:
         # the devices itself. x64 is only ever turned on, never off.
         import jax as _jax
         from luna.setup.jax_init import initialize_jax_distributed
+
         initialize_jax_distributed(
-            enable_x64=bool(getattr(cfg, "enable_x64", False))
-            or bool(_jax.config.jax_enable_x64))
+            enable_x64=bool(getattr(cfg, "enable_x64", False)) or bool(_jax.config.jax_enable_x64)
+        )
         self.cfg = cfg
         self.gamma = float(cfg.gamma)
         self.grid = GridParams.from_config(cfg)
@@ -41,11 +43,19 @@ class LunaWorker:
         self.dz = cfg.Lz / cfg.Nz
         self._compute_dt_fn = None
         self._step_fn = None
-        self.state = None          # LunaState, set by initialize_code()
+        self.state = None  # LunaState, set by initialize_code()
         self._committed = False
         # what Torch has handed over, for the per-bridge-step feedback line
-        self._fb = {"n_sn": 0, "E_sn": 0.0, "dm_sn": 0.0, "n_wind": 0, "dm_wind": 0.0,
-                    "E_wind": 0.0, "n_src": 0, "Q": 0.0}
+        self._fb = {
+            "n_sn": 0,
+            "E_sn": 0.0,
+            "dm_sn": 0.0,
+            "n_wind": 0,
+            "dm_wind": 0.0,
+            "E_wind": 0.0,
+            "n_src": 0,
+            "Q": 0.0,
+        }
         self._ion_fractions = None
 
     # -- lifecycle ----------------------------------------------------------
@@ -57,8 +67,7 @@ class LunaWorker:
         self._torch_restart_guard(restart)
 
         # Passing U0 discards the initial conditions `build` makes.
-        U0 = None if build_ic else jnp.zeros(
-            (self.nvar, self.Nx, self.Ny, self.Nz))
+        U0 = None if build_ic else jnp.zeros((self.nvar, self.Nx, self.Ny, self.Nz))
         self.state = build_luna_state(self.cfg, is_main=False, U0=U0)
 
         if build_ic:
@@ -74,23 +83,23 @@ class LunaWorker:
         # Gas<->particle gravity is LUNA physics (lives in gravity/); the store
         # is coupling glue (lives in amuse_luna/).
         from luna.gravity.particle_mesh import ParticleMeshGravity
-        from amuse_luna.particles import (
-            ParticleStore, default_sink_schema, default_star_schema)
+        from amuse_luna.particles import ParticleStore, default_sink_schema, default_star_schema
+
         self.bridge = ParticleMeshGravity(self.cfg)
         self.stars = ParticleStore(
-            int(getattr(self.cfg, "star_max_count", 1024)), default_star_schema(), "stars")
-        self.sinks = ParticleStore(
-            int(self.cfg.sink_max_count), default_sink_schema(), "sinks")
+            int(getattr(self.cfg, "star_max_count", 1024)), default_star_schema(), "stars"
+        )
+        self.sinks = ParticleStore(int(self.cfg.sink_max_count), default_sink_schema(), "sinks")
         self._kick_kernels = None
-        self._sink_sync_at = None       # (step, t) the sink store last mirrored
-        self._pointer = "mass"          # 'mass' -> stars, 'sink' -> sinks
+        self._sink_sync_at = None  # (step, t) the sink store last mirrored
+        self._pointer = "mass"  # 'mass' -> stars, 'sink' -> sinks
         self._new_star_tags = []
         # LUNA-side star formation: IMF queues per sink, RNG seeded from the config
         self._sf_queues = {}
         self._sf_rng = np.random.default_rng(int(self.cfg.seed) + 7919)
-        self._chk_written = -1          # the last coupled checkpoint's number
-        self._chk_tick = -1             # the snapshot tick it was written at
-        self._chk_wall = None           # and when, by the wall clock
+        self._chk_written = -1  # the last coupled checkpoint's number
+        self._chk_tick = -1  # the snapshot tick it was written at
+        self._chk_wall = None  # and when, by the wall clock
         if restart:
             self._restore_coupled()
         return 0
@@ -100,11 +109,13 @@ class LunaWorker:
     # IMF queues, RNG, feedback), written at Torch's IO_out tick; flash.par must agree.
     def _checkpoint_dir(self):
         from luna.file_io.checkpoint_utils import checkpoint_dir
+
         return checkpoint_dir(self.cfg)
 
     def _torch_restart_guard(self, restart):
         """Check that flash.par's `restart` agrees with the LUNA config."""
         import os
+
         if not os.path.isfile("flash.par"):
             return
         par = {}
@@ -118,20 +129,23 @@ class LunaWorker:
         if torch_restart != restart:
             raise ValueError(
                 f"flash.par says restart={torch_restart} and the LUNA config "
-                f"says restart={restart}: Torch and LUNA must restart together")
+                f"says restart={restart}: Torch and LUNA must restart together"
+            )
         self._torch_chknum = int(par.get("checkpointFileNumber", 0)) if torch_restart else None
 
     def _restore_coupled(self):
         """Restore the worker's half of the coupled checkpoint at the step `build` restarted."""
         import json
         import os
+
         step = int(self.state.step)
         d = self._checkpoint_dir()
         man = os.path.join(d, f"coupled_{step:06d}.json")
         if not os.path.isfile(man):
             raise FileNotFoundError(
                 f"restart: the gas came back at step {step} but no coupled "
-                f"checkpoint {man} goes with it (sinks, stars, IMF queues)")
+                f"checkpoint {man} goes with it (sinks, stars, IMF queues)"
+            )
         with open(man) as fh:
             meta = json.load(fh)
         chk = int(meta["chk"])
@@ -139,31 +153,49 @@ class LunaWorker:
             raise ValueError(
                 f"flash.par restarts Torch from checkpointFileNumber="
                 f"{self._torch_chknum} but the LUNA checkpoint set is coupled "
-                f"checkpoint {chk} (step {step})")
+                f"checkpoint {chk} (step {step})"
+            )
         z = np.load(os.path.join(d, f"coupled_{step:06d}.npz"), allow_pickle=False)
 
         def group(prefix):
-            return {k[len(prefix):]: z[k] for k in z.files if k.startswith(prefix)}
+            return {k[len(prefix) :]: z[k] for k in z.files if k.startswith(prefix)}
 
         # LUNA's sinks: the species arrays, replicated again if the mesh wants it
         part = self.state._s.species.get(SINK_SPECIES)
         if part is not None:
             fields = group("sinks.")
             extra = group("sinks.extra.") or None
-            part = _replace(part, pos=jnp.asarray(fields["pos"]), p=jnp.asarray(fields["p"]),
-                            mass=jnp.asarray(fields["mass"]),
-                            active=jnp.asarray(fields["active"]),
-                            g=jnp.asarray(fields["g"]) if "g" in fields else None,
-                            extra=({**(part.extra or {}), **{k: jnp.asarray(v) for k, v in extra.items()}}
-                                   if extra else part.extra))
-            sp = next((s for s in self.state.physics.gravity.species if s.name == SINK_SPECIES), None) \
-                if self.state.physics.gravity is not None else None
+            part = _replace(
+                part,
+                pos=jnp.asarray(fields["pos"]),
+                p=jnp.asarray(fields["p"]),
+                mass=jnp.asarray(fields["mass"]),
+                active=jnp.asarray(fields["active"]),
+                g=jnp.asarray(fields["g"]) if "g" in fields else None,
+                extra=(
+                    {**(part.extra or {}), **{k: jnp.asarray(v) for k, v in extra.items()}}
+                    if extra
+                    else part.extra
+                ),
+            )
+            sp = (
+                next(
+                    (s for s in self.state.physics.gravity.species if s.name == SINK_SPECIES), None
+                )
+                if self.state.physics.gravity is not None
+                else None
+            )
             if sp is not None and hasattr(sp, "settle_after_restart"):
                 part = sp.settle_after_restart(part)
             self.state._s.species[SINK_SPECIES] = part
         # Torch's particles and what it parked on them
-        self.stars.load({"arrays": group("stars."), "tag_to_slot": meta["stars_tag_to_slot"],
-                         "next_tag": meta["stars_next_tag"]})
+        self.stars.load(
+            {
+                "arrays": group("stars."),
+                "tag_to_slot": meta["stars_tag_to_slot"],
+                "next_tag": meta["stars_next_tag"],
+            }
+        )
         self._new_star_tags = [int(t) for t in meta.get("new_star_tags", [])]
         self._pointer = "mass"
         self._sink_sync_at = None
@@ -171,13 +203,17 @@ class LunaWorker:
         self._sf_queues = {int(k): z[f"sfq.{k}"] for k in meta.get("sf_queue_keys", [])}
         self._sf_rng = np.random.default_rng()
         self._sf_rng.bit_generator.state = meta["sf_rng_state"]
-        self._fb = {k: (int(v) if k.startswith("n_") else float(v))
-                    for k, v in meta.get("feedback", self._fb).items()}
+        self._fb = {
+            k: (int(v) if k.startswith("n_") else float(v))
+            for k, v in meta.get("feedback", self._fb).items()
+        }
         self._chk_written = chk
         self._chk_tick = int(meta.get("tick", chk))
-        print(f"✓ coupled checkpoint {chk} restored: step {step}, t={float(self.state.t):.6e}, "
-              f"{self.stars.n_active} stars, {int(np.sum(np.asarray(part.active) > 0)) if part is not None else 0} sinks",
-              flush=True)
+        print(
+            f"✓ coupled checkpoint {chk} restored: step {step}, t={float(self.state.t):.6e}, "
+            f"{self.stars.n_active} stars, {int(np.sum(np.asarray(part.active) > 0)) if part is not None else 0} sinks",
+            flush=True,
+        )
 
     def _write_coupled(self, chk, tick=None):
         """Coupled checkpoint `chk` of the state as it is now."""
@@ -185,20 +221,26 @@ class LunaWorker:
         import os
         from jax.experimental import multihost_utils
         from luna.file_io.write_checkpoint_distributed import write_checkpoint_distributed
+
         s = self.state._s
         step, t = int(s.step), float(s.t)
         d = self._checkpoint_dir()
         write_checkpoint_distributed(s.U, self.cfg, t, step, d, mesh=self.state.mesh)
         if "radiation" in s.sources:
             from luna.file_io.radiation_checkpoint import write_radiation_checkpoint
-            write_radiation_checkpoint(s.sources["radiation"], self.cfg, t, step, d,
-                                       mesh=self.state.mesh)
+
+            write_radiation_checkpoint(
+                s.sources["radiation"], self.cfg, t, step, d, mesh=self.state.mesh
+            )
         # every rank's shards are in place before the manifest says the set exists
         multihost_utils.sync_global_devices("coupled_checkpoint_shards")
         if jax.process_index() == 0:
             from luna.file_io.checkpoint_sets import mark_complete, prune, write_atomically
-            arrays, meta = {}, {"chk": int(chk), "step": step, "t": t,
-                                "tick": int(chk if tick is None else tick)}
+
+            arrays, meta = (
+                {},
+                {"chk": int(chk), "step": step, "t": t, "tick": int(chk if tick is None else tick)},
+            )
             part = s.species.get(SINK_SPECIES)
             if part is not None:
                 for k in ("pos", "p", "mass", "active", "g"):
@@ -213,18 +255,21 @@ class LunaWorker:
             meta["stars_next_tag"] = st["next_tag"]
             meta["new_star_tags"] = [int(t) for t in self._new_star_tags]
             meta["sf_queue_keys"] = [str(k) for k in self._sf_queues]
-            arrays.update({f"sfq.{k}": np.asarray(v, dtype=np.float64) for k, v in self._sf_queues.items()})
+            arrays.update(
+                {f"sfq.{k}": np.asarray(v, dtype=np.float64) for k, v in self._sf_queues.items()}
+            )
             meta["sf_rng_state"] = self._sf_rng.bit_generator.state
             meta["feedback"] = dict(self._fb)
             os.makedirs(d, exist_ok=True)
 
             def _npz(path):
-                with open(path, "wb") as fh:          # a file object: savez adds no suffix
+                with open(path, "wb") as fh:  # a file object: savez adds no suffix
                     np.savez(fh, **arrays)
 
             def _json(path):
                 with open(path, "w") as fh:
                     json.dump(meta, fh, indent=1)
+
             write_atomically(os.path.join(d, f"coupled_{step:06d}.npz"), _npz)
             write_atomically(os.path.join(d, f"coupled_{step:06d}.json"), _json)
             mark_complete(d, step)
@@ -252,12 +297,16 @@ class LunaWorker:
 
     def get_position_of_index(self, i, j, k):
         """Cell-centre physical coordinates for integer indices (vectorized)."""
-        i = np.asarray(i); j = np.asarray(j); k = np.asarray(k)
+        i = np.asarray(i)
+        j = np.asarray(j)
+        k = np.asarray(k)
         return ((i + 0.5) * self.dx, (j + 0.5) * self.dy, (k + 0.5) * self.dz)
 
     def get_index_of_position(self, x, y, z):
         """Cell indices containing physical coordinates (clamped to the grid)."""
-        x = np.asarray(x); y = np.asarray(y); z = np.asarray(z)
+        x = np.asarray(x)
+        y = np.asarray(y)
+        z = np.asarray(z)
         i = np.clip(np.floor(x / self.dx).astype(np.int64), 0, self.Nx - 1)
         j = np.clip(np.floor(y / self.dy).astype(np.int64), 0, self.Ny - 1)
         k = np.clip(np.floor(z / self.dz).astype(np.int64), 0, self.Nz - 1)
@@ -267,9 +316,13 @@ class LunaWorker:
     def set_grid_state(self, i, j, k, rho, rhovx, rhovy, rhovz, rhoen):
         """Write conservative state at cells (i,j,k); `rhoen` is internal energy density."""
         self._require_state()
-        i = np.asarray(i); j = np.asarray(j); k = np.asarray(k)
+        i = np.asarray(i)
+        j = np.asarray(j)
+        k = np.asarray(k)
         rho = jnp.asarray(rho)
-        rhovx = jnp.asarray(rhovx); rhovy = jnp.asarray(rhovy); rhovz = jnp.asarray(rhovz)
+        rhovx = jnp.asarray(rhovx)
+        rhovy = jnp.asarray(rhovy)
+        rhovz = jnp.asarray(rhovz)
         ke = 0.5 * (rhovx**2 + rhovy**2 + rhovz**2) / rho
         E = jnp.asarray(rhoen) + ke
         U = self.state.U
@@ -284,34 +337,48 @@ class LunaWorker:
     def get_grid_state(self, i, j, k):
         """Read conservative state at cells (i,j,k); returns `rhoen` *internal*."""
         self._require_state()
-        i = np.asarray(i); j = np.asarray(j); k = np.asarray(k)
+        i = np.asarray(i)
+        j = np.asarray(j)
+        k = np.asarray(k)
         U = self.state.U
         rho = U[0, i, j, k]
-        rhovx = U[1, i, j, k]; rhovy = U[2, i, j, k]; rhovz = U[3, i, j, k]
+        rhovx = U[1, i, j, k]
+        rhovy = U[2, i, j, k]
+        rhovz = U[3, i, j, k]
         E = U[4, i, j, k]
         ke = 0.5 * (rhovx**2 + rhovy**2 + rhovz**2) / rho
         rhoen = E - ke
-        return (np.asarray(rho), np.asarray(rhovx), np.asarray(rhovy),
-                np.asarray(rhovz), np.asarray(rhoen))
+        return (
+            np.asarray(rho),
+            np.asarray(rhovx),
+            np.asarray(rhovy),
+            np.asarray(rhovz),
+            np.asarray(rhoen),
+        )
 
     def _all_indices(self):
         """Full-grid index mesh — convenience for set/get over the whole grid."""
-        i, j, k = np.meshgrid(np.arange(self.Nx), np.arange(self.Ny),
-                              np.arange(self.Nz), indexing="ij")
+        i, j, k = np.meshgrid(
+            np.arange(self.Nx), np.arange(self.Ny), np.arange(self.Nz), indexing="ij"
+        )
         return i, j, k
 
     # -- time / evolution ---------------------------------------------------
     def evolve_model(self, t_target):
         """Advance the gas to `t_target` on the CFL dt; t_end within rounding is t_end, a past target a no-op."""
         import time
+
         self._require_state()
         t_end = float(self.cfg.t_end)
         t_target = float(t_target)
         if abs(t_target - t_end) <= END_ULPS * np.spacing(t_end):
             t_target = t_end
         if not t_target > self.state.t:
-            print(f"LUNA evolve_model: target {t_target!r} is not ahead of t = {self.state.t!r}, "
-                  "nothing to do", flush=True)
+            print(
+                f"LUNA evolve_model: target {t_target!r} is not ahead of t = {self.state.t!r}, "
+                "nothing to do",
+                flush=True,
+            )
             return 0
         t0 = time.perf_counter()
         self._refresh_ionizing_sources()
@@ -325,17 +392,25 @@ class LunaWorker:
         t3 = time.perf_counter()
         line = self.feedback_report()
         m = jax.local_devices()[0].memory_stats() or {}
-        mem = (f"  device {m['bytes_in_use'] / 2**30:.2f} GiB in use, peak "
-               f"{m.get('peak_bytes_in_use', 0) / 2**30:.2f}" if "bytes_in_use" in m else "")
+        mem = (
+            f"  device {m['bytes_in_use'] / 2**30:.2f} GiB in use, peak "
+            f"{m.get('peak_bytes_in_use', 0) / 2**30:.2f}"
+            if "bytes_in_use" in m
+            else ""
+        )
         budget = self.mass_budget_report()
-        print(f"{line}\nLUNA evolve_model: sources {t1 - t0:.3f}s  winds {t2 - t1:.3f}s  "
-              f"step {t3 - t2:.3f}s ({n} substeps)  report {time.perf_counter() - t3:.3f}s{mem}"
-              + (f"\n{budget}" if budget else ""), flush=True)
+        print(
+            f"{line}\nLUNA evolve_model: sources {t1 - t0:.3f}s  winds {t2 - t1:.3f}s  "
+            f"step {t3 - t2:.3f}s ({n} substeps)  report {time.perf_counter() - t3:.3f}s{mem}"
+            + (f"\n{budget}" if budget else ""),
+            flush=True,
+        )
         return 0
 
     def mass_budget_report(self):
         """With cfg.boundary_mass_budget: gas + sinks + stars - created - in + out, against this link's first line."""
         from luna.setup.evolve import BUDGET
+
         b = self.state.sources.get(BUDGET) if self.state is not None else None
         if b is None:
             return ""
@@ -360,12 +435,14 @@ class LunaWorker:
         if getattr(self, "_mass0", None) is None:
             self._mass0 = total
         faces = " ".join(f"{v:.4g}" for v in b[0] - b[1])
-        return (f"LUNA mass: gas {gas:.6g} sinks {sinks:.6g} (+{sinks_out:.4g} out of the box) "
-                f"stars {stars:.6g}  faces in {m_in:.6g} out {m_out:.6g} (net in per face "
-                f"{faces})  winds {fb['dm_wind']:.4g} SN {fb.get('dm_sn', 0.0):.4g} "
-                f"(Torch took {fb.get('dm_star_loss', 0.0):.4g} off the stars)  "
-                + (f"loaded {fb['dm_load']:.6g} created  " if "dm_load" in fb else "")
-                + f"resid {total - self._mass0:.4e} ({(total - self._mass0) / self._mass0:.2e})")
+        return (
+            f"LUNA mass: gas {gas:.6g} sinks {sinks:.6g} (+{sinks_out:.4g} out of the box) "
+            f"stars {stars:.6g}  faces in {m_in:.6g} out {m_out:.6g} (net in per face "
+            f"{faces})  winds {fb['dm_wind']:.4g} SN {fb.get('dm_sn', 0.0):.4g} "
+            f"(Torch took {fb.get('dm_star_loss', 0.0):.4g} off the stars)  "
+            + (f"loaded {fb['dm_load']:.6g} created  " if "dm_load" in fb else "")
+            + f"resid {total - self._mass0:.4e} ({(total - self._mass0) / self._mass0:.2e})"
+        )
 
     def _wind_load_velocity(self):
         """cfg.wind_target_temp_K as FLASH-Torch's mass-loading velocity, code units (0 = off)."""
@@ -384,13 +461,16 @@ class LunaWorker:
             return self._inject_torch_winds(dt)
         if getattr(self, "_winds", None) is None:
             from luna.sources.feedback import make_wind_injector
-            self._winds = make_wind_injector((self.Nx, self.Ny, self.Nz),
-                                             (self.dx, self.dy, self.dz),
-                                             periodic=int(self.cfg.BOUNDARY) == 0,
-                                             add_heat=bool(getattr(self.cfg, "wind_add_heat", False)),
-                                             v_load=self._wind_load_velocity(),
-                                             radius=float(getattr(self.cfg, "feedback_radius", 0.0) or 0.0) or None,
-                                             sharding=getattr(self.state.U, "sharding", None))
+
+            self._winds = make_wind_injector(
+                (self.Nx, self.Ny, self.Nz),
+                (self.dx, self.dy, self.dz),
+                periodic=int(self.cfg.BOUNDARY) == 0,
+                add_heat=bool(getattr(self.cfg, "wind_add_heat", False)),
+                v_load=self._wind_load_velocity(),
+                radius=float(getattr(self.cfg, "feedback_radius", 0.0) or 0.0) or None,
+                sharding=getattr(self.state.U, "sharding", None),
+            )
         a = self.stars.arrays
         # nothing emitting, nothing to do: no scatter on every bridge step
         if not bool(jax.device_get(jnp.any(a["active"] & (a["wind_mass"] > 0.0)))):
@@ -398,14 +478,24 @@ class LunaWorker:
         if not getattr(self, "_wind_eos_checked", False):
             self._wind_eos_checked = True
             capped = bool(getattr(self.cfg, "barotropic_eos", False)) or bool(
-                getattr(self.cfg, "rad_ionization", False))
+                getattr(self.cfg, "rad_ionization", False)
+            )
             if not capped and not bool(getattr(self.cfg, "wind_add_heat", False)):
-                print("  ! winds by momentum alone in a run whose EOS does not set the "
-                      "temperature: the wind cells are cold and hypersonic, and a total-"
-                      "energy scheme without dual energy can drive their pressure negative. "
-                      "wind_add_heat=True (or a prescribed EOS) is the safer choice here.", flush=True)
-        U, n, dm, E = self._winds(self.state.U, a["position"], a["velocity"],
-                                  a["wind_mass"] * dt, a["wind_vel"], a["active"])
+                print(
+                    "  ! winds by momentum alone in a run whose EOS does not set the "
+                    "temperature: the wind cells are cold and hypersonic, and a total-"
+                    "energy scheme without dual energy can drive their pressure negative. "
+                    "wind_add_heat=True (or a prescribed EOS) is the safer choice here.",
+                    flush=True,
+                )
+        U, n, dm, E = self._winds(
+            self.state.U,
+            a["position"],
+            a["velocity"],
+            a["wind_mass"] * dt,
+            a["wind_vel"],
+            a["active"],
+        )
         self.state.U = U
         self._fb["n_wind"] += int(n)
         self._fb["dm_wind"] += float(dm)
@@ -419,14 +509,19 @@ class LunaWorker:
             raise ValueError(f"wind_mass_load_mode {mode!r}: 'conservative', 'torch' or 'sink'")
         if getattr(self, "_winds", None) is None:
             from luna.sources.feedback import make_torch_wind_injector
+
             self._winds = make_torch_wind_injector(
-                (self.Nx, self.Ny, self.Nz), (self.dx, self.dy, self.dz),
-                periodic=int(cfg.BOUNDARY) == 0, v_ref=self._wind_load_velocity(),
+                (self.Nx, self.Ny, self.Nz),
+                (self.dx, self.dy, self.dz),
+                periodic=int(cfg.BOUNDARY) == 0,
+                v_ref=self._wind_load_velocity(),
                 cons_quant=str(cfg.wind_cons_quant),
                 add_therm_e=bool(getattr(cfg, "wind_add_heat", False)),
                 ref_radius=float(cfg.wind_ref_radius) or None,
-                var_radius=bool(cfg.wind_var_radius), source=mode,
-                sharding=getattr(self.state.U, "sharding", None))
+                var_radius=bool(cfg.wind_var_radius),
+                source=mode,
+                sharding=getattr(self.state.U, "sharding", None),
+            )
         a = self.stars.arrays
         if not np.any(a["active"] & (a["wind_mass"] > 0.0)):
             return
@@ -435,22 +530,35 @@ class LunaWorker:
         if mode == "sink":
             part = self.state.species.get(SINK_SPECIES)
             if part is not None:
-                pos, vel, mass, act = (np.array(v, dtype=float) for v in
-                                       jax.device_get((part.pos, part.p, part.mass, part.active)))
+                pos, vel, mass, act = (
+                    np.array(v, dtype=float)
+                    for v in jax.device_get((part.pos, part.p, part.mass, part.active))
+                )
                 sinks = (pos, vel, mass, act)
         m_before = None if sinks is None else sinks[2].copy()
         # nearest sink through a periodic face unless the particles leave the box there
-        sink_periodic = (int(cfg.BOUNDARY) == 0
-                         and str(getattr(cfg, "particle_boundary", "")) != "outflow")
-        U, info = self._winds(self.state.U, a["position"], a["wind_mass"], a["wind_vel"],
-                              a["active"], a["wind_bgdy"], t + dt - a["creation_time"], dt,
-                              sinks=sinks, sink_periodic=sink_periodic)
+        sink_periodic = (
+            int(cfg.BOUNDARY) == 0 and str(getattr(cfg, "particle_boundary", "")) != "outflow"
+        )
+        U, info = self._winds(
+            self.state.U,
+            a["position"],
+            a["wind_mass"],
+            a["wind_vel"],
+            a["active"],
+            a["wind_bgdy"],
+            t + dt - a["creation_time"],
+            dt,
+            sinks=sinks,
+            sink_periodic=sink_periodic,
+        )
         self.state.U = U
         a["wind_bgdy"][:] = info["bg_rho"]
         if sinks is not None and info["dm_from_sinks"] > 0.0:
             changed = np.where(sinks[2] != m_before)[0]
             self.state.species[SINK_SPECIES] = _replace(
-                part, mass=jnp.asarray(part.mass).at[changed].set(jnp.asarray(sinks[2][changed])))
+                part, mass=jnp.asarray(part.mass).at[changed].set(jnp.asarray(sinks[2][changed]))
+            )
             # keep the sink store and its push-back reference in step, or a push back restores the old masses
             self._sink_sync_at = None
             mirror = getattr(self, "_sink_mirror_mass", None) or {}
@@ -475,18 +583,24 @@ class LunaWorker:
             e = u.to_cgs_energy
         else:
             t_s, e = f"t={t:.5e}", (lambda v: v)
-        line = (f"LUNA feedback: {t_s}  SN n={fb['n_sn']} E={e(fb['E_sn']):.3e}  "
-                f"winds n={fb['n_wind']} dm={fb['dm_wind']:.3e} E={e(fb['E_wind']):.3e}  "
-                f"ionising n_src={fb['n_src']} Q={fb['Q']:.3e}")
+        line = (
+            f"LUNA feedback: {t_s}  SN n={fb['n_sn']} E={e(fb['E_sn']):.3e}  "
+            f"winds n={fb['n_wind']} dm={fb['dm_wind']:.3e} E={e(fb['E_wind']):.3e}  "
+            f"ionising n_src={fb['n_src']} Q={fb['Q']:.3e}"
+        )
         if "dm_load" in fb:
-            line += (f"  wind loading: {fb['dm_load']:.4e} created, {fb['dm_from_sinks']:.4e} "
-                     f"from sinks ({fb['n_load_capped']} capped)")
+            line += (
+                f"  wind loading: {fb['dm_load']:.4e} created, {fb['dm_from_sinks']:.4e} "
+                f"from sinks ({fb['n_load_capped']} capped)"
+            )
         rad = self.state.sources.get("radiation")
         if isinstance(rad, tuple) and len(rad) == 3:
             if self._ion_fractions is None:
                 import jax
-                self._ion_fractions = jax.jit(lambda rho, x: (
-                    jnp.sum(rho * x) / jnp.sum(rho), jnp.mean(x > 0.5)))
+
+                self._ion_fractions = jax.jit(
+                    lambda rho, x: (jnp.sum(rho * x) / jnp.sum(rho), jnp.mean(x > 0.5))
+                )
             xm, xv = self._ion_fractions(self.state._s.U[0], rad[1])
             line += f"  x_ion mass={float(xm):.3e} vol(x>0.5)={float(xv):.3e}"
         return line
@@ -498,8 +612,9 @@ class LunaWorker:
             return 0
         if self.stars.n_active == 0:
             # no stars: clear the star field, but keep one set by `set_ionizing_sources`
-            if getattr(self, "_star_sources", None) is not False and \
-                    not getattr(self, "_explicit_sources", False):
+            if getattr(self, "_star_sources", None) is not False and not getattr(
+                self, "_explicit_sources", False
+            ):
                 self._star_sources = False
                 self._fb["n_src"], self._fb["Q"] = 0, 0.0
                 self.state.sources["radiation"] = (rad[0], rad[1], jax.jit(jnp.zeros_like)(rad[2]))
@@ -511,20 +626,30 @@ class LunaWorker:
         n_src = int((rate > 0.0).sum())
         self._fb["n_src"], self._fb["Q"] = n_src, float(rate.sum())
         R, x, _ = rad
-        self.state.sources["radiation"] = (R, x, self._deposit(
-            np.asarray(jax.device_get(a["position"])), rate))
+        self.state.sources["radiation"] = (
+            R,
+            x,
+            self._deposit(np.asarray(jax.device_get(a["position"])), rate),
+        )
         return n_src
 
     def _deposit(self, positions, rates):
         """Photon-rate field laid out like the ionised fraction, via a shard-local scatter."""
         from luna.radiation.ionization import deposit_updates
+
         x = self.state.sources["radiation"][1]
         if getattr(self, "_deposit_scatter", None) is None:
             from luna.utils.grid_scatter import make_grid_scatter
+
             self._deposit_scatter = make_grid_scatter(getattr(x, "sharding", None))
             self._deposit_zero = jax.jit(jnp.zeros_like)
-        idx, vals = deposit_updates((self.Nx, self.Ny, self.Nz), (self.dx, self.dy, self.dz),
-                                    positions, rates, boundary=int(self.cfg.BOUNDARY))
+        idx, vals = deposit_updates(
+            (self.Nx, self.Ny, self.Nz),
+            (self.dx, self.dy, self.dz),
+            positions,
+            rates,
+            boundary=int(self.cfg.BOUNDARY),
+        )
         field = self._deposit_zero(x)
         return self._deposit_scatter(field, idx, vals) if len(vals) else field
 
@@ -543,7 +668,7 @@ class LunaWorker:
         if part_type not in ("mass", "sink"):
             return -1
         if part_type == self._pointer:
-            return 0                      # no seam to cross
+            return 0  # no seam to cross
         if part_type == "sink":
             self.sync_sinks_from_carry()
         elif self._pointer == "sink":
@@ -556,19 +681,19 @@ class LunaWorker:
 
     def _state_mark(self):
         """(step, t) the sink mirror is valid for: only advancing the gas changes the sinks."""
-        return None if self.state is None else (int(self.state.step),
-                                                float(self.state.t))
+        return None if self.state is None else (int(self.state.step), float(self.state.t))
 
     def new_particle(self, x, y, z):
         """Create particle(s) at the given position(s); returns their tags."""
         pos = np.stack([np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z)], axis=1)
         tags = self._store().add(position=pos)
-        if self._pointer == "mass":           # track new stars for add_particles_to_grav
+        if self._pointer == "mass":  # track new stars for add_particles_to_grav
             self._new_star_tags.extend(int(t) for t in np.atleast_1d(tags))
             # born now: Torch's stellar clock and the stars' age read this
             if self.state is not None:
-                self._store().set("creation_time", tags,
-                                  np.full(np.atleast_1d(tags).shape, float(self.state.t)))
+                self._store().set(
+                    "creation_time", tags, np.full(np.atleast_1d(tags).shape, float(self.state.t))
+                )
         return tags
 
     def delete_particle(self, tag):
@@ -582,7 +707,9 @@ class LunaWorker:
         return self._store().get("mass", tag)
 
     def set_particle_mass(self, tag, mass):
-        if self._pointer == "mass":           # what Torch takes off the stars (SeBa, SNe), for the budget line
+        if (
+            self._pointer == "mass"
+        ):  # what Torch takes off the stars (SeBa, SNe), for the budget line
             old = np.asarray(self._store().get("mass", tag), float)
             lost = np.where(old > 0.0, np.maximum(old - np.asarray(mass, float), 0.0), 0.0)
             self._fb["dm_star_loss"] = self._fb.get("dm_star_loss", 0.0) + float(np.sum(lost))
@@ -594,8 +721,11 @@ class LunaWorker:
         return p[:, 0], p[:, 1], p[:, 2]
 
     def set_particle_position(self, tag, x, y, z):
-        self._store().set("position", tag, np.stack(
-            [np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z)], axis=1))
+        self._store().set(
+            "position",
+            tag,
+            np.stack([np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z)], axis=1),
+        )
         return 0
 
     def get_particle_velocity(self, tag):
@@ -603,8 +733,11 @@ class LunaWorker:
         return v[:, 0], v[:, 1], v[:, 2]
 
     def set_particle_velocity(self, tag, vx, vy, vz):
-        self._store().set("velocity", tag, np.stack(
-            [np.atleast_1d(vx), np.atleast_1d(vy), np.atleast_1d(vz)], axis=1))
+        self._store().set(
+            "velocity",
+            tag,
+            np.stack([np.atleast_1d(vx), np.atleast_1d(vy), np.atleast_1d(vz)], axis=1),
+        )
         return 0
 
     def get_particle_acceleration(self, tag):
@@ -613,8 +746,7 @@ class LunaWorker:
 
     # -- gravity bridge (gas-only field; particles feel no self-force) -------
     def _points(self, x, y, z):
-        return jnp.asarray(np.stack(
-            [np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z)], axis=1))
+        return jnp.asarray(np.stack([np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z)], axis=1))
 
     def _padded_points(self, x, y, z):
         """Points padded to a power of two (bounds jit retraces), and how many are real."""
@@ -661,10 +793,12 @@ class LunaWorker:
             # on a mesh, solve and sample per shard: XLA's partitioner would gather
             # the whole field onto every device
             from luna.gravity.particle_mesh_shardmap import ShardedParticleBridge
+
             sb = ShardedParticleBridge(self.cfg, mesh)
             gas_field = star_field = sb.accel_field
             gather = sb.accel_at_points
         else:
+
             @jax.jit
             def gas_field(rho):
                 return bridge.gas_accel_grid(rho)
@@ -693,28 +827,45 @@ class LunaWorker:
         def accel_at(rho, points):
             return bridge.gas_accel_on_particles(rho, points)
 
-        self._kick_kernels = (density, gas_field, gather, star_field, kick, same,
-                              potential_at, accel_at)
-        self._gas_field = None           # (rho it was solved for, field)
-        self._star_field = None          # ((pos, mass, active) it was for, field)
+        self._kick_kernels = (
+            density,
+            gas_field,
+            gather,
+            star_field,
+            kick,
+            same,
+            potential_at,
+            accel_at,
+        )
+        self._gas_field = None  # (rho it was solved for, field)
+        self._star_field = None  # ((pos, mass, active) it was for, field)
         return self._kick_kernels
 
     def _star_density(self, pos, mass, active):
         """The stars' CIC density on the grid, added by a shard-local scatter."""
         from luna.radiation.ionization import deposit_updates
+
         if getattr(self, "_star_scatter", None) is None:
             from jax.sharding import NamedSharding, PartitionSpec as P
             from luna.utils.grid_scatter import make_grid_scatter
+
             sh = getattr(self.state.U, "sharding", None)
             mesh = getattr(sh, "mesh", None)
-            fsh = (NamedSharding(mesh, P(*tuple(sh.spec)[1:]))
-                   if mesh is not None and mesh.size > 1 else None)
+            fsh = (
+                NamedSharding(mesh, P(*tuple(sh.spec)[1:]))
+                if mesh is not None and mesh.size > 1
+                else None
+            )
             self._star_scatter = make_grid_scatter(fsh)
             self._star_zero = jax.jit(jnp.zeros_like)
         b = self.bridge
-        idx, vals = deposit_updates((b.Nx, b.Ny, b.Nz), (b.dx, b.dx, b.dx), pos,
-                                    np.asarray(mass, float) * np.asarray(active, float),
-                                    boundary=int(b.boundary))
+        idx, vals = deposit_updates(
+            (b.Nx, b.Ny, b.Nz),
+            (b.dx, b.dx, b.dx),
+            pos,
+            np.asarray(mass, float) * np.asarray(active, float),
+            boundary=int(b.boundary),
+        )
         rho0 = self._star_zero(self._bridge_kernels()[0](self.state.U))
         return self._star_scatter(rho0, idx, vals) if len(vals) else rho0
 
@@ -728,13 +879,17 @@ class LunaWorker:
             self._gas_field = (rho, gas_field(rho))
         a = np.asarray(gather(self._gas_field[1], jnp.asarray(s.arrays["position"])))
         sinks = self._star_sink_partners()
-        if sinks is not None:                   # the sinks' pull on the stars
+        if sinks is not None:  # the sinks' pull on the stars
             _, sp, sm = sinks
             a = a + self._pair_accel(np.asarray(s.arrays["position"], float), sp, sm)
         active = s.arrays["active"].astype(a.dtype)[:, None]
-        s.update_arrays({**s.arrays,
-                         "velocity": s.arrays["velocity"] + dt * a * active,
-                         "acceleration": a * active})
+        s.update_arrays(
+            {
+                **s.arrays,
+                "velocity": s.arrays["velocity"] + dt * a * active,
+                "acceleration": a * active,
+            }
+        )
         return 0
 
     def apply_particle_gravity_on_gas(self, dt):
@@ -744,12 +899,13 @@ class LunaWorker:
         _, _, _, star_field, kick, _ = self._bridge_kernels()[:6]
         key = tuple(np.array(s.arrays[k], copy=True) for k in ("position", "mass", "active"))
         hit = self._star_field is not None and all(
-            np.array_equal(x, y) for x, y in zip(key, self._star_field[0]))
+            np.array_equal(x, y) for x, y in zip(key, self._star_field[0])
+        )
         if not hit:
             self._star_field = (key, star_field(self._star_density(*key)))
         self.state.U = kick(self.state.U, self._star_field[1], float(dt))
         sinks = self._star_sink_partners()
-        if sinks is not None:                   # the stars' pull on the sinks
+        if sinks is not None:  # the stars' pull on the sinks
             part, sp, _ = sinks
             live = key[2].astype(bool)
             a = self._pair_accel(sp, key[0][live].astype(float), key[1][live].astype(float))
@@ -766,8 +922,9 @@ class LunaWorker:
         part = self.state.species.get(SINK_SPECIES) if self.state is not None else None
         if part is None:
             return None
-        pos, mass, active = (np.asarray(x, float) for x in jax.device_get(
-            (part.pos, part.mass, part.active)))
+        pos, mass, active = (
+            np.asarray(x, float) for x in jax.device_get((part.pos, part.mass, part.active))
+        )
         live = active > 0
         if not live.any():
             return None
@@ -780,10 +937,10 @@ class LunaWorker:
             return out
         G = float(self.cfg.GRAVITATIONAL_G)
         eps = float(getattr(self.cfg, "sink_softening", 0.0) or 0.0) or 2.0 * float(self.dx)
-        for i in range(0, pa.shape[0], 4096):        # bounded (4096, n_sinks, 3) scratch
-            d = self._nearest(pb[None, :, :] - pa[i:i + 4096, None, :])
+        for i in range(0, pa.shape[0], 4096):  # bounded (4096, n_sinks, 3) scratch
+            d = self._nearest(pb[None, :, :] - pa[i : i + 4096, None, :])
             w = G * mb[None, :] * (np.sum(d * d, axis=-1) + eps * eps) ** -1.5
-            out[i:i + 4096] = np.einsum("ij,ijk->ik", w, d)
+            out[i : i + 4096] = np.einsum("ij,ijk->ik", w, d)
         return out
 
     # -- the box faces for particles ----------------------------------------
@@ -791,6 +948,7 @@ class LunaWorker:
     # stars are removed by Torch at the faces.
     def _periodic_particles(self):
         from luna.species.sinks import particles_periodic
+
         return particles_periodic(self.cfg)
 
     def _nearest(self, d):
@@ -803,12 +961,14 @@ class LunaWorker:
     def _kick_sinks(self, part, dv_live):
         """Add dv to the live sinks' velocities in the carry, keeping its layout."""
         from dataclasses import replace as _dc_replace
+
         live = np.asarray(jax.device_get(part.active), float) > 0
         dv = np.zeros((live.size, 3))
         dv[live] = dv_live
         p = part.p
         new_p = jax.jit(lambda q, d: q + d, out_shardings=getattr(p, "sharding", None))(
-            p, jnp.asarray(dv, dtype=p.dtype))
+            p, jnp.asarray(dv, dtype=p.dtype)
+        )
         self.state.species[SINK_SPECIES] = _dc_replace(part, p=new_p)
 
     # -- LUNA-internal sinks (formed by sources/sinks.py) exposed to Torch --
@@ -835,7 +995,9 @@ class LunaWorker:
             z = np.empty((0, 3))
             return np.empty(0, np.int64), z, z, np.empty(0)
         # one transfer for the four arrays (carry = (pos, vel, mass, active, mom))
-        pos, vel, mass, active = (np.asarray(v) for v in jax.device_get(tuple(c[k] for k in range(4))))
+        pos, vel, mass, active = (
+            np.asarray(v) for v in jax.device_get(tuple(c[k] for k in range(4)))
+        )
         sel = np.where(active > 0.5)[0]
         return sel.astype(np.int64), pos[sel], vel[sel], mass[sel]
 
@@ -843,14 +1005,18 @@ class LunaWorker:
         """Accreted-gas moments per active sink for Torch; `exact=False` uses the local gas."""
         c = self._sink_carry()
         if c is None:
-            return dict(mean_cs=np.zeros(0), mean_velocity=np.zeros((0, 3)),
-                        var_velocity=np.zeros((0, 3)), angular_momentum=np.zeros((0, 3)))
+            return dict(
+                mean_cs=np.zeros(0),
+                mean_velocity=np.zeros((0, 3)),
+                var_velocity=np.zeros((0, 3)),
+                angular_momentum=np.zeros((0, 3)),
+            )
         from luna.species.sinks import accreted_gas_moments, sink_gas_moments
+
         sel, spos, _v, _m = self.get_active_sinks()
         local = None
         if not (exact and len(c) >= 5):
-            return sink_gas_moments(self.cfg, self.state.U, spos,
-                                    gamma=self.gamma, r_acc=r_acc)
+            return sink_gas_moments(self.cfg, self.state.U, spos, gamma=self.gamma, r_acc=r_acc)
 
         moments = accreted_gas_moments(c)
         # A sink that accreted nothing yet has empty moments (creation bypasses the
@@ -858,8 +1024,7 @@ class LunaWorker:
         macc = np.atleast_1d(np.asarray(c[4]["macc"]))[sel]
         empty = macc <= 0.0
         if np.any(empty):
-            local = sink_gas_moments(self.cfg, self.state.U, spos,
-                                     gamma=self.gamma, r_acc=r_acc)
+            local = sink_gas_moments(self.cfg, self.state.U, spos, gamma=self.gamma, r_acc=r_acc)
             for key, value in moments.items():
                 mask = empty if value.ndim == 1 else empty[:, None]
                 moments[key] = np.where(mask, local[key], value)
@@ -869,12 +1034,12 @@ class LunaWorker:
         """Deposit ionizing stars (positions, rates per code time, active) into the M1 carry."""
         rad = self.state.sources.get("radiation")
         if rad is None:
-            raise RuntimeError("radiation is not enabled in this run "
-                               "(cfg.radiation_enabled)")
+            raise RuntimeError("radiation is not enabled in this run (cfg.radiation_enabled)")
         if not (isinstance(rad, tuple) and len(rad) == 3):
             raise RuntimeError(
                 "the radiation carry is not the ionization one -- "
-                "cfg.rad_ionization must be on for star sources")
+                "cfg.rad_ionization must be on for star sources"
+            )
         R, x, _ = rad
         rates = np.asarray(rates, float)
         if active is not None:
@@ -893,6 +1058,7 @@ class LunaWorker:
     def set_sink_mass(self, index, mass):
         """Set LUNA sink `index`'s mass, deactivating it at ~0."""
         from dataclasses import replace as _dc_replace
+
         part = self.state.species.get(SINK_SPECIES) if self.state is not None else None
         if part is None:
             return -1
@@ -901,8 +1067,7 @@ class LunaWorker:
         new_active = part.active
         if m <= 1e-12:
             new_active = jnp.asarray(part.active).at[int(index)].set(0.0)
-        self.state.species[SINK_SPECIES] = _dc_replace(
-            part, mass=new_mass, active=new_active)
+        self.state.species[SINK_SPECIES] = _dc_replace(part, mass=new_mass, active=new_active)
         return 0
 
     # -- Torch/torch_sf particle contract -----------------------------------
@@ -932,13 +1097,30 @@ class LunaWorker:
             self.set_particle_pointers("sink")
         s = self.sinks
         p, v = s.get("position", tag), s.get("velocity", tag)
-        return (s.get("mass", tag), p[:, 0], p[:, 1], p[:, 2],
-                v[:, 0], v[:, 1], v[:, 2], s.get("mean_cs", tag))
+        return (
+            s.get("mass", tag),
+            p[:, 0],
+            p[:, 1],
+            p[:, 2],
+            v[:, 0],
+            v[:, 1],
+            v[:, 2],
+            s.get("mean_cs", tag),
+        )
 
-    def form_stars(self, sink_rad, min_imf_mass, max_imf_mass, sample_imf_mass,
-                   sample_imf_bins=10, sum_small=False, m_small=1.0):
+    def form_stars(
+        self,
+        sink_rad,
+        min_imf_mass,
+        max_imf_mass,
+        sample_imf_mass,
+        sample_imf_bins=10,
+        sum_small=False,
+        m_small=1.0,
+    ):
         """Torch's star formation (queue_stars + make_stars_from_sinks) here; returns the count."""
         from luna.species.imf import sample_stellar_mass
+
         rng = self._sf_rng
         self.set_particle_pointers("sink")
         tags = self.get_particle_tags()
@@ -951,10 +1133,20 @@ class LunaWorker:
         for i, tag in enumerate(tags):
             q = self._sf_queues.get(int(tag), np.zeros(0))
             while q.sum() <= m[i]:
-                q = np.concatenate([q, sample_stellar_mass(
-                    rng, float(sample_imf_mass), num_bins=int(sample_imf_bins),
-                    min_samp_mass=float(min_imf_mass), max_samp_mass=float(max_imf_mass),
-                    sum_small=bool(sum_small), m_small=float(m_small))])
+                q = np.concatenate(
+                    [
+                        q,
+                        sample_stellar_mass(
+                            rng,
+                            float(sample_imf_mass),
+                            num_bins=int(sample_imf_bins),
+                            min_samp_mass=float(min_imf_mass),
+                            max_samp_mass=float(max_imf_mass),
+                            sum_small=bool(sum_small),
+                            m_small=float(m_small),
+                        ),
+                    ]
+                )
             self._sf_queues[int(tag)] = q
             n = int(np.searchsorted(np.cumsum(q), m[i], side="left"))
             if n == 0 or not np.isfinite(cs[i]):
@@ -985,9 +1177,9 @@ class LunaWorker:
     def sync_sinks_from_carry(self):
         """Mirror LUNA's active sinks into the 'sink' store, once per step; tag = carry slot."""
         if self._sink_sync_at == self._state_mark():
-            return [int(t) for t in np.atleast_1d(
-                np.asarray(self.sinks.active_tags()))]
+            return [int(t) for t in np.atleast_1d(np.asarray(self.sinks.active_tags()))]
         from amuse_luna.particles import ParticleStore, default_sink_schema
+
         sel, pos, vel, mass = self.get_active_sinks()
         mom = self.get_sink_gas_moments()
         cap = int(getattr(self.sinks, "capacity", self.cfg.sink_max_count))
@@ -999,8 +1191,10 @@ class LunaWorker:
         n = len(sel)
         # Built on the host, uploaded in one go. A sink's tag is its carry slot, so
         # Torch's per-tag IMF queue stays with its sink.
-        arrays = {k: np.zeros((cap,) + tuple(shape), dtype=np.dtype(dt))
-                  for k, (shape, dt) in schema.items()}
+        arrays = {
+            k: np.zeros((cap,) + tuple(shape), dtype=np.dtype(dt))
+            for k, (shape, dt) in schema.items()
+        }
         arrays["active"] = np.zeros(cap, dtype=bool)
         if n:
             arrays["active"][:n] = True
@@ -1010,9 +1204,13 @@ class LunaWorker:
             cs = np.asarray(mom.get("mean_cs", np.zeros(n)), float)
             arrays["mean_cs"][:n] = np.where(self._cold_gas_near(pos), cs, np.nan)
         tags = np.asarray(sel, dtype=np.int64)
-        self.sinks.load({"arrays": arrays,
-                         "tag_to_slot": {int(t): i for i, t in enumerate(tags)},
-                         "next_tag": int(tags.max()) + 1 if n else 0})
+        self.sinks.load(
+            {
+                "arrays": arrays,
+                "tag_to_slot": {int(t): i for i, t in enumerate(tags)},
+                "next_tag": int(tags.max()) + 1 if n else 0,
+            }
+        )
         if n == 0:
             return []
         for t, slot in zip(tags, sel):
@@ -1030,12 +1228,18 @@ class LunaWorker:
             return np.ones(len(pos), bool)
         from luna.species.sinks import sink_gas_moments
         from luna.units import BOLTZMANN_CGS, PROTON_MASS_CGS
+
         cfg = self.cfg
-        cs2 = (BOLTZMANN_CGS * T_max / (float(cfg.sink_star_mu) * PROTON_MASS_CGS)
-               / float(cfg.units.UnitVelocity_in_cm_per_s) ** 2)
+        cs2 = (
+            BOLTZMANN_CGS
+            * T_max
+            / (float(cfg.sink_star_mu) * PROTON_MASS_CGS)
+            / float(cfg.units.UnitVelocity_in_cm_per_s) ** 2
+        )
         r_acc = float(getattr(cfg, "sink_accretion_radius", 0.0)) or 2.0 * cfg.Lx / cfg.Nx
-        cold = sink_gas_moments(cfg, self.state.U, pos, gamma=self.gamma,
-                                r_acc=2.0 * r_acc, cs2_max=cs2)["mass"]
+        cold = sink_gas_moments(
+            cfg, self.state.U, pos, gamma=self.gamma, r_acc=2.0 * r_acc, cs2_max=cs2
+        )["mass"]
         return cold > 0.0
 
     def sync_sinks_to_carry(self):
@@ -1045,20 +1249,28 @@ class LunaWorker:
         if not pairs or part is None:
             return 0
         from dataclasses import replace as _dc_replace
+
         live = set(int(t) for t in np.atleast_1d(np.asarray(self.sinks.active_tags())))
         tags = [t for t in pairs if t in live]
-        got = dict(zip(tags, np.atleast_1d(np.asarray(self.sinks.get("mass", tags))))) if tags else {}
+        got = (
+            dict(zip(tags, np.atleast_1d(np.asarray(self.sinks.get("mass", tags))))) if tags else {}
+        )
         m_host = np.array([float(got.get(t, 0.0)) for t in pairs])
         mirror = getattr(self, "_sink_mirror_mass", None)
-        if mirror is not None and set(pairs) == set(mirror) and all(
-                m_host[i] == mirror[t] for i, t in enumerate(pairs)):
-            return 0            # Torch changed no sink: the carry already holds this
+        if (
+            mirror is not None
+            and set(pairs) == set(mirror)
+            and all(m_host[i] == mirror[t] for i, t in enumerate(pairs))
+        ):
+            return 0  # Torch changed no sink: the carry already holds this
         slots = np.array(list(pairs.values()), dtype=np.int64)
         m = jnp.asarray(m_host)
         act = jnp.asarray(part.active)
         self.state.species[SINK_SPECIES] = _dc_replace(
-            part, mass=jnp.asarray(part.mass).at[slots].set(m),
-            active=act.at[slots].set(jnp.where(m <= 1e-12, 0.0, act[slots])))
+            part,
+            mass=jnp.asarray(part.mass).at[slots].set(m),
+            active=act.at[slots].set(jnp.where(m <= 1e-12, 0.0, act[slots])),
+        )
         self._sink_mirror_mass = {int(t): float(v) for t, v in zip(pairs, m_host)}
         return 0
 
@@ -1075,7 +1287,7 @@ class LunaWorker:
         return 0
 
     def set_starting_local_tag_numbers(self):
-        return 0   # single-process: tags are globally unique already
+        return 0  # single-process: tags are globally unique already
 
     def get_particle_rel_mass(self, tags):
         """SeBa's relative (ZAMS) mass; 0 (not yet set by SeBa) falls back to the mass."""
@@ -1084,8 +1296,14 @@ class LunaWorker:
 
     def get_runtime_parameter(self, name):
         """FLASH box bounds in cm that Torch reads; unbounded with periodic particles."""
-        bounds = {"xmin": 0.0, "ymin": 0.0, "zmin": 0.0,
-                  "xmax": self.cfg.Lx, "ymax": self.cfg.Ly, "zmax": self.cfg.Lz}
+        bounds = {
+            "xmin": 0.0,
+            "ymin": 0.0,
+            "zmin": 0.0,
+            "xmax": self.cfg.Lx,
+            "ymax": self.cfg.Ly,
+            "zmax": self.cfg.Lz,
+        }
         v = bounds.get(name)
         if v is None:
             return 0.0
@@ -1133,7 +1351,7 @@ class LunaWorker:
         if self._periodic_particles():
             s.set("position", tags, np.mod(pos, L))
             return 0
-        outside = (pos < 0.0).any(axis=1) | (pos >= L).any(axis=1)    # in the box: [0, L), as sinks
+        outside = (pos < 0.0).any(axis=1) | (pos >= L).any(axis=1)  # in the box: [0, L), as sinks
         if outside.any():
             s.remove([int(t) for t, o in zip(tags, outside) if o])
         return 0
@@ -1166,16 +1384,20 @@ class LunaWorker:
             return 0
         # a new tick, or the wall-clock interval: with tiny steps ticks can be a day apart
         import time
+
         now = time.time()
         if self._chk_wall is None:
             self._chk_wall = now
         wall = float(self.cfg.checkpoint_wall_time_interval or 0.0)
         from luna.file_io.checkpoint_sets import due_everywhere
+
         # rank 0's clock decides for every rank: the write is collective, and
         # ranks that each read their own clock can straddle the deadline
         due = tick > self._chk_tick or due_everywhere(
-            getattr(self.cfg, "enable_checkpointing", True) and wall > 0.0
-            and now - self._chk_wall >= wall)
+            getattr(self.cfg, "enable_checkpointing", True)
+            and wall > 0.0
+            and now - self._chk_wall >= wall
+        )
         if due:
             self._write_coupled(self._chk_written + 1, tick)
             self._chk_written += 1
@@ -1203,31 +1425,50 @@ class LunaWorker:
         """Deposit SN energy (+ ejecta mass) at (x,y,z) via `sources.feedback.inject_energy`."""
         self._require_state()
         from luna.sources.feedback import inject_energy
+
         self._fb["n_sn"] += 1
         self._fb["E_sn"] += float(energy)
         self._fb["dm_sn"] = self._fb.get("dm_sn", 0.0) + float(mass)
-        self.state.U = inject_energy(self.state.U, self.cfg, float(x), float(y), float(z),
-                                     float(energy), mass=float(mass), radius=radius,
-                                     f_kin=float(frac_kin))
+        self.state.U = inject_energy(
+            self.state.U,
+            self.cfg,
+            float(x),
+            float(y),
+            float(z),
+            float(energy),
+            mass=float(mass),
+            radius=radius,
+            f_kin=float(frac_kin),
+        )
         return 0
 
     def wind_injection(self, dm, v_term, x, y, z, vx=0.0, vy=0.0, vz=0.0, radius=None):
         """Inject wind ejecta (dm at v_term, + star velocity) via `sources.feedback.inject_wind`."""
         self._require_state()
         from luna.sources.feedback import inject_wind
+
         self._fb["n_wind"] += 1
         self._fb["dm_wind"] += float(dm)
         self._fb["E_wind"] += 0.5 * float(dm) * float(v_term) ** 2
-        self.state.U = inject_wind(self.state.U, self.cfg, float(x), float(y), float(z),
-                                   float(dm), float(v_term), radius=radius,
-                                   v_star=(float(vx), float(vy), float(vz)),
-                                   add_heat=bool(getattr(self.cfg, "wind_add_heat", False)))
+        self.state.U = inject_wind(
+            self.state.U,
+            self.cfg,
+            float(x),
+            float(y),
+            float(z),
+            float(dm),
+            float(v_term),
+            radius=radius,
+            v_star=(float(vx), float(vy), float(vz)),
+            add_heat=bool(getattr(self.cfg, "wind_add_heat", False)),
+        )
         return 0
 
 
 def _bind_parked_attrs(cls):
     """Bind `get_/set_particle_<name>` for every parked attribute not already defined."""
     for attr in cls.TORCH_STAR_ATTRS:
+
         def getter(self, tags, _a=attr):
             return self.get_particle_attr(_a, tags)
 

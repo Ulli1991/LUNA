@@ -1,4 +1,5 @@
 """The comoving warm-started solve (gas + CIC-deposited dark matter, mixed precision) against a converged solve."""
+
 import os
 
 import jax.numpy as jnp
@@ -14,8 +15,8 @@ def zeldovich(N, a_steps, amp=0.12, k_max=4, seed=2):
     rng = np.random.default_rng(seed)
     k = np.fft.fftfreq(N, 1.0 / N)
     KX, KY, KZ = np.meshgrid(k, k, k, indexing="ij")
-    K2 = KX ** 2 + KY ** 2 + KZ ** 2
-    dk = np.fft.fftn(rng.standard_normal((N, N, N))) * (K2 <= k_max ** 2) * (K2 > 0)
+    K2 = KX**2 + KY**2 + KZ**2
+    dk = np.fft.fftn(rng.standard_normal((N, N, N))) * (K2 <= k_max**2) * (K2 > 0)
     delta0 = np.real(np.fft.ifftn(dk))
     delta0 *= amp / np.abs(delta0).max()
     phik = -np.fft.fftn(delta0) / np.where(K2 > 0, (2 * np.pi) ** 2 * K2, 1.0)
@@ -36,7 +37,7 @@ def run_cosmo(N, broken=None):
     be = gw.backend(cfg, comoving=True)
     a_steps = np.exp(np.linspace(np.log(0.1), np.log(0.6), 24))
     fields = zeldovich(N, a_steps)
-    n_p = N ** 3
+    n_p = N**3
     mass = jnp.full((n_p,), 1.0 / n_p)
     active = jnp.ones((n_p,))
     deposit = be.make_deposit(1.0)

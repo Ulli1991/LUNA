@@ -19,15 +19,23 @@ so a halo sent the wrong way round is invisible there and only 4 can see it.
 Run on 8 virtual CPU devices (conftest) and once on 2 GPUs:
     JAX_PLATFORMS=rocm XLA_FLAGS= pytest tests/test_autodiff_sharded.py
 """
+
 import numpy as np
 import pytest
 
-import jax                                                    # noqa: E402
-import jax.numpy as jnp                                       # noqa: E402
-from jax.sharding import Mesh, NamedSharding, PartitionSpec as P   # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+from jax.sharding import Mesh, NamedSharding, PartitionSpec as P  # noqa: E402
 
-from tests.test_autodiff_identities import (                  # noqa: E402
-    GAMMA, N, TOL, _dot_product_test, _hydro_step, _random_like, _smooth_state)
+from tests.test_autodiff_identities import (  # noqa: E402
+    GAMMA,
+    N,
+    TOL,
+    _dot_product_test,
+    _hydro_step,
+    _random_like,
+    _smooth_state,
+)
 
 pytestmark = pytest.mark.fast
 
@@ -54,6 +62,7 @@ def _rollout(mesh, n=NSTEP, limiter=0):
     def run(U):
         body = jax.checkpoint(lambda U, _: (step(U), None))
         return jax.lax.scan(body, U, None, length=n)[0]
+
     return run
 
 
@@ -65,6 +74,7 @@ def _loss(mesh, limiter=0):
 # ---------------------------------------------------------------------------
 # 1. the adjoint is the transpose, across the seam
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("shape", SHARDED)
 def test_step_adjoint_is_the_transpose_across_the_seam(shape):
@@ -84,6 +94,7 @@ def test_rollout_adjoint_is_the_transpose_across_the_seam(shape):
 # 2. conservation fixes the gradient, across the seam
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize("shape", SHARDED)
 def test_total_mass_gradient_is_exact_across_the_seam(shape):
     mesh = _mesh(shape)
@@ -99,6 +110,7 @@ def test_total_mass_gradient_is_exact_across_the_seam(shape):
 # 3. N devices == 1 device
 # ---------------------------------------------------------------------------
 
+
 def _derivatives(mesh):
     """(gradient of the loss, J v, J^T w) of the rollout on `mesh`, as numpy."""
     U = _put(_smooth_state(), mesh)
@@ -112,6 +124,7 @@ def _derivatives(mesh):
         Jv = jax.jvp(run, (U,), (v,))[1]
         JTw = jax.vjp(run, U)[1](w)[0]
         return g, Jv, JTw
+
     return [np.asarray(a) for a in f(U, v, w)]
 
 
@@ -133,6 +146,7 @@ def test_sharded_derivatives_equal_the_single_device_ones(shape):
 # 4. finite differences at the seam
 # ---------------------------------------------------------------------------
 
+
 def generic_state(seed=0):
     """A smooth periodic state with no symmetry: every primitive varies in
     every direction (four random Fourier waves each), so no limiter argument
@@ -146,9 +160,11 @@ def generic_state(seed=0):
         out = 0
         for _ in range(4):
             k = rng.integers(-2, 3, 3)
-            out = out + rng.normal() * np.sin(2 * np.pi * (k[0] * X + k[1] * Y + k[2] * Z)
-                                              + rng.uniform(0, 2 * np.pi))
+            out = out + rng.normal() * np.sin(
+                2 * np.pi * (k[0] * X + k[1] * Y + k[2] * Z) + rng.uniform(0, 2 * np.pi)
+            )
         return out / np.abs(out).max()
+
     rho, p = 1 + 0.2 * f(), 1 + 0.2 * f()
     v = [0.1 * f() for _ in range(3)]
     E = p / (GAMMA - 1) + 0.5 * rho * sum(w * w for w in v)
@@ -157,8 +173,15 @@ def generic_state(seed=0):
 
 # (variable, x, y, z): both sides of the interior seam at x = N/2, the periodic
 # wrap at x = N-1 and x = 0, every variable.
-SEAM_CELLS = [(0, N // 2 - 1, 5, 9), (0, N // 2, 5, 9), (0, N - 1, 3, 3), (1, N // 2, 8, 2),
-              (4, N // 2 - 1, 12, 7), (2, 0, 4, 11), (3, N // 2, 13, 1)]
+SEAM_CELLS = [
+    (0, N // 2 - 1, 5, 9),
+    (0, N // 2, 5, 9),
+    (0, N - 1, 3, 3),
+    (1, N // 2, 8, 2),
+    (4, N // 2 - 1, 12, 7),
+    (2, 0, 4, 11),
+    (3, N // 2, 13, 1),
+]
 
 
 @pytest.mark.parametrize("idx", SEAM_CELLS)
@@ -186,9 +209,11 @@ def test_gradient_at_the_seam_matches_central_differences(idx):
 # 5. negative control: an adjoint that drops the seam
 # ---------------------------------------------------------------------------
 
+
 def _seam_dropping_ppermute(real):
     """ppermute whose reverse rule loses what crosses a device boundary (the
     forward and the one-device self-exchange stay correct)."""
+
     def ppermute(x, axis_name, perm):
         cross = any(s != d for s, d in perm)
 
@@ -199,8 +224,10 @@ def _seam_dropping_ppermute(real):
         def bwd(_, ct):
             back = [(d, s) for s, d in perm]
             return (jnp.zeros_like(ct) if cross else real(ct, axis_name, back),)
+
         f.defvjp(lambda x: (f(x), None), bwd)
         return f(x)
+
     return ppermute
 
 

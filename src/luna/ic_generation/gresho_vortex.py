@@ -10,6 +10,7 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Gresho-Vortex-2D's parameters, cfg.problem."""
+
     Mmax: float = 0.01
 
 

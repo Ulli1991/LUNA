@@ -1,4 +1,5 @@
 """1D sound wave advected by a uniform flow."""
+
 import jax.numpy as jnp
 
 from ._grid import local_range

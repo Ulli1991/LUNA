@@ -4,6 +4,7 @@ face gradient, gas kick, diode hydro), and with sinks on it runs on both.
 
 Each layout is its own process: the device count is fixed at JAX start.
 """
+
 import json
 import os
 import subprocess
@@ -41,13 +42,22 @@ np.savez(out, U=np.asarray(st.U), m=np.array(m))
 
 def _run(tmp_path, mesh, sinks=False, boundary=4):
     out = str(tmp_path / f"U_{'x'.join(map(str, mesh))}_{int(sinks)}_{boundary}.npz")
-    env = dict(os.environ, JAX_PLATFORMS="cpu",
-               XLA_FLAGS=f"--xla_force_host_platform_device_count={int(np.prod(mesh))}",
-               PYTHONPATH=os.pathsep.join([os.path.join(ROOT, "src"), ROOT,
-                                           os.environ.get("PYTHONPATH", "")]))
-    r = subprocess.run([sys.executable, "-c", SCRIPT, json.dumps(mesh), str(int(sinks)), out,
-                        str(boundary)],
-                       cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+    env = dict(
+        os.environ,
+        JAX_PLATFORMS="cpu",
+        XLA_FLAGS=f"--xla_force_host_platform_device_count={int(np.prod(mesh))}",
+        PYTHONPATH=os.pathsep.join(
+            [os.path.join(ROOT, "src"), ROOT, os.environ.get("PYTHONPATH", "")]
+        ),
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", SCRIPT, json.dumps(mesh), str(int(sinks)), out, str(boundary)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     return np.load(out)
 
@@ -66,9 +76,11 @@ def test_two_shards_step_as_one_device(tmp_path):
     zg = _run(tmp_path, [1, 1, 1], boundary=1)
     gain4 = one["m"][-1] - one["m"][0]
     gain1 = zg["m"][-1] - zg["m"][0]
-    print(f"mass gained in 6 steps: diode {gain4 / one['m'][0]:.2e}, "
-          f"zero-gradient {gain1 / zg['m'][0]:.2e} of the box")
-    assert gain4 < 0.75 * gain1        # measured 0.50; without the clamp 1.0
+    print(
+        f"mass gained in 6 steps: diode {gain4 / one['m'][0]:.2e}, "
+        f"zero-gradient {gain1 / zg['m'][0]:.2e} of the box"
+    )
+    assert gain4 < 0.75 * gain1  # measured 0.50; without the clamp 1.0
 
 
 def test_sinks_run_with_isolated_gravity_on_two_shards(tmp_path):

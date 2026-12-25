@@ -7,6 +7,7 @@ fine-authoritative-restrict machinery exists to guarantee.
   exactly the transverse-averaged fine fluxes, so its totals (and the composite's)
   telescope and stay conserved across a coarse-fine interface.
 """
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -35,8 +36,9 @@ def test_block_uniform_conserves_mass_periodic():
     """max_levels=0 periodic advance conserves total mass to machine precision."""
     n = 32
     cfg = cfg3d(n, max_levels=0, boundary=0, gamma=GAMMA)
-    h = driver.build_hierarchy(_blob(n), cfg, thresholds=[0.0], criterion="static",
-                               periodic=True, pad_to=1)
+    h = driver.build_hierarchy(
+        _blob(n), cfg, thresholds=[0.0], criterion="static", periodic=True, pad_to=1
+    )
     U0 = _base(h[0])
     step = jax.jit(lambda hh: driver.advance(hh, jnp.asarray(2e-3), cfg, gamma=GAMMA))
     for _ in range(5):
@@ -48,13 +50,18 @@ def test_two_level_reflux_conserves_coarse_mass_periodic():
     """2-level periodic advance with reflux: total mass on the (restrict-covered)
     coarse level is conserved -> the C/F fluxes telescope."""
     n = 32
-    cfg = cfg3d(n, max_levels=1, boundary=0, gamma=GAMMA,
-                static_region=((0.25, 0.75), (0.25, 0.75), (0.25, 0.75)))
-    h = driver.build_hierarchy(_blob(n), cfg, thresholds=[0.0], criterion="static",
-                               periodic=True, pad_to=1)
+    cfg = cfg3d(
+        n,
+        max_levels=1,
+        boundary=0,
+        gamma=GAMMA,
+        static_region=((0.25, 0.75), (0.25, 0.75), (0.25, 0.75)),
+    )
+    h = driver.build_hierarchy(
+        _blob(n), cfg, thresholds=[0.0], criterion="static", periodic=True, pad_to=1
+    )
     U0, C0 = _base(h[0]), _composite(h, cfg)
-    step = jax.jit(lambda hh: driver.advance(hh, jnp.asarray(2e-3), cfg, gamma=GAMMA,
-                                             reflux=True))
+    step = jax.jit(lambda hh: driver.advance(hh, jnp.asarray(2e-3), cfg, gamma=GAMMA, reflux=True))
     for _ in range(5):
         h = step(h)
     check_conserved("amr 2-level reflux coarse level", U0, _base(h[0]))
@@ -67,14 +74,19 @@ def test_subcycle_default_conserves_mass_periodic():
     Regression guard: with reflux=False the composite mass drifts ~3e-7 at the
     coarse-fine seam; with reflux on it returns to machine precision."""
     n = 32
-    cfg = cfg3d(n, max_levels=1, boundary=0, gamma=GAMMA,
-                static_region=((0.25, 0.75), (0.25, 0.75), (0.25, 0.75)))
-    h = driver.build_hierarchy(_blob(n), cfg, thresholds=[0.0], criterion="static",
-                               periodic=True, pad_to=1)
+    cfg = cfg3d(
+        n,
+        max_levels=1,
+        boundary=0,
+        gamma=GAMMA,
+        static_region=((0.25, 0.75), (0.25, 0.75), (0.25, 0.75)),
+    )
+    h = driver.build_hierarchy(
+        _blob(n), cfg, thresholds=[0.0], criterion="static", periodic=True, pad_to=1
+    )
     C0 = _composite(h, cfg)
     # NB: no reflux= kwarg -> exercises the default (must be True).
-    step = jax.jit(lambda hh: driver.advance_subcycle(hh, jnp.asarray(2e-3), cfg,
-                                                      gamma=GAMMA))
+    step = jax.jit(lambda hh: driver.advance_subcycle(hh, jnp.asarray(2e-3), cfg, gamma=GAMMA))
     for _ in range(10):
         h = step(h)
     check_conserved("amr subcycle default composite", C0, _composite(h, cfg))
@@ -87,10 +99,16 @@ def test_relative_floor_scales_and_resets():
     NaN sentinel untouched. This is the deep-hierarchy robustness knob made usable
     without a hand-picked absolute density scale."""
     n = 32
-    cfg = cfg3d(n, max_levels=1, boundary=0, gamma=GAMMA,
-                static_region=((0.25, 0.75), (0.25, 0.75), (0.25, 0.75)))
-    h = driver.build_hierarchy(_blob(n), cfg, thresholds=[0.0], criterion="static",
-                               periodic=True, pad_to=1)
+    cfg = cfg3d(
+        n,
+        max_levels=1,
+        boundary=0,
+        gamma=GAMMA,
+        static_region=((0.25, 0.75), (0.25, 0.75), (0.25, 0.75)),
+    )
+    h = driver.build_hierarchy(
+        _blob(n), cfg, thresholds=[0.0], criterion="static", periodic=True, pad_to=1
+    )
     assert int(h[1].n_active) > 0
     frac = 1e-6
     rho_f, p_f = driver.floor_from_fraction(h, cfg, gamma=GAMMA, frac=frac)
@@ -99,12 +117,12 @@ def test_relative_floor_scales_and_resets():
     assert abs(rho_f - frac * rho_mean) / (frac * rho_mean) < 1e-10
 
     # inject a negative-density cell into an active fine block, keep a good one
-    d1 = np.array(jax.device_get(h[1].data))   # writable copy
+    d1 = np.array(jax.device_get(h[1].data))  # writable copy
     good_ref = float(d1[0, 0, 1, 1, 1])
     d1[0, 0, 0, 0, 0] = -5.0
     hi = h[:1] + (h[1]._replace(data=jnp.asarray(d1)),) + h[2:]
     hf = driver.floor_positivity(hi, cfg, gamma=GAMMA, rho_floor=rho_f, p_floor=p_f)
 
-    assert float(hf[1].data[0, 0, 0, 0, 0]) == rho_f          # bad cell reset to floor
-    assert float(hf[1].data[0, 0, 1, 1, 1]) == good_ref       # good cell untouched
-    assert bool(jnp.all(jnp.isnan(hf[1].data[-1])))           # sentinel stays NaN
+    assert float(hf[1].data[0, 0, 0, 0, 0]) == rho_f  # bad cell reset to floor
+    assert float(hf[1].data[0, 0, 1, 1, 1]) == good_ref  # good cell untouched
+    assert bool(jnp.all(jnp.isnan(hf[1].data[-1])))  # sentinel stays NaN

@@ -1,30 +1,56 @@
 """Torch's cloud (Wall et al. 2020 M3) as Turbulent-Sphere-3D options:
 the Gaussian profile, the ambient in pressure equilibrium, the Kolmogorov
 spectrum on k = 2..32 normalized to v0. docs/WALL_M3.md."""
+
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from luna.ic_generation.turbulent_sphere_3d import (K_B, M_H, Params, _kolmogorov_field,
-                                                    cloud_params, cloud_summary,
-                                                    turbulent_sphere_3d)
+from luna.ic_generation.turbulent_sphere_3d import (
+    K_B,
+    M_H,
+    Params,
+    _kolmogorov_field,
+    cloud_params,
+    cloud_summary,
+    turbulent_sphere_3d,
+)
 from luna.units import UnitSystem
 from tests._helpers import _with_problem
 
 PC, MSUN = 3.085677581e18, 1.98892e33
 UNITS = UnitSystem(UnitLength_in_cm=PC, UnitMass_in_g=MSUN, UnitVelocity_in_cm_per_s=1.0e5)
-RHO_PRIME = 2.39e-23                     # Wall et al. 2020 Table 1, g/cm^3
+RHO_PRIME = 2.39e-23  # Wall et al. 2020 Table 1, g/cm^3
 
 
 def _m3(N=64, **kw):
-    base = dict(test_problem="Turbulent-Sphere-3D", SPATIAL_DIMENSION=3, BOUNDARY=4,
-                Nx=N, Ny=N, Nz=N, Lx=10.0, Ly=10.0, Lz=10.0, gamma=5.0 / 3.0, units=UNITS,
-                GRAVITATIONAL_G=UNITS.GravityConstant,
-                mass_msun=1000.0, radius_pc=3.0, T_K=40.0, sink_star_mu=1.3,
-                profile="gaussian", edge_ratio=1.0 / 3.0, amb_T_K=60.0,
-                turb_spectrum="kolmogorov", turb_v0_kms=0.616,
-                turb_kmin=2, turb_kmax=32, seed=5)
+    base = dict(
+        test_problem="Turbulent-Sphere-3D",
+        SPATIAL_DIMENSION=3,
+        BOUNDARY=4,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=10.0,
+        Ly=10.0,
+        Lz=10.0,
+        gamma=5.0 / 3.0,
+        units=UNITS,
+        GRAVITATIONAL_G=UNITS.GravityConstant,
+        mass_msun=1000.0,
+        radius_pc=3.0,
+        T_K=40.0,
+        sink_star_mu=1.3,
+        profile="gaussian",
+        edge_ratio=1.0 / 3.0,
+        amb_T_K=60.0,
+        turb_spectrum="kolmogorov",
+        turb_v0_kms=0.616,
+        turb_kmin=2,
+        turb_kmax=32,
+        seed=5,
+    )
     base.update(kw)
     return _with_problem(Params, **base)
 
@@ -38,7 +64,7 @@ def test_central_density_is_table_1s():
     """M = 1e3 Msun inside R = 3 pc with rho(R) = rho(0)/3 gives Table 1's
     rho_c = 46 rho' (FWHM = R would give half that mass)."""
     p = cloud_params(_m3())
-    rho_c = p["rho_c"] * MSUN / PC ** 3
+    rho_c = p["rho_c"] * MSUN / PC**3
     print(f"rho_c = {rho_c:.4e} g/cm^3 = {rho_c / RHO_PRIME:.2f} rho'")
     assert rho_c / RHO_PRIME == pytest.approx(46.0, rel=0.01)
 
@@ -51,7 +77,7 @@ def test_profile_ambient_and_velocity():
     cl = r <= 3.0
     rho = U[0]
     # the Gaussian, exactly, inside R; the uniform ambient outside
-    want = p["rho_c"] * np.exp(-(r / 3.0) ** 2 * np.log(3.0))
+    want = p["rho_c"] * np.exp(-((r / 3.0) ** 2) * np.log(3.0))
     assert np.max(np.abs(rho[cl] / want[cl] - 1.0)) < 1e-12
     assert np.all(rho[~cl] == p["rho_amb"])
     # pressure equilibrium: the ambient at 60 K presses as the edge at 40 K
@@ -59,7 +85,7 @@ def test_profile_ambient_and_velocity():
     P_amb = p["rho_amb"] * K_B * 60.0 / (1.3 * M_H)
     assert P_amb == pytest.approx(P_edge, rel=1e-12)
     # the ambient at rest; the cloud's mass-weighted 3-D rms speed = v0
-    v2 = (U[1] ** 2 + U[2] ** 2 + U[3] ** 2) / rho ** 2
+    v2 = (U[1] ** 2 + U[2] ** 2 + U[3] ** 2) / rho**2
     assert np.all(v2[~cl] == 0.0)
     v_rms = np.sqrt(np.sum(rho[cl] * v2[cl]) / np.sum(rho[cl]))
     assert v_rms == pytest.approx(0.616, rel=1e-12)
@@ -98,16 +124,26 @@ def test_seeded_and_sliceable():
 def test_explicit_ambient_density():
     cfg = _m3(N=32, amb_n_cm3=50.0, amb_mu=1.27)
     p = cloud_params(cfg)
-    assert p["rho_amb"] * MSUN / PC ** 3 == pytest.approx(50.0 * 1.27 * M_H, rel=1e-12)
+    assert p["rho_amb"] * MSUN / PC**3 == pytest.approx(50.0 * 1.27 * M_H, rel=1e-12)
 
 
 def test_the_old_cloud_is_unchanged():
     """Top hat + power law with zero_drift=False: byte for byte what the
     study ran with."""
-    cfg = _m3(N=24, profile="tophat", turb_spectrum="power", mach=8.0,
-              zero_drift=False,
-              mass_msun=2000.0, radius_pc=2.0, Lx=8.0, Ly=8.0, Lz=8.0)
+    cfg = _m3(
+        N=24,
+        profile="tophat",
+        turb_spectrum="power",
+        mach=8.0,
+        zero_drift=False,
+        mass_msun=2000.0,
+        radius_pc=2.0,
+        Lx=8.0,
+        Ly=8.0,
+        Lz=8.0,
+    )
     from luna.ic_generation.turbulent_sphere_3d import _turbulent_field
+
     p = cloud_params(cfg)
     x = p["xc"]
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")

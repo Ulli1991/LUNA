@@ -1,7 +1,8 @@
 """The batched integrator on the 288 network-17 DVODE trajectories: accuracy table.
 
-    python tools/chem_integrator/validate_net17.py [--ref raw_or_packed.npz] [--fixes17 fixed] [--pack out.npz]
+python tools/chem_integrator/validate_net17.py [--ref raw_or_packed.npz] [--fixes17 fixed] [--pack out.npz]
 """
+
 import argparse
 import functools
 import os
@@ -19,12 +20,12 @@ from luna.chemistry import networks  # noqa: E402
 from luna.chemistry import rates_net17  # noqa: E402
 from luna.chemistry import tables as tb  # noqa: E402
 
-DATA = "chemistry_net17_trajectories.npz"     # packed test reference, in $LUNA_DATA/chemistry
+DATA = "chemistry_net17_trajectories.npz"  # packed test reference, in $LUNA_DATA/chemistry
 # the test reference: DVODE at RTOL 1e-8 (ATOL / 1e4), dust converged (run_variants.sbatch)
-TIGHT = "n17b/variants/tight_dust/net17_trajectories.npz"     # under the chemistry work directory
+TIGHT = "n17b/variants/tight_dust/net17_trajectories.npz"  # under the chemistry work directory
 QTY = ("xH2", "xHp", "xCO", "xHep", "xHepp", "xDp", "xHD", "e", "T")
-KEEP_EVERY = 5                  # packed: every 5th output (the integration still steps every one)
-FAST = 0.25                     # |d ln T| over one output interval above this: a thermal runaway
+KEEP_EVERY = 5  # packed: every 5th output (the integration still steps every one)
+FAST = 0.25  # |d ln T| over one output interval above this: a thermal runaway
 
 
 def packed(d):
@@ -35,9 +36,15 @@ def packed(d):
     keep = np.arange(0, traj.shape[1], KEEP_EVERY)
     lnt = np.log(traj[..., cols.index("T")])
     steady = np.abs(np.diff(lnt, axis=1, prepend=lnt[:, :1])) <= FAST
-    out = dict(case_names=names, case_params=d["case_params"], t=traj[0, :, 0],
-               y0=traj[:, 0, 1:9], keep=keep, steady=steady[:, keep],
-               ref=traj[:, keep][..., [cols.index(c) for c in QTY]].astype(np.float32))
+    out = dict(
+        case_names=names,
+        case_params=d["case_params"],
+        t=traj[0, :, 0],
+        y0=traj[:, 0, 1:9],
+        keep=keep,
+        steady=steady[:, keep],
+        ref=traj[:, keep][..., [cols.index(c) for c in QTY]].astype(np.float32),
+    )
     for k in ("fixed_zeta", "fixed_abundD", "fixed_tdust0", "abundc_solar", "abundo_solar"):
         out[k] = d[k]
     return out
@@ -48,19 +55,37 @@ def load(path=DATA, cases=None):
     d = np.load(path if os.path.exists(path) else tb.data_path(path))
     d = packed(d) if "ref" not in d else dict(d)
     sel = slice(None) if cases is None else np.asarray(cases)
-    fixed = {k: float(d[k]) for k in ("fixed_zeta", "fixed_abundD", "fixed_tdust0",
-                                       "abundc_solar", "abundo_solar")}
-    return (d["case_names"][sel], d["case_params"][sel], d["t"], d["y0"][sel],
-            d["ref"][sel].astype(np.float64), d["keep"], d["steady"][sel], fixed)
+    fixed = {
+        k: float(d[k])
+        for k in ("fixed_zeta", "fixed_abundD", "fixed_tdust0", "abundc_solar", "abundo_solar")
+    }
+    return (
+        d["case_names"][sel],
+        d["case_params"][sel],
+        d["t"],
+        d["y0"][sel],
+        d["ref"][sel].astype(np.float64),
+        d["keep"],
+        d["steady"][sel],
+        fixed,
+    )
 
 
 def params(cp, fixed):
     z = cp[:, 6]
     return rates_net17.make_params(
-        cp[:, 0], cp[:, 2], cp[:, 3], cp[:, 4], cp[:, 5], zeta=fixed["fixed_zeta"], z=z,
+        cp[:, 0],
+        cp[:, 2],
+        cp[:, 3],
+        cp[:, 4],
+        cp[:, 5],
+        zeta=fixed["fixed_zeta"],
+        z=z,
         abundc=fixed["abundc_solar"] * z,
-        abundo=fixed["abundo_solar"] * z, abund_d=fixed["fixed_abundD"],
-        tdust=fixed["fixed_tdust0"])
+        abundo=fixed["abundo_solar"] * z,
+        abund_d=fixed["fixed_abundD"],
+        tdust=fixed["fixed_tdust0"],
+    )
 
 
 def clamps(y, p):
@@ -104,6 +129,7 @@ def run(cp, t, y0, opt, fixed, net=networks.NET17, timed=False):
             r = ig.integrate(y, p, dt, net=net, opt=opt)
             temp = rhs(r.y, r.params)[1]["T"]
             return (r.y, r.params), (r.y, temp, r.n_steps, r.n_rejected, r.failed)
+
         return jax.lax.scan(step, (y0, photo(y0, p)), dts)[1]
 
     args = (jnp.asarray(y0), p, jnp.asarray(np.diff(t)))
@@ -122,13 +148,21 @@ def run(cp, t, y0, opt, fixed, net=networks.NET17, timed=False):
 def rel_errors(got, ref, cp, fixed):
     """Relative error per quantity; species only where ref > 1e-3 of their pool (else 0)."""
     z = cp[:, 6][:, None]
-    pools = {"xH2": 0.5, "xHp": 1.0, "xCO": fixed["abundc_solar"] * z,
-             "xHep": rates_net17.ABHE, "xHepp": rates_net17.ABHE,
-             "xDp": fixed["fixed_abundD"], "xHD": fixed["fixed_abundD"]}
+    pools = {
+        "xH2": 0.5,
+        "xHp": 1.0,
+        "xCO": fixed["abundc_solar"] * z,
+        "xHep": rates_net17.ABHE,
+        "xHepp": rates_net17.ABHE,
+        "xDp": fixed["fixed_abundD"],
+        "xHD": fixed["fixed_abundD"],
+    }
     errs = {}
     for i, q in enumerate(QTY):
         r, g = ref[..., i], got[..., i]
-        mask = r > 1e-3 * np.broadcast_to(pools[q], r.shape) if q in pools else np.ones(r.shape, bool)
+        mask = (
+            r > 1e-3 * np.broadcast_to(pools[q], r.shape) if q in pools else np.ones(r.shape, bool)
+        )
         errs[q] = np.where(mask, np.abs(g - r) / np.where(mask, np.abs(r), 1.0), 0.0)
     return errs
 
@@ -140,8 +174,13 @@ def table(names, cp, got, ref, keep, steady, fixed):
     for q, e in errs.items():
         k = np.unravel_index(np.argmax(e), e.shape)
         nz = e[e > 0]
-        rows[q] = (float(e.max()), float(np.median(nz)) if nz.size else 0.0, str(names[k[0]]),
-                   int(keep[1:][k[1]]), float(np.where(steady[:, 1:], e, 0.0).max()))
+        rows[q] = (
+            float(e.max()),
+            float(np.median(nz)) if nz.size else 0.0,
+            str(names[k[0]]),
+            int(keep[1:][k[1]]),
+            float(np.where(steady[:, 1:], e, 0.0).max()),
+        )
     eq = cp[:, 0] >= 1e3
     eqrows = {q: float(e[eq, -1].max()) for q, e in errs.items()}
     return rows, eqrows
@@ -154,8 +193,11 @@ def main():
     ap.add_argument("--eos", default=None)
     ap.add_argument("--rtol", type=float, default=None)
     ap.add_argument("--atol-scale", type=float, default=1.0)
-    ap.add_argument("--fortran-dust", action="store_true",
-                    help="dust Newton stopped at the first 1 %% step, as the Fortran (not smooth)")
+    ap.add_argument(
+        "--fortran-dust",
+        action="store_true",
+        help="dust Newton stopped at the first 1 %% step, as the Fortran (not smooth)",
+    )
     ap.add_argument("--pack", default=None, help="write the packed reference here and stop")
     ap.add_argument("--save", default=None, help="save the trajectories (case, output, QTY) here")
     a = ap.parse_args()
@@ -170,12 +212,18 @@ def main():
     atol = None if a.atol_scale == 1.0 else tuple(a.atol_scale * x for x in net.atol)
     res = run(cp, t, y0, ig.Options(rtol=a.rtol, atol=atol), fixed, net=net, timed=True)
     rows, eqrows = table(names, cp, res["got"], ref, keep, steady, fixed)
-    print(f"ref={a.ref} fixes17={a.fixes17} eos={a.eos} rtol={a.rtol} atol_scale={a.atol_scale} fortran_dust={a.fortran_dust} devices={jax.devices()}")
-    print(f"wall {res['wall']:.2f} s; failed: {int(res['failed'].sum())}; steps per interval: "
-          f"mean {res['steps'].mean():.1f} max {res['steps'].max()}; rejected: mean "
-          f"{res['rej'].mean():.2f} max {res['rej'].max()}")
-    print(f"{'qty':5s} {'max rel err':>12s} {'median':>10s}  worst case @ output | off runaways "
-          f"| equilibrium")
+    print(
+        f"ref={a.ref} fixes17={a.fixes17} eos={a.eos} rtol={a.rtol} atol_scale={a.atol_scale} fortran_dust={a.fortran_dust} devices={jax.devices()}"
+    )
+    print(
+        f"wall {res['wall']:.2f} s; failed: {int(res['failed'].sum())}; steps per interval: "
+        f"mean {res['steps'].mean():.1f} max {res['steps'].max()}; rejected: mean "
+        f"{res['rej'].mean():.2f} max {res['rej'].max()}"
+    )
+    print(
+        f"{'qty':5s} {'max rel err':>12s} {'median':>10s}  worst case @ output | off runaways "
+        f"| equilibrium"
+    )
     for q, (m, med, nm, k, st) in rows.items():
         print(f"{q:5s} {m:12.3e} {med:10.2e}  {nm} @ {k} | {st:.3e} | {eqrows[q]:.3e}")
     if a.save:

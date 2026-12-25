@@ -25,8 +25,10 @@ def make_cosmo_amr(cfg, acfg, rho_bar, *, is_main_process=True):
     dloga_max = float(cfg.dloga_max)
     gamma = float(cfg.gamma)
     if abs(gamma - 5.0 / 3.0) > 1e-12:
-        raise ValueError(f"comoving AMR runs need gamma = 5/3 (got {gamma}): the (3 gamma - 5) energy term "
-                         "(Martel & Shapiro 1998 eq. 41) is in the uniform-grid loop only (sources/comoving_energy.py)")
+        raise ValueError(
+            f"comoving AMR runs need gamma = 5/3 (got {gamma}): the (3 gamma - 5) energy term "
+            "(Martel & Shapiro 1998 eq. 41) is in the uniform-grid loop only (sources/comoving_energy.py)"
+        )
     ndim = acfg.ndim
 
     cos = Cosmology(Omega_m=Om, Omega_L=OL)
@@ -38,12 +40,12 @@ def make_cosmo_amr(cfg, acfg, rho_bar, *, is_main_process=True):
 
     def E_jnp(a):
         """H(a)/H0, jnp (the Cosmology class version is numpy-only)."""
-        return jnp.sqrt(Om * a ** -3 + Ok * a ** -2 + OL)
+        return jnp.sqrt(Om * a**-3 + Ok * a**-2 + OL)
 
     def dtau_cap(a):
         return dloga_max / (a * a * H0 * E_jnp(a))
 
-    coeff_fac = 1.5 * Om * H0 * H0                 # lap(phi~) = coeff_fac * a * delta
+    coeff_fac = 1.5 * Om * H0 * H0  # lap(phi~) = coeff_fac * a * delta
 
     def coeff(a):
         # solve_phi_hierarchy multiplies (rho - <rho>); delta = (rho - <rho>)/rho_bar
@@ -51,11 +53,21 @@ def make_cosmo_amr(cfg, acfg, rho_bar, *, is_main_process=True):
 
     # ---- floor stack: the one in luna/sources/cosmo_floors.py, per level ----------
     from luna.sources.cosmo_floors import floor_core, jeans_coeff, temp_coeff
-    knobs = dict(gamma=gamma, rho_floor=float(cfg.cosmo_rho_floor) * rho_bar,
-                 floor_buffer=float(cfg.cosmo_floor_buffer), v_max=float(cfg.cosmo_vmax),
-                 T_max=float(cfg.cosmo_Tmax), p_floor=float(cfg.cosmo_p_floor))
-    T_floor, T_max, jeans_N, mu = (float(cfg.cosmo_T_floor), float(cfg.cosmo_Tmax),
-                                   float(cfg.cosmo_jeans_ncell), float(cfg.cosmo_mu))
+
+    knobs = dict(
+        gamma=gamma,
+        rho_floor=float(cfg.cosmo_rho_floor) * rho_bar,
+        floor_buffer=float(cfg.cosmo_floor_buffer),
+        v_max=float(cfg.cosmo_vmax),
+        T_max=float(cfg.cosmo_Tmax),
+        p_floor=float(cfg.cosmo_p_floor),
+    )
+    T_floor, T_max, jeans_N, mu = (
+        float(cfg.cosmo_T_floor),
+        float(cfg.cosmo_Tmax),
+        float(cfg.cosmo_jeans_ncell),
+        float(cfg.cosmo_mu),
+    )
     rho_floor, v_max = knobs["rho_floor"], knobs["v_max"]
 
     def _floor_level(U, aa, dx):
@@ -63,9 +75,15 @@ def make_cosmo_amr(cfg, acfg, rho_bar, *, is_main_process=True):
         NaN sentinel slots pass through unchanged (NaN comparisons are False and
         max/min with NaN stays NaN)."""
         rho, mom, E = floor_core(
-            U[:, 0:1], U[:, 1:1 + ndim], U[:, ndim + 1:ndim + 2],
-            temp_coeff(aa, T_floor, mu), temp_coeff(aa, T_max, mu),
-            jeans_coeff(aa, coeff_fac, jeans_N, dx, rho_bar), sum_axis=1, **knobs)
+            U[:, 0:1],
+            U[:, 1 : 1 + ndim],
+            U[:, ndim + 1 : ndim + 2],
+            temp_coeff(aa, T_floor, mu),
+            temp_coeff(aa, T_max, mu),
+            jeans_coeff(aa, coeff_fac, jeans_N, dx, rho_bar),
+            sum_axis=1,
+            **knobs,
+        )
         return jnp.concatenate([rho, mom, E], axis=1)
 
     def floors(levels, aa):
@@ -77,16 +95,25 @@ def make_cosmo_amr(cfg, acfg, rho_bar, *, is_main_process=True):
 
     if is_main_process:
         z0 = 1.0 / a_start - 1.0
-        print(f"  cosmo-AMR (gas-only): Om={Om} OL={OL} H0={H0}  a: {a_start:.4f} "
-              f"(z={z0:.1f}) -> {a_end:.4f}; dloga_max={dloga_max}; "
-              f"floors: rho={rho_floor:.3e} T={T_floor} Tmax={T_max} "
-              f"NJ={jeans_N} vmax={v_max}")
+        print(
+            f"  cosmo-AMR (gas-only): Om={Om} OL={OL} H0={H0}  a: {a_start:.4f} "
+            f"(z={z0:.1f}) -> {a_end:.4f}; dloga_max={dloga_max}; "
+            f"floors: rho={rho_floor:.3e} T={T_floor} Tmax={T_max} "
+            f"NJ={jeans_N} vmax={v_max}"
+        )
 
     def floor_level(data, aa, level):
         """Per-level floor stack (the subcycling hook floors one level per
         sub-step, not the whole hierarchy at once)."""
         return _floor_level(data, aa, acfg.level_dx(level)[0])
 
-    return dict(a_tab=a_tab, tau_tab=tau_tab, a_start=a_start, a_end=a_end,
-                dtau_cap=dtau_cap, coeff=coeff, floors=floors,
-                floor_level=floor_level)
+    return dict(
+        a_tab=a_tab,
+        tau_tab=tau_tab,
+        a_start=a_start,
+        a_end=a_end,
+        dtau_cap=dtau_cap,
+        coeff=coeff,
+        floors=floors,
+        floor_level=floor_level,
+    )

@@ -2,6 +2,7 @@
 
 Same terms, same order as `backend.kick_gas_body` (+ `Sinks._field_at`), so they match the XLA path bitwise / to round-off.
 """
+
 import functools
 
 import jax
@@ -10,6 +11,7 @@ import jax.numpy as jnp
 
 def _strong(x):
     from jax._src.lax.lax import _convert_element_type
+
     return _convert_element_type(x, jnp.dtype("float64"), weak_type=False)
 
 
@@ -54,15 +56,17 @@ def select(kernel, autodiff=False):
 @functools.lru_cache(maxsize=None)
 def _call(shape, n_slots, dxyz, G, eps2, interpret, mat, box=None, nvidia=False):
     from jax.experimental import pallas as pl
+
     if not interpret:
-        jax.config.update("jax_pallas_use_mosaic_gpu", False)   # ROCm: Triton only
+        jax.config.update("jax_pallas_use_mosaic_gpu", False)  # ROCm: Triton only
     TX, TY, TZ = tile_for(shape)
     Nx, Ny, Nz = shape
     sizes = (TX, TY, TZ)
     inv_box = None if box is None else tuple(1.0 / L for L in box)
 
-    def kernel(k_ref, org_ref, px_ref, py_ref, pz_ref, a_ref, m_ref,
-               u_ref, gx_ref, gy_ref, gz_ref, o_ref):
+    def kernel(
+        k_ref, org_ref, px_ref, py_ref, pz_ref, a_ref, m_ref, u_ref, gx_ref, gy_ref, gz_ref, o_ref
+    ):
         s, dt = k_ref[0], k_ref[1]
         n_act = org_ref[3]
         base = (pl.program_id(0) * TX, pl.program_id(1) * TY, pl.program_id(2) * TZ)
@@ -77,8 +81,10 @@ def _call(shape, n_slots, dxyz, G, eps2, interpret, mat, box=None, nvidia=False)
 
         def slot(j, g):
             fx, fy, fz = g
-            ddx = X - px_ref[j]; ddy = Y - py_ref[j]; ddz = Z - pz_ref[j]
-            if box is not None:             # nearest image, as Sinks._image; floor makes 1/L bitwise
+            ddx = X - px_ref[j]
+            ddy = Y - py_ref[j]
+            ddz = Z - pz_ref[j]
+            if box is not None:  # nearest image, as Sinks._image; floor makes 1/L bitwise
                 ddx = ddx - box[0] * jnp.floor(ddx * inv_box[0] + 0.5)
                 ddy = ddy - box[1] * jnp.floor(ddy * inv_box[1] + 0.5)
                 ddz = ddz - box[2] * jnp.floor(ddz * inv_box[2] + 0.5)
@@ -106,9 +112,15 @@ def _call(shape, n_slots, dxyz, G, eps2, interpret, mat, box=None, nvidia=False)
     if nvidia and not interpret:
         # a light loop over slots: several cells per thread beat one (CODE_NOTES, gravity)
         from jax.experimental.pallas import triton as plt
+
         cp = plt.CompilerParams(num_warps=1)
-    return pl.pallas_call(kernel, out_shape=out, grid=(Nx // TX, Ny // TY, Nz // TZ),
-                          interpret=interpret, compiler_params=cp)
+    return pl.pallas_call(
+        kernel,
+        out_shape=out,
+        grid=(Nx // TX, Ny // TY, Nz // TZ),
+        interpret=interpret,
+        compiler_params=cp,
+    )
 
 
 def kick(U, g, s, dt, pos, mass, active, *, origin, dxyz, G, eps, box=None):
@@ -121,30 +133,40 @@ def kick(U, g, s, dt, pos, mass, active, *, origin, dxyz, G, eps, box=None):
     n = int(mass.shape[0])
     n2 = _pow2_at_least(max(n, 1))
     live = active != 0.0
-    order = jnp.argsort(~live, stable=True)            # live slots first, in slot order
+    order = jnp.argsort(~live, stable=True)  # live slots first, in slot order
 
     def col(v):
         v = _strong(jnp.asarray(v, jnp.float64)[order])
         return jnp.concatenate([v, jnp.zeros(n2 - n, jnp.float64)]) if n2 > n else v
+
     px, py, pz = (col(pos[:, k]) for k in range(3))
     a, m = col(active), col(mass)
-    org = jnp.stack([jnp.asarray(o, jnp.int32) for o in origin]
-                    + [jnp.sum(live).astype(jnp.int32)])
+    org = jnp.stack([jnp.asarray(o, jnp.int32) for o in origin] + [jnp.sum(live).astype(jnp.int32)])
     k = jnp.stack([jnp.asarray(s, jnp.float64), jnp.asarray(dt, jnp.float64)])
     shape = tuple(int(v) for v in U.shape[1:])
     mat = getattr(jax.typeof(U), "mat", None)
     interpret = jax.default_backend() == "cpu"
     nvidia = not interpret and jax.devices()[0].device_kind.upper().startswith("NVIDIA")
-    call = _call(shape, n2, tuple(float(v) for v in dxyz), float(G), float(eps) ** 2,
-                 interpret, mat, None if box is None else tuple(float(v) for v in box), nvidia)
+    call = _call(
+        shape,
+        n2,
+        tuple(float(v) for v in dxyz),
+        float(G),
+        float(eps) ** 2,
+        interpret,
+        mat,
+        None if box is None else tuple(float(v) for v in box),
+        nvidia,
+    )
     return call(k, org, px, py, pz, a, m, U, g[0], g[1], g[2])
 
 
 @functools.lru_cache(maxsize=None)
 def _plain_call(shape, dtype, interpret, mat):
     from jax.experimental import pallas as pl
+
     if not interpret:
-        jax.config.update("jax_pallas_use_mosaic_gpu", False)   # ROCm: Triton only
+        jax.config.update("jax_pallas_use_mosaic_gpu", False)  # ROCm: Triton only
     TX, TY, TZ = sizes = tile_for(shape)
     Nx, Ny, Nz = shape
 
@@ -158,20 +180,26 @@ def _plain_call(shape, dtype, interpret, mat):
         nmx = mx + dt * rho * gx
         nmy = my + dt * rho * gy
         nmz = mz + dt * rho * gz
-        E = u_ref[(4,) + idx] + dt * (0.5 * (mx + nmx) * gx + 0.5 * (my + nmy) * gy
-                                      + 0.5 * (mz + nmz) * gz)
+        E = u_ref[(4,) + idx] + dt * (
+            0.5 * (mx + nmx) * gx + 0.5 * (my + nmy) * gy + 0.5 * (mz + nmz) * gz
+        )
         for c, v in enumerate((rho, nmx, nmy, nmz, E)):
             o_ref[(c,) + idx] = v
 
     out = jax.ShapeDtypeStruct((5, Nx, Ny, Nz), jnp.dtype(dtype), manual_axis_type=mat)
-    return pl.pallas_call(kernel, out_shape=out, grid=(Nx // TX, Ny // TY, Nz // TZ),
-                          interpret=interpret)
+    return pl.pallas_call(
+        kernel, out_shape=out, grid=(Nx // TX, Ny // TY, Nz // TZ), interpret=interpret
+    )
 
 
 def applies_plain(U, g):
     """The plain kick's preconditions: 5 gas rows (energy last), 3-D, g in U's float dtype."""
-    return (getattr(U, "ndim", 0) == 4 and U.shape[0] == 5 and jnp.issubdtype(U.dtype, jnp.floating)
-            and all(q.dtype == U.dtype and q.shape == U.shape[1:] for q in g))
+    return (
+        getattr(U, "ndim", 0) == 4
+        and U.shape[0] == 5
+        and jnp.issubdtype(U.dtype, jnp.floating)
+        and all(q.dtype == U.dtype and q.shape == U.shape[1:] for q in g)
+    )
 
 
 def kick_plain(U, g, s, dt):
@@ -186,8 +214,9 @@ def kick_plain(U, g, s, dt):
 @functools.lru_cache(maxsize=None)
 def _flux_call(shape, dtype, interpret, mat):
     from jax.experimental import pallas as pl
+
     if not interpret:
-        jax.config.update("jax_pallas_use_mosaic_gpu", False)   # ROCm: Triton only
+        jax.config.update("jax_pallas_use_mosaic_gpu", False)  # ROCm: Triton only
     TX, TY, TZ = sizes = tile_for(shape)
     Nx, Ny, Nz = shape
 
@@ -205,8 +234,9 @@ def _flux_call(shape, dtype, interpret, mat):
             o_ref[(c,) + idx] = v
 
     out = jax.ShapeDtypeStruct((5, Nx, Ny, Nz), jnp.dtype(dtype), manual_axis_type=mat)
-    return pl.pallas_call(kernel, out_shape=out, grid=(Nx // TX, Ny // TY, Nz // TZ),
-                          interpret=interpret)
+    return pl.pallas_call(
+        kernel, out_shape=out, grid=(Nx // TX, Ny // TY, Nz // TZ), interpret=interpret
+    )
 
 
 def kick_flux(U, g, s, dt, dE):

@@ -6,6 +6,7 @@ share of the hydro step's temporaries. It now pads once and writes each axis's
 ghost slabs in place. The values must be the same, bit for bit, corners
 included, on a real device mesh (ghosts from the neighbours) and on one device.
 """
+
 import os
 
 import numpy as np
@@ -17,8 +18,12 @@ import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 from jax.sharding import Mesh, PartitionSpec as P  # noqa: E402
 
-from luna.utils.halo_exchange_shardmap import (_AXIS_NAMES, _fix_face,  # noqa: E402
-                                               _pad_axis, make_halo_shardmap)
+from luna.utils.halo_exchange_shardmap import (
+    _AXIS_NAMES,
+    _fix_face,  # noqa: E402
+    _pad_axis,
+    make_halo_shardmap,
+)
 from luna.utils.shmap import shard_map  # noqa: E402
 
 
@@ -29,13 +34,26 @@ def _reference_halo(mesh, sdim):
 
     def halo(U, boundary, width):
         for axis, name in zip(range(1, sdim + 1), names):
-            U = _pad_axis(U, axis=axis, axis_name=name, n_proc=n_proc[name],
-                          periodic=boundary == 0, width=width)
+            U = _pad_axis(
+                U,
+                axis=axis,
+                axis_name=name,
+                n_proc=n_proc[name],
+                periodic=boundary == 0,
+                width=width,
+            )
         if boundary in (2, 4):
             for axis, name in zip(range(1, sdim + 1), names):
-                U = _fix_face(U, axis=axis, axis_name=name, n_proc=n_proc[name],
-                              comp=axis, op="reflect" if boundary == 2 else "diode")
+                U = _fix_face(
+                    U,
+                    axis=axis,
+                    axis_name=name,
+                    n_proc=n_proc[name],
+                    comp=axis,
+                    op="reflect" if boundary == 2 else "diode",
+                )
         return U
+
     return halo
 
 
@@ -46,13 +64,14 @@ def _mesh(shape):
     return Mesh(np.array(jax.devices()[:n]).reshape(shape), _AXIS_NAMES[len(shape)])
 
 
-CASES = [(sdim, shape, bnd, w)
-         for sdim, shapes in ((1, [(1,), (4,)]), (2, [(1, 1), (2, 2)]),
-                              (3, [(1, 1, 1), (2, 2, 2)]))
-         for shape in shapes
-         for bnd in (0, 1, 2, 4)
-         for w in (1, 2)
-         if not (w == 2 and bnd in (2, 4))]
+CASES = [
+    (sdim, shape, bnd, w)
+    for sdim, shapes in ((1, [(1,), (4,)]), (2, [(1, 1), (2, 2)]), (3, [(1, 1, 1), (2, 2, 2)]))
+    for shape in shapes
+    for bnd in (0, 1, 2, 4)
+    for w in (1, 2)
+    if not (w == 2 and bnd in (2, 4))
+]
 
 
 @pytest.mark.parametrize("sdim,shape,boundary,width", CASES)

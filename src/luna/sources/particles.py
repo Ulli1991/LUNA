@@ -2,6 +2,7 @@
 
 Used by the disc-planet test (de Val-Borro+2006); options in docs/CONFIG.md.
 """
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -41,7 +42,7 @@ def setup_particles(cfg, sharding, is_main_process: bool = True):
     q = float(cfg.particle_planet_q)
     a = float(cfg.particle_planet_a)
     M_planet = q * M_star
-    omega = float(np.sqrt(G * M_star / a ** 3))
+    omega = float(np.sqrt(G * M_star / a**3))
 
     pos0 = jnp.array([[cx, cy], [cx + a, cy]], dtype=jnp.float64)
     mass = jnp.array([M_star, M_planet], dtype=jnp.float64)
@@ -50,6 +51,7 @@ def setup_particles(cfg, sharding, is_main_process: bool = True):
     damp_enabled = bool(cfg.disc_damping_enabled)
     if damp_enabled:
         from luna.ic_generation.ic import initial_conditions
+
         damp_target = initial_conditions(cfg)
         Rc = jnp.sqrt((X - cx) ** 2 + (Y - cy) ** 2)
         Rd_in = float(cfg.disc_damp_R_in)
@@ -112,7 +114,7 @@ def setup_particles(cfg, sharding, is_main_process: bool = True):
             w = 0.5 * (1.0 - jnp.tanh((r - ri) / sink_edge))
             frac = jnp.maximum(frac, w)
         keep = 1.0 - jnp.clip(sink_rate * dt, 0.0, 0.99) * frac
-        U = U * keep[None]               # rho, momenta, E together: v and T unchanged
+        U = U * keep[None]  # rho, momenta, E together: v and T unchanged
         if sink_vdamp > 0.0:
             vkeep = 1.0 - jnp.clip(sink_vdamp * dt, 0.0, 0.99) * frac
             U = U.at[1:-1].multiply(vkeep[None])
@@ -129,11 +131,12 @@ def setup_particles(cfg, sharding, is_main_process: bool = True):
         return U
 
     if is_main_process:
-        print(f"✓ Particles: star M={M_star} + planet q={q} "
-              f"(a={a}, Ω={omega:.4f}, P_orb={2*np.pi/omega:.3f}), soft²={soft2:.2e}")
+        print(
+            f"✓ Particles: star M={M_star} + planet q={q} "
+            f"(a={a}, Ω={omega:.4f}, P_orb={2 * np.pi / omega:.3f}), soft²={soft2:.2e}"
+        )
         if sink_specs:
-            spec = ", ".join(f"{'star' if i == 0 else 'planet'} r={ri:.3f}"
-                             for i, ri in sink_specs)
+            spec = ", ".join(f"{'star' if i == 0 else 'planet'} r={ri:.3f}" for i, ri in sink_specs)
             print(f"  sink: {spec}, rate={sink_rate:.3f}")
 
     return {"half": _half, "advance": _advance, "pos": pos0, "omega": omega}

@@ -13,7 +13,7 @@ def pad_halo_local(W, boundary, sdim, width=1, axes=None):
         raise NotImplementedError(f"local halo supports boundary 0/1/2/4; got {boundary}")
     if axes is not None and boundary not in (0, 1):
         raise NotImplementedError("per-axis halo: boundary 0/1 only")
-    mode = {0: "wrap", 2: "symmetric"}.get(boundary, "edge")   # width 1: symmetric == edge
+    mode = {0: "wrap", 2: "symmetric"}.get(boundary, "edge")  # width 1: symmetric == edge
     padded = range(sdim) if axes is None else axes
     pads = [(0, 0)] + [(width, width) if d in padded else (0, 0) for d in range(sdim)]
     U = jnp.pad(W, pads, mode=mode)

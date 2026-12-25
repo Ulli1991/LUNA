@@ -2,6 +2,7 @@
 reaches the ionization equilibrium, and does not depend on how the step is
 cut -- across the extremes a cloud and STARBENCH reach (c sigma n_H dt up to
 1e10, recombination b up to 1e6, photons per hydrogen from 1e-8 to 1e6)."""
+
 import os
 
 import numpy as np
@@ -33,8 +34,16 @@ def _update(a, b, P, x0, n_H=1.0):
     alpha_B = b / (n_H * dt)
     rho = jnp.full(a.shape, n_H)
     R = jnp.zeros((1, 4) + a.shape).at[0, 0].set(P * n_H).at[0, 1].set(0.5 * P * n_H)
-    R1, x1 = ionize_implicit(R, jnp.asarray(x0), rho, jnp.asarray(dt), chat=1.0,
-                             sigma=1.0, alpha_B=jnp.asarray(alpha_B), m_H=1.0)
+    R1, x1 = ionize_implicit(
+        R,
+        jnp.asarray(x0),
+        rho,
+        jnp.asarray(dt),
+        chat=1.0,
+        sigma=1.0,
+        alpha_B=jnp.asarray(alpha_B),
+        m_H=1.0,
+    )
     return np.asarray(R1), np.asarray(x1)
 
 
@@ -44,10 +53,11 @@ def test_it_solves_its_equation_and_conserves_photons():
     through z = 1 - x1, which cannot carry a neutral fraction of 1e-15."""
     a, b, P, x0 = _cells()
     R1, x1 = _update(a, b, P, x0)
-    absorbed = P - R1[0, 0]                         # per hydrogen (n_H = 1)
-    spent = x1 - x0 + b * x1 ** 2
-    scale = np.maximum.reduce([np.abs(absorbed), np.abs(spent), np.abs(x0),
-                               np.full_like(x0, 1e-300)])
+    absorbed = P - R1[0, 0]  # per hydrogen (n_H = 1)
+    spent = x1 - x0 + b * x1**2
+    scale = np.maximum.reduce(
+        [np.abs(absorbed), np.abs(spent), np.abs(x0), np.full_like(x0, 1e-300)]
+    )
     assert np.max(np.abs(absorbed - spent) / scale) < 1e-9
     assert np.all((x1 >= 0.0) & (x1 <= 1.0))
     assert np.all(R1[0, 0] >= 0.0) and np.all(R1[0, 0] <= P * (1 + 1e-14))
@@ -64,20 +74,22 @@ def test_an_opaque_photon_rich_cell_does_not_leak():
     a, b, P, x0 = (np.array([1e9]), np.array([0.03]), np.array([7e5]), np.array([0.41]))
     R1, x1 = _update(a, b, P, x0)
     absorbed = P - R1[0, 0]
-    np.testing.assert_allclose(absorbed, x1 - x0 + b * x1 ** 2, rtol=1e-9)
-    assert absorbed[0] < 1.0                        # of 7e5 photons per H
+    np.testing.assert_allclose(absorbed, x1 - x0 + b * x1**2, rtol=1e-9)
+    assert absorbed[0] < 1.0  # of 7e5 photons per H
 
 
 def test_a_steady_supply_reaches_the_ionization_equilibrium():
     """Photons topped up to P each step: the fixed point is where the
     absorptions balance recombinations, P a z / (1 + a z) = b (1 - z)^2."""
-    a = np.array([1e2, 1e5, 1e8]); b = np.array([1e-2, 1.0, 1e2]); P = np.array([1.0, 1.0, 1e3])
+    a = np.array([1e2, 1e5, 1e8])
+    b = np.array([1e-2, 1.0, 1e2])
+    P = np.array([1.0, 1.0, 1e3])
     x = np.zeros(3)
     for _ in range(400):
         _, x = _update(a, b, P, x)
     R1, x1 = _update(a, b, P, x)
-    np.testing.assert_allclose(x1, x, rtol=1e-12)            # a fixed point
-    np.testing.assert_allclose(P - R1[0, 0], b * x1 ** 2, rtol=1e-8)   # absorbed = recombined
+    np.testing.assert_allclose(x1, x, rtol=1e-12)  # a fixed point
+    np.testing.assert_allclose(P - R1[0, 0], b * x1**2, rtol=1e-8)  # absorbed = recombined
 
 
 def test_the_step_can_be_cut_in_pieces():
@@ -106,8 +118,12 @@ def test_nan_photons_make_a_nan_fraction_not_an_ionised_cell():
     """A NaN photon density used to bisect z down to the bracket floor: x = 1,
     a fully ionised cell from garbage, and the NaN gone from what the hydro
     reads. The NaN must reach x."""
-    a, b, P, x0 = (np.full(4, 3.0), np.full(4, 1e-2), np.array([1.0, np.nan, np.inf, 0.0]),
-                   np.zeros(4))
+    a, b, P, x0 = (
+        np.full(4, 3.0),
+        np.full(4, 1e-2),
+        np.array([1.0, np.nan, np.inf, 0.0]),
+        np.zeros(4),
+    )
     R1, x1 = _update(a, b, P, x0)
     assert np.isnan(x1[1]) and np.isnan(x1[2])
     assert np.isfinite(x1[0]) and x1[3] == 0.0

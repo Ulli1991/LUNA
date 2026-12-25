@@ -13,6 +13,7 @@ Pass: rel err < 1% (discretisation floor of 7-point stencil at N=64).
 """
 
 import pytest
+
 # Runs on 8 devices (conftest provides 8 virtual CPU devices) or 1; the
 # shard_map FMG Poisson is the same code path the multi-GPU runs use.
 pytestmark = pytest.mark.slow
@@ -70,7 +71,7 @@ def main():
     # global array (it's only 64³ floats = 2 MB), then we device_put with sharding.
     x_centres = (jnp.arange(N_GLOBAL) + 0.5) * DX
     X, Y, Z = jnp.meshgrid(x_centres, x_centres, x_centres, indexing="ij")
-    rho_global = 1.0 + AMP * jnp.cos(K * X)        # background + perturbation
+    rho_global = 1.0 + AMP * jnp.cos(K * X)  # background + perturbation
     rho_sharded = jax.device_put(rho_global, sharding)
 
     # Analytic Φ for the perturbation (after subtracting the mean).
@@ -87,9 +88,9 @@ def main():
         rho_sharded,
         DX,
         FOURPIG,
-        boundary=0,         # periodic
+        boundary=0,  # periodic
         mesh=mesh,
-        n_levels=None,      # auto
+        n_levels=None,  # auto
         n_vcycles_per_level=1,
         n_extra_vcycles=0,
         n_pre=2,
@@ -164,7 +165,9 @@ def main():
         print(f"max |gx_diff|/|gx|          = {float(gx_rel):.6e}")
         print(f"corr(gx_num, gx_analytic)   = {float(gx_corr):.6f}")
         gx_passed = float(gx_rel) < 1e-2
-        print(f"{'PASS' if gx_passed else 'FAIL'}: gradient rel err {'<' if gx_passed else '>'} 1e-2")
+        print(
+            f"{'PASS' if gx_passed else 'FAIL'}: gradient rel err {'<' if gx_passed else '>'} 1e-2"
+        )
 
     assert float(rel_err) < 1e-2, f"FMG-shardmap Poisson rel err = {float(rel_err):.3e}"
     assert float(gx_rel) < 1e-2, f"shard_map gradient rel err = {float(gx_rel):.3e}"

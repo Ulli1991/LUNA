@@ -5,6 +5,7 @@
 
 Keeps every coefficient with |c| >= eps max|c| (sparse: component, kx, ky, kz index, value); the rest is
 zero. tests/_tg_reference.reference rebuilds the dense field_c from it."""
+
 import argparse
 import datetime
 import hashlib
@@ -23,7 +24,7 @@ def pack(src, times, eps):
         out = dict(N=z["N"], kc=kc, field_t=ft[idx], shape=np.array(c.shape[1:]))
     cut = eps * np.abs(c).max()
     keep = np.abs(c) >= cut
-    out["coord"] = np.argwhere(keep).astype(np.int16)          # (time, component, i, j, l)
+    out["coord"] = np.argwhere(keep).astype(np.int16)  # (time, component, i, j, l)
     out["value"] = c[keep].astype(np.complex64)
     return out, float(np.abs(np.where(keep, 0, c)).max() / np.abs(c).max()), int(keep.sum())
 
@@ -34,15 +35,20 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--times", type=float, nargs="+", default=[1.0, 2.0])
     ap.add_argument("--eps", type=float, default=1e-9)
-    ap.add_argument("--source", default="", help="how the input file was made (stored as provenance)")
+    ap.add_argument(
+        "--source", default="", help="how the input file was made (stored as provenance)"
+    )
     a = ap.parse_args()
     out, dropped, n = pack(a.src, a.times, a.eps)
-    git = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    git = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
     md5 = hashlib.md5(open(a.src, "rb").read()).hexdigest()
     out["provenance"] = np.array(
         f"packed {datetime.datetime.now().isoformat(timespec='seconds')} by tools/tg_reference_pack.py "
         f"(luna {git}) from {a.src} (md5 {md5}), times {a.times}, eps {a.eps}: {n} coefficients kept, "
-        f"largest dropped {dropped:.2e} of max |c|. Input: {a.source}")
+        f"largest dropped {dropped:.2e} of max |c|. Input: {a.source}"
+    )
     np.savez_compressed(a.out, **out)
     print(out["provenance"])
 

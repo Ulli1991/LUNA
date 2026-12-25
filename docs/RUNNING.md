@@ -45,9 +45,9 @@ Lx: float = 1.0
 Ly: float = 1.0
 t_end: float = 2.0
 CFL: float = 0.8
-ORDER: int = 1        # PLM
-LIMITER: int = 1      # MonCen
-BOUNDARY: int = 0     # periodic
+ORDER: int = 1  # PLM
+LIMITER: int = 1  # MonCen
+BOUNDARY: int = 0  # periodic
 ```
 
 ### Run Simulation
@@ -63,8 +63,17 @@ From Python, build the config in code and call the same entry path
 from dataclasses import replace
 from luna import Config, launch
 
-res = launch(replace(Config(), test_problem="Sedov-Blast-3D", SPATIAL_DIMENSION=3,
-                     Nx=128, Ny=128, Nz=128, output_dir="snapshots/sedov128"))
+res = launch(
+    replace(
+        Config(),
+        test_problem="Sedov-Blast-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=128,
+        Ny=128,
+        Nz=128,
+        output_dir="snapshots/sedov128",
+    )
+)
 ```
 
 For resolution sweeps the programmatic runner applies overrides on top of the
@@ -76,7 +85,7 @@ from scripts.validation.runner import sweep
 # Vary a single field; output_dir_template gets the scan value.
 sweep(
     base_overrides=dict(test_problem="Sedov-Blast-3D", SPATIAL_DIMENSION=3),
-    scan_field="Nx",                       # Ny, Nz default to the same value
+    scan_field="Nx",  # Ny, Nz default to the same value
     scan_values=[128, 256, 512],
     output_dir_template="snapshots/sedov_{}",
 )

@@ -7,6 +7,7 @@ ghost there (audit C6), an inward pull ~N/4 x GM/R^2, and the old sharded
 gradient wrapped periodically (M2). Sharded = one device, level for level.
 docs/WALL_M3.md.
 """
+
 import numpy as np
 import pytest
 
@@ -14,25 +15,39 @@ import jax
 import jax.numpy as jnp
 
 
-from jax.sharding import Mesh, NamedSharding, PartitionSpec as P   # noqa: E402
+from jax.sharding import Mesh, NamedSharding, PartitionSpec as P  # noqa: E402
 
-from luna.gravity.isolated import solve_isolated_shardmap        # noqa: E402
-from luna.gravity.particle_mesh import ParticleMeshGravity        # noqa: E402
-from luna.gravity.particle_mesh_blocks import grad_phi_blocks     # noqa: E402
-from luna.gravity.poisson_multigrid import (_solve_poisson_fmg_isolated,  # noqa: E402
-                                            solve_poisson)
-from tests._helpers import _build_cfg_for_test                    # noqa: E402
+from luna.gravity.isolated import solve_isolated_shardmap  # noqa: E402
+from luna.gravity.particle_mesh import ParticleMeshGravity  # noqa: E402
+from luna.gravity.particle_mesh_blocks import grad_phi_blocks  # noqa: E402
+from luna.gravity.poisson_multigrid import (
+    _solve_poisson_fmg_isolated,  # noqa: E402
+    solve_poisson,
+)
+from tests._helpers import _build_cfg_for_test  # noqa: E402
 
 N, L, G = 32, 1.0, 1.0
 DX = L / N
 FOURPIG = 4.0 * np.pi * G
-LEVELS = 3               # 32 -> 8 on one device; 16 -> 4 per shard on a 2x2x2 mesh
+LEVELS = 3  # 32 -> 8 on one device; 16 -> 4 per shard on a 2x2x2 mesh
 
 
 def _cfg(**kw):
-    base = dict(test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, Nx=N, Ny=N, Nz=N,
-                Lx=L, Ly=L, Lz=L, BOUNDARY=4, POISSON_BOUNDARY=3, GRAVITATIONAL_G=G,
-                POISSON_N_LEVELS=LEVELS, POISSON_FMG_EXTRA_VCYCLES=4)
+    base = dict(
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=N,
+        Ny=N,
+        Nz=N,
+        Lx=L,
+        Ly=L,
+        Lz=L,
+        BOUNDARY=4,
+        POISSON_BOUNDARY=3,
+        GRAVITATIONAL_G=G,
+        POISSON_N_LEVELS=LEVELS,
+        POISSON_FMG_EXTRA_VCYCLES=4,
+    )
     base.update(kw)
     return _build_cfg_for_test(**base)
 
@@ -46,13 +61,21 @@ def _sphere(a=0.2, c=(0.5, 0.5, 0.5)):
     X, Y, Z = _coords()
     r = np.sqrt((X - c[0]) ** 2 + (Y - c[1]) ** 2 + (Z - c[2]) ** 2)
     rho = np.where(r <= a, 1.0, 0.0)
-    return rho, r, float(rho.sum() * DX ** 3)
+    return rho, r, float(rho.sum() * DX**3)
 
 
 def _faces(a):
     """The six face layers of a grid, stacked."""
-    return np.concatenate([a[0].ravel(), a[-1].ravel(), a[:, 0].ravel(), a[:, -1].ravel(),
-                           a[:, :, 0].ravel(), a[:, :, -1].ravel()])
+    return np.concatenate(
+        [
+            a[0].ravel(),
+            a[-1].ravel(),
+            a[:, 0].ravel(),
+            a[:, -1].ravel(),
+            a[:, :, 0].ravel(),
+            a[:, :, -1].ravel(),
+        ]
+    )
 
 
 def _mesh(shape):
@@ -68,6 +91,7 @@ def _put(a, mesh):
 
 # -- one device ------------------------------------------------------------------
 
+
 def test_uniform_sphere_potential_and_face_force_one_device():
     """Outside the sphere phi = -GM/r and g = -GM r/r^3, the face cells included."""
     rho, r, M = _sphere()
@@ -77,13 +101,13 @@ def test_uniform_sphere_potential_and_face_force_one_device():
     err_phi = np.max(np.abs(phi[out] + G * M / r[out])) / (G * M / 0.5)
     X, Y, Z = _coords()
     gx, gy, gz = (np.asarray(g) for g in pm.grad_phi(jnp.asarray(phi)))
-    ex = -G * M * (X - 0.5) / r ** 3
-    gmag = G * M / r ** 2
+    ex = -G * M * (X - 0.5) / r**3
+    gmag = G * M / r**2
     err_g = np.max(_faces(np.abs(gx - ex) / gmag))
     print(f"one device: phi err {err_phi:.2e}, face g_x err {err_g:.2e}")
-    assert err_phi < 1e-2           # staircase sphere; 5.1e-3 measured at 32^3
-    assert err_g < 1e-2             # 5.7e-3 measured; C6's halo gave 13, the
-                                    # zero-ghost prolongation 7.5e-2
+    assert err_phi < 1e-2  # staircase sphere; 5.1e-3 measured at 32^3
+    assert err_g < 1e-2  # 5.7e-3 measured; C6's halo gave 13, the
+    # zero-ghost prolongation 7.5e-2
     # the 4th-order gradient on the same potential
     gx4 = np.asarray(pm.grad_phi(jnp.asarray(phi), order=4)[0])
     err_g4 = np.max(_faces(np.abs(gx4 - ex) / gmag))
@@ -100,23 +124,23 @@ def test_one_fmg_pass_face_force():
     phi = pm.gas_potential(jnp.asarray(rho))
     X, _, _ = _coords()
     gx = np.asarray(pm.grad_phi(phi)[0])
-    err = np.max(_faces(np.abs(gx + G * M * (X - 0.5) / r ** 3) / (G * M / r ** 2)))
+    err = np.max(_faces(np.abs(gx + G * M * (X - 0.5) / r**3) / (G * M / r**2)))
     print(f"one FMG pass: face g_x err {err:.2e}")
-    assert err < 1.5e-2             # 8.0e-3 measured at 32^3 (2.7e-3 at 64^3)
+    assert err < 1.5e-2  # 8.0e-3 measured at 32^3 (2.7e-3 at 64^3)
 
 
 def test_off_centre_blobs_face_potential_matches_direct_sum():
     """The quadrupole face values: two blobs off centre, phi at the faces
     against the direct sum over the cells."""
     X, Y, Z = _coords()
-    rho = (np.exp(-((X - 0.35) ** 2 + (Y - 0.6) ** 2 + (Z - 0.5) ** 2) / (2 * 0.04 ** 2))
-           + 0.5 * np.exp(-((X - 0.62) ** 2 + (Y - 0.4) ** 2 + (Z - 0.55) ** 2)
-                          / (2 * 0.05 ** 2)))
+    rho = np.exp(
+        -((X - 0.35) ** 2 + (Y - 0.6) ** 2 + (Z - 0.5) ** 2) / (2 * 0.04**2)
+    ) + 0.5 * np.exp(-((X - 0.62) ** 2 + (Y - 0.4) ** 2 + (Z - 0.55) ** 2) / (2 * 0.05**2))
     pm = ParticleMeshGravity(_cfg())
     phi = np.asarray(pm.gas_potential(jnp.asarray(rho)))
-    m = rho.ravel() * DX ** 3
+    m = rho.ravel() * DX**3
     src = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1)
-    keep = m > 1e-9 * m.max()          # (no source in a face cell)
+    keep = m > 1e-9 * m.max()  # (no source in a face cell)
     m, src = m[keep], src[keep]
     face = np.zeros_like(rho, bool)
     face[0] = face[-1] = face[:, 0] = face[:, -1] = face[:, :, 0] = face[:, :, -1] = True
@@ -144,21 +168,37 @@ def test_warm_cycles_hold_and_reach_the_cold_solution():
 
 # -- on a mesh -----------------------------------------------------------------------
 
+
 @pytest.mark.parametrize("shape", [(2, 1, 1), (2, 2, 2)])
 def test_sharded_isolated_solve_equals_one_device(shape):
     mesh = _mesh(shape)
     rho, _, _ = _sphere(c=(0.45, 0.55, 0.5))
-    one = np.asarray(_solve_poisson_fmg_isolated(jnp.asarray(rho), DX, FOURPIG, LEVELS,
-                                                 1, 4, 2, 2, 50, False))
-    sh = np.asarray(solve_isolated_shardmap(_put(rho, mesh), DX, FOURPIG, mesh,
-                                            n_levels=LEVELS, n_extra_vcycles=4))
+    one = np.asarray(
+        _solve_poisson_fmg_isolated(jnp.asarray(rho), DX, FOURPIG, LEVELS, 1, 4, 2, 2, 50, False)
+    )
+    sh = np.asarray(
+        solve_isolated_shardmap(
+            _put(rho, mesh), DX, FOURPIG, mesh, n_levels=LEVELS, n_extra_vcycles=4
+        )
+    )
     d = np.max(np.abs(sh - one)) / np.max(np.abs(one))
     # warm cycles from the cold solution, both ways
-    w1 = np.asarray(solve_poisson(jnp.asarray(rho), DX, FOURPIG, 3, n_levels=LEVELS,
-                                  n_cycles=2, phi_init=jnp.asarray(one)))
-    w2 = np.asarray(solve_isolated_shardmap(_put(rho, mesh), DX, FOURPIG, mesh,
-                                            n_levels=LEVELS, phi_init=_put(one, mesh),
-                                            warm_cycles=2))
+    w1 = np.asarray(
+        solve_poisson(
+            jnp.asarray(rho), DX, FOURPIG, 3, n_levels=LEVELS, n_cycles=2, phi_init=jnp.asarray(one)
+        )
+    )
+    w2 = np.asarray(
+        solve_isolated_shardmap(
+            _put(rho, mesh),
+            DX,
+            FOURPIG,
+            mesh,
+            n_levels=LEVELS,
+            phi_init=_put(one, mesh),
+            warm_cycles=2,
+        )
+    )
     dw = np.max(np.abs(w2 - w1)) / np.max(np.abs(one))
     print(f"{shape}: cold sharded-vs-one {d:.2e}, warm {dw:.2e}")
     assert d < 1e-12 and dw < 1e-12
@@ -171,11 +211,13 @@ def test_sharded_gradient_faces_equal_one_device(boundary, order):
     as ParticleMeshGravity.grad_phi -- not the periodic wrap (audit M2)."""
     mesh = _mesh((2, 2, 2))
     X, Y, Z = _coords()
-    phi = np.sin(2.3 * X) * np.cos(1.7 * Y) + Z ** 2 - 0.3 * X * Y
+    phi = np.sin(2.3 * X) * np.cos(1.7 * Y) + Z**2 - 0.3 * X * Y
     pm = ParticleMeshGravity(_cfg(POISSON_BOUNDARY=boundary))
     one = [np.asarray(g) for g in pm.grad_phi(jnp.asarray(phi), order=order)]
-    sh = [np.asarray(g) for g in grad_phi_blocks(_put(phi, mesh), DX, mesh, order=order,
-                                                 boundary=boundary)]
+    sh = [
+        np.asarray(g)
+        for g in grad_phi_blocks(_put(phi, mesh), DX, mesh, order=order, boundary=boundary)
+    ]
     d = max(np.max(np.abs(a - b)) for a, b in zip(one, sh))
     print(f"grad bnd={boundary} order={order}: max diff {d:.2e}")
     assert d < 1e-12
@@ -185,6 +227,7 @@ def test_bridge_isolated_field_equals_one_device():
     """The coupled worker's sharded bridge (ShardedParticleBridge) solves and
     differentiates with the same isolated faces as its one-device bridge."""
     from luna.gravity.particle_mesh_shardmap import ShardedParticleBridge
+
     mesh = _mesh((2, 2, 2))
     rho, _, _ = _sphere(c=(0.45, 0.55, 0.5))
     cfg = _cfg()

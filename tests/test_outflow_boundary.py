@@ -6,6 +6,7 @@ two sides built the face flux from different states, so the sums did not
 telescope and a 2-shard run differed from one device at the seam (audit M13).
 It now takes the wide path with a two-layer diode ghost. docs/WALL_M3.md.
 """
+
 import numpy as np
 import pytest
 
@@ -13,11 +14,11 @@ import jax
 import jax.numpy as jnp
 
 
-from jax.sharding import Mesh, NamedSharding, PartitionSpec as P   # noqa: E402
+from jax.sharding import Mesh, NamedSharding, PartitionSpec as P  # noqa: E402
 
-from luna.hydro.conversions import prim_to_cons                      # noqa: E402
+from luna.hydro.conversions import prim_to_cons  # noqa: E402
 from luna.time_integration.integrators import create_muscl_hancock_modular_step  # noqa: E402
-from luna.utils.halo_exchange_shardmap import make_halo_shardmap     # noqa: E402
+from luna.utils.halo_exchange_shardmap import make_halo_shardmap  # noqa: E402
 
 N, GAMMA, L = 32, 5.0 / 3.0, 1.0
 DX = L / N
@@ -27,7 +28,7 @@ def _blob(vx=1.0):
     """A dense blob at x = 0.7 moving +x through a light, still ambient."""
     x = (np.arange(N) + 0.5) * DX
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
-    b = np.exp(-((X - 0.7) ** 2 + (Y - 0.5) ** 2 + (Z - 0.45) ** 2) / (2 * 0.08 ** 2))
+    b = np.exp(-((X - 0.7) ** 2 + (Y - 0.5) ** 2 + (Z - 0.45) ** 2) / (2 * 0.08**2))
     rho = 0.1 + b
     W = np.stack([rho, vx * b / (0.1 + b), 0.1 * b * np.sin(6 * Y), 0.05 * b, 0.1 + 0.0 * X])
     return prim_to_cons(jnp.asarray(W), GAMMA)
@@ -37,8 +38,23 @@ def _stepper(mesh, boundary):
     pad = make_halo_shardmap(mesh, 3)
     inv = 1.0 / DX
     return create_muscl_hancock_modular_step(
-        pad, GAMMA, 1, 0, DX, DX, DX, inv, inv, inv, boundary, 3, 0.4,
-        riemann_solver="hllc", use_shardmap=True, mesh=mesh)
+        pad,
+        GAMMA,
+        1,
+        0,
+        DX,
+        DX,
+        DX,
+        inv,
+        inv,
+        inv,
+        boundary,
+        3,
+        0.4,
+        riemann_solver="hllc",
+        use_shardmap=True,
+        mesh=mesh,
+    )
 
 
 def _mesh(shape):
@@ -56,7 +72,7 @@ def _run(shape, boundary, n_steps):
     for _ in range(n_steps):
         U = step(U, float(dt_fn(U)))
         masses.append(float(jnp.sum(U[0])))
-    return np.asarray(U), np.array(masses) * DX ** 3
+    return np.asarray(U), np.array(masses) * DX**3
 
 
 @pytest.mark.parametrize("shape", [(2, 1, 1), (2, 2, 2)])
@@ -74,14 +90,19 @@ def test_diode_gas_leaves_and_does_not_come_back():
     U, m = _run((2, 1, 1), 4, 120)
     Up, mp = _run((2, 1, 1), 0, 120)
     lost = m[0] - m[-1]
-    rho_lo = U[0, :4].max()               # the -x face layers
+    rho_lo = U[0, :4].max()  # the -x face layers
     rho_lo_p = Up[0, :4].max()
-    print(f"diode: lost {lost:.4f} of {m[0]:.4f}; max step gain {np.max(np.diff(m)):.2e}; "
-          f"-x face rho {rho_lo:.4f} (periodic {rho_lo_p:.4f})")
-    assert lost > 0.3 * (m[0] - 0.1)       # most of the blob's own mass is gone
-    assert np.all(np.diff(m) <= 1e-14 * m[0])   # never gains mass
-    assert rho_lo < 0.1 + 1e-3             # nothing arrived at the far face
-    assert rho_lo_p > 0.1 + 1e-2           # (and in a periodic box it does)
+    print(
+        f"diode: lost {lost:.4f} of {m[0]:.4f}; max step gain {np.max(np.diff(m)):.2e}; "
+        f"-x face rho {rho_lo:.4f} (periodic {rho_lo_p:.4f})"
+    )
+    assert lost > 0.3 * (m[0] - 0.1)  # most of the blob's own mass is gone
+    assert np.all(np.diff(m) <= 1e-14 * m[0])  # never gains mass
+    assert rho_lo < 0.1 + 1e-3  # nothing arrived at the far face
+    assert rho_lo_p > 0.1 + 1e-2  # (and in a periodic box it does)
     assert abs(mp[-1] - mp[0]) < 1e-12 * mp[0]
     from tests._helpers import check_conserved
-    check_conserved("outflow periodic twin", np.asarray(_blob()), Up)     # mass, energy, momentum to round-off
+
+    check_conserved(
+        "outflow periodic twin", np.asarray(_blob()), Up
+    )  # mass, energy, momentum to round-off

@@ -164,11 +164,11 @@ class ExplicitCoolingSolver:
 
     table: CoolingTable
     mu: float = 0.6
-    n_sub: int = 16              # CAP on the per-cell adaptive sub-steps per hydro step
-    dt_frac: float = 0.1         # sub-step <= dt_frac * t_cool(T), t_cool = T / |dT/dt|
+    n_sub: int = 16  # CAP on the per-cell adaptive sub-steps per hydro step
+    dt_frac: float = 0.1  # sub-step <= dt_frac * t_cool(T), t_cool = T / |dT/dt|
     T_floor: float = 1.0e4
-    X_H: float = 0.7154          # hydrogen mass fraction -> n_H
-    ne_per_nH: float = 1.189     # free electrons per H nucleus -> n_e (full ionisation)
+    X_H: float = 0.7154  # hydrogen mass fraction -> n_H
+    ne_per_nH: float = 1.189  # free electrons per H nucleus -> n_e (full ionisation)
 
     def jax_pack(self):
         return {
@@ -230,7 +230,7 @@ def _thermo(U, dt_code, cfg, solver):
     if not cfg.units.is_enabled:
         raise ValueError("apply_cooling requires cfg.units enabled (cgs scales)")
     rho = U[0]
-    kin = 0.5 * sum(U[d] ** 2 for d in range(1, U.shape[0] - 1)) / rho   # rows rho, m_1..m_ndim, E
+    kin = 0.5 * sum(U[d] ** 2 for d in range(1, U.shape[0] - 1)) / rho  # rows rho, m_1..m_ndim, E
     u_int = U[-1] - kin
     gamma = cfg.gamma
     p = solver.jax_pack()
@@ -238,14 +238,19 @@ def _thermo(U, dt_code, cfg, solver):
     Gamma, mu = p["heating"], p["mu"]
     # L = n_e n_H Lambda(T): two-body rate matching the Sutherland-Dopita
     # Lambda_N (per n_e*n_H) normalization. n_tot=rho/(mu*m_p) sets u<->T.
-    X_H, NE_PER_NH = p["X_H"], p["ne_per_nH"]     # Config: cooling_X_H, cooling_ne_per_nH
+    X_H, NE_PER_NH = p["X_H"], p["ne_per_nH"]  # Config: cooling_X_H, cooling_ne_per_nH
     rho_cgs = rho * cfg.units.UnitDensity_in_cgs
     u_int_cgs = u_int * cfg.units.UnitPressure_in_cgs
     n_tot = rho_cgs / (mu * PROTON_MASS_CGS)
     n_H = X_H * rho_cgs / PROTON_MASS_CGS
     n_e = NE_PER_NH * n_H
-    T0 = (gamma - 1.0) * mu * PROTON_MASS_CGS * jnp.clip(u_int_cgs, 1e-100) \
+    T0 = (
+        (gamma - 1.0)
+        * mu
+        * PROTON_MASS_CGS
+        * jnp.clip(u_int_cgs, 1e-100)
         / (BOLTZMANN_CGS * rho_cgs)
+    )
     coef = (gamma - 1.0) / (n_tot * BOLTZMANN_CGS)
 
     def dTdt(T):
@@ -286,9 +291,10 @@ def apply_cooling(U, dt_code, cfg, solver: ExplicitCoolingSolver):
     # serialized scan (256^3, 1 GPU); the forward alone is 17% faster as a
     # scan, so plain runs keep the scan (docs/AUTODIFF.md, "Across nodes").
     unroll = bool(getattr(cfg, "autodiff_mode", False)) and n_sub <= 32
-    (T_new, rem), _ = jax.lax.scan(sub, (T0, jnp.full_like(T0, dt_tot)), None,
-                                   length=n_sub, unroll=unroll)
-    T_new = jnp.maximum(T_new + dTdt(T_new) * rem, T_floor)   # cap hit: remainder, floored
+    (T_new, rem), _ = jax.lax.scan(
+        sub, (T0, jnp.full_like(T0, dt_tot)), None, length=n_sub, unroll=unroll
+    )
+    T_new = jnp.maximum(T_new + dTdt(T_new) * rem, T_floor)  # cap hit: remainder, floored
     u_int_cgs_new = BOLTZMANN_CGS * rho_cgs * T_new / ((gamma - 1.0) * mu * PROTON_MASS_CGS)
     u_int_new = u_int_cgs_new / cfg.units.UnitPressure_in_cgs
     return U.at[-1].set(u_int_new + kin)
@@ -299,6 +305,7 @@ def cooling_substeps_needed(U, dt_code, cfg, solver: ExplicitCoolingSolver, mesh
     state: above solver.n_sub, apply_cooling's cap is hit somewhere. With
     ``mesh`` (a sharded U) the per-cell part runs as a shard_map program and
     the max is a mesh reduction; returns a scalar."""
+
     def _n(U_):
         T0, dTdt, dt_tot, p, _, _ = _thermo(U_, dt_code, cfg, solver)
         r = dTdt(T0)
@@ -310,9 +317,9 @@ def cooling_substeps_needed(U, dt_code, cfg, solver: ExplicitCoolingSolver, mesh
     from jax.sharding import PartitionSpec as P
     from luna.utils.mesh_reduce import grid_reduce
     from luna.utils.shmap import shard_map
-    axes = ("x", "y", "z")[:cfg.SPATIAL_DIMENSION]
-    n_cell = jax.jit(shard_map(_n, mesh=mesh, in_specs=(P(None, *axes),),
-                               out_specs=P(*axes)))(U)
+
+    axes = ("x", "y", "z")[: cfg.SPATIAL_DIMENSION]
+    n_cell = jax.jit(shard_map(_n, mesh=mesh, in_specs=(P(None, *axes),), out_specs=P(*axes)))(U)
     return grid_reduce(mesh, "max", n_cell)
 
 
@@ -333,18 +340,20 @@ def setup_cooling(cfg, is_main_process: bool = True):
     elif ct == "koyama_inutsuka":
         table = koyama_inutsuka_2002()
     elif ct == "combined":
-        table = combine(koyama_inutsuka_2002(),
-                        sutherland_dopita_cie(metallicity="solar"))
+        table = combine(koyama_inutsuka_2002(), sutherland_dopita_cie(metallicity="solar"))
     else:
         raise ValueError(f"Unknown cooling_table: {ct}")
     mu = cfg.cooling_mu
     n_sub = cfg.cooling_n_sub
     solver = ExplicitCoolingSolver(
-        table=table, mu=mu, n_sub=n_sub,
+        table=table,
+        mu=mu,
+        n_sub=n_sub,
         dt_frac=float(cfg.cooling_dt_frac),
         T_floor=float(cfg.cooling_T_floor),
         X_H=float(cfg.cooling_X_H),
-        ne_per_nH=float(cfg.cooling_ne_per_nH))
+        ne_per_nH=float(cfg.cooling_ne_per_nH),
+    )
     if is_main_process:
         print(
             f"✓ Cooling enabled: table={cfg.cooling_table}, "

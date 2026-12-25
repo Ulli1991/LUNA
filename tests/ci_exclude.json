@@ -16,7 +16,7 @@
   "tests/test_chemistry_sympy.py": "needs the chemistry tables in $LUNA_DATA/chemistry, which are not on GitHub",
   "tests/test_imf.py": "needs a Torch clone at $TORCH_SRC (imf_sample.py), not on GitHub",
   "tests/test_torch_sf_batched.py": "needs a Torch clone of branch luna-hydro-code at $TORCH_SRC, not on GitHub",
-  "tests/test_autodiff_multiprocess_cooling.py": "its subprocesses have a 900 s limit (tests/autodiff_multiprocess.py:49); on 4 cores it ran 1714 s and hit it",
+  "tests/test_autodiff_multiprocess_cooling.py": "its subprocesses have a 900 s limit (tests/autodiff_multiprocess.py:54); on 4 cores it ran 1714 s and hit it",
   "tests/test_coupling_sink_to_star.py": "needs AMUSE: left out of the plain CPU jobs, run by the amuse-cpu8 job (AMUSE v2026.3.0)",
   "tests/test_coupling_star_sink_gravity.py": "needs AMUSE: left out of the plain CPU jobs, run by the amuse-cpu8 job (AMUSE v2026.3.0)",
   "tests/test_coupling_luna_side.py": "needs AMUSE: left out of the plain CPU jobs, run by the amuse-cpu8 job (AMUSE v2026.3.0)",

@@ -10,15 +10,16 @@ Four levels, from no code to new physics. Every code block below is a file that 
 
 ## 1. A run file with an existing problem
 
-The registered problems are the keys of `_IC_REGISTRY` (`src/luna/ic_generation/ic.py:46`); their
+The registered problems are the keys of `_IC_REGISTRY` (`src/luna/ic_generation/ic.py:47`); their
 own numbers are the `Params` dataclass of each IC module, listed per problem in
 [CONFIG.md](CONFIG.md). A run file defines `config(...)` returning a `Config`; its arguments
 become command-line parameters, every other `name=value` is a `Config` field, and
-`problem.<name>=value` sets a field of `cfg.problem` (`src/luna/setup/cli.py:121`). Unknown names
+`problem.<name>=value` sets a field of `cfg.problem` (`src/luna/setup/cli.py:131`). Unknown names
 are refused, with the closest matches.
 
 ```python
 """My Sedov run: python main.py my_run.py n=32 problem.E=2.0 t_end=0.02"""
+
 from dataclasses import replace
 
 from luna.ic_generation import sedov3d
@@ -27,12 +28,23 @@ from luna.template_config import Config
 
 def config(n=64):
     """The run at n^3; n is a command-line parameter of this file."""
-    return replace(Config(), test_problem="Sedov-Blast-3D", SPATIAL_DIMENSION=3,
-                   Nx=n, Ny=n, Nz=n, BOUNDARY=1, enable_x64=True,
-                   problem=sedov3d.Params(E=1.0, r_blast=1.24),
-                   t_end=0.05, time_bet_snaps=0.025, PLOT_AFTER_SIM=False,
-                   enable_checkpointing=False, output_dir="snapshots/my_sedov",
-                   clear_output_dir=True)
+    return replace(
+        Config(),
+        test_problem="Sedov-Blast-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=n,
+        Ny=n,
+        Nz=n,
+        BOUNDARY=1,
+        enable_x64=True,
+        problem=sedov3d.Params(E=1.0, r_blast=1.24),
+        t_end=0.05,
+        time_bet_snaps=0.025,
+        PLOT_AFTER_SIM=False,
+        enable_checkpointing=False,
+        output_dir="snapshots/my_sedov",
+        clear_output_dir=True,
+    )
 ```
 
 ```bash
@@ -40,9 +52,9 @@ python main.py my_run.py n=32 problem.E=2.0 t_end=0.02
 ```
 
 The same Config runs from Python with `luna.launch(cfg)` (what `main.py` calls,
-`src/luna/setup/cli.py:307`); the notebooks in [examples/notebooks/](../examples/notebooks/) do
+`src/luna/setup/cli.py:350`); the notebooks in [examples/notebooks/](../examples/notebooks/) do
 that. A run file may instead hold a built Config (`Config = replace(Config(), ...)`, as
-`blob_run.py` in section 3); a file with both or neither is refused (`src/luna/setup/cli.py:182`).
+`blob_run.py` in section 3); a file with both or neither is refused (`src/luna/setup/cli.py:213`).
 
 ## 2. Your own initial state, no library change
 
@@ -54,7 +66,7 @@ with energy last, the layout a registered IC returns: `(3, Nx)` (rho, rho vx, E)
 - `launch(cfg, ic=f)`: `f(x, y, z, cfg)` gets the centres of the cells it is to fill,
   x = (i + 1/2) Lx / Nx from 0 (meshgrid arrays of those cells' shape; `y`, `z` are None below
   the dimension), and returns their state. With several processes each calls it for its own part
-  of the grid only (the multi-process branch of `grid_from_ics`, `src/luna/setup/ics.py:193`), so
+  of the grid only (the multi-process branch of `grid_from_ics`, `src/luna/setup/ics.py:220`), so
   this form scales to any grid.
 - `launch(cfg, U0=U)`: the whole grid as one array; each process keeps its own part.
 
@@ -69,6 +81,7 @@ damping) are refused before the run starts.
 
 ```python
 """A user-defined initial state (2D: a hot spot next to a dense cloud) run through luna.launch."""
+
 from dataclasses import replace
 
 import numpy as np
@@ -78,15 +91,29 @@ from luna import Config, conserved, launch
 
 def hot_spot_and_cloud(x, y, z, cfg):
     """(rho, rho vx, rho vy, E) on the cells with centres x, y (z is None in 2D)."""
-    rho = 1.0 + 9.0 * (np.hypot(x - 0.65, y - 0.5) < 0.1)       # a cloud 10x denser
-    p = 1.0 + 99.0 * (np.hypot(x - 0.3, y - 0.5) < 0.05)         # a hot spot
-    return conserved(rho, (0.0, 0.0), p, cfg.gamma)              # at rest
+    rho = 1.0 + 9.0 * (np.hypot(x - 0.65, y - 0.5) < 0.1)  # a cloud 10x denser
+    p = 1.0 + 99.0 * (np.hypot(x - 0.3, y - 0.5) < 0.05)  # a hot spot
+    return conserved(rho, (0.0, 0.0), p, cfg.gamma)  # at rest
 
 
-cfg = replace(Config(), test_problem="Hot-Spot", SPATIAL_DIMENSION=2, Nx=64, Ny=64, Lx=1.0, Ly=1.0,
-              BOUNDARY=0, gamma=5.0 / 3.0, enable_x64=True, t_end=0.05, time_bet_snaps=0.025,
-              PLOT_AFTER_SIM=False, enable_checkpointing=False,
-              output_dir="snapshots/my_ic_run", clear_output_dir=True)
+cfg = replace(
+    Config(),
+    test_problem="Hot-Spot",
+    SPATIAL_DIMENSION=2,
+    Nx=64,
+    Ny=64,
+    Lx=1.0,
+    Ly=1.0,
+    BOUNDARY=0,
+    gamma=5.0 / 3.0,
+    enable_x64=True,
+    t_end=0.05,
+    time_bet_snaps=0.025,
+    PLOT_AFTER_SIM=False,
+    enable_checkpointing=False,
+    output_dir="snapshots/my_ic_run",
+    clear_output_dir=True,
+)
 res = launch(cfg, ic=hot_spot_and_cloud)
 print(res.t, res.n_steps, np.asarray(res.extra["U"]).shape)
 ```
@@ -99,6 +126,7 @@ python my_ic.py          # prints 0.05 69 (4, 64, 64): t, steps, the 2D state
 
 ```python
 """A 1D state as one array (U0): Sod's left and right states, 256 cells."""
+
 from dataclasses import replace
 
 import numpy as np
@@ -106,16 +134,29 @@ import numpy as np
 from luna import Config, conserved, launch
 
 n = 256
-x = (np.arange(n) + 0.5) / n                                     # cell centres
+x = (np.arange(n) + 0.5) / n  # cell centres
 left = x < 0.5
-U = conserved(np.where(left, 1.0, 0.125), (0.0,), np.where(left, 1.0, 0.1), 1.4)   # (3, n)
+U = conserved(np.where(left, 1.0, 0.125), (0.0,), np.where(left, 1.0, 0.1), 1.4)  # (3, n)
 
-cfg = replace(Config(), test_problem="My-Tube", SPATIAL_DIMENSION=1, Nx=n, Lx=1.0, BOUNDARY=1,
-              gamma=1.4, enable_x64=True, t_end=0.2, write_snapshots=False, PLOT_AFTER_SIM=False,
-              enable_checkpointing=False, output_dir="snapshots/my_tube", clear_output_dir=True)
+cfg = replace(
+    Config(),
+    test_problem="My-Tube",
+    SPATIAL_DIMENSION=1,
+    Nx=n,
+    Lx=1.0,
+    BOUNDARY=1,
+    gamma=1.4,
+    enable_x64=True,
+    t_end=0.2,
+    write_snapshots=False,
+    PLOT_AFTER_SIM=False,
+    enable_checkpointing=False,
+    output_dir="snapshots/my_tube",
+    clear_output_dir=True,
+)
 res = launch(cfg, U0=U)
 print(res.t, res.n_steps, np.asarray(res.extra["U"]).shape)
-launch(replace(cfg, SPATIAL_DIMENSION=2, Ny=4), U0=U)           # refused: U is 1D
+launch(replace(cfg, SPATIAL_DIMENSION=2, Ny=4), U0=U)  # refused: U is 1D
 ```
 
 ```bash
@@ -144,6 +185,7 @@ periodic box, which comes back to its initial state after one crossing.
 
 ```python
 """A Gaussian density blob at constant pressure advected at (vx, vy): periodic, exact after one crossing."""
+
 from dataclasses import dataclass
 
 import jax.numpy as jnp
@@ -154,8 +196,9 @@ from ._grid import local_range
 @dataclass(frozen=True)
 class Params:
     """Gaussian-Blob-2D's parameters, cfg.problem."""
-    amp: float = 1.0        # peak density excess over 1
-    width: float = 0.1      # Gaussian sigma, units of Lx
+
+    amp: float = 1.0  # peak density excess over 1
+    width: float = 0.1  # Gaussian sigma, units of Lx
     vx: float = 1.0
     vy: float = 1.0
 
@@ -163,7 +206,7 @@ class Params:
 def gaussian_blob_2d(cfg, x_slice=None, y_slice=None):
     """U = [rho, rho vx, rho vy, E] on this shard's cells: the blob at the box centre, p = 1."""
     pr = cfg.problem
-    if not pr.width > 0.0:                    # refuse, don't fall back to a default
+    if not pr.width > 0.0:  # refuse, don't fall back to a default
         raise ValueError(f"problem.width={pr.width}: Gaussian-Blob-2D needs a positive width")
     x0, x1 = local_range(cfg.Nx, x_slice)
     y0, y1 = local_range(cfg.Ny, y_slice)
@@ -171,25 +214,25 @@ def gaussian_blob_2d(cfg, x_slice=None, y_slice=None):
     y = (jnp.arange(y0, y1) + 0.5) * cfg.Ly / cfg.Ny - 0.5 * cfg.Ly
     r2 = x[:, None] ** 2 + y[None, :] ** 2
     rho = 1.0 + pr.amp * jnp.exp(-r2 / (2.0 * (pr.width * cfg.Lx) ** 2))
-    E = 1.0 / (cfg.gamma - 1.0) + 0.5 * rho * (pr.vx ** 2 + pr.vy ** 2)
+    E = 1.0 / (cfg.gamma - 1.0) + 0.5 * rho * (pr.vx**2 + pr.vy**2)
     return jnp.stack([rho, rho * pr.vx, rho * pr.vy, E])
 ```
 
 - `Params` is a frozen dataclass named `Params` in the IC module; `Config.__post_init__` fills
-  `cfg.problem` with its defaults when it is left `None` (`src/luna/template_config.py:306`,
-  `problem_params` at `src/luna/ic_generation/ic.py:101`), and the comment after each field
+  `cfg.problem` with its defaults when it is left `None` (`src/luna/template_config.py:317`,
+  `problem_params` at `src/luna/ic_generation/ic.py:103`), and the comment after each field
   becomes its description in CONFIG.md.
 - The function takes the slices of its dimension (`x_slice`, `y_slice`, and `z_slice` in 3D) and
   builds **only this shard's cells**: with several processes each rank calls it for its own slab
-  (`src/luna/setup/ics.py:193`). `local_range` turns a slice into a cell range (whole axis without
+  (`src/luna/setup/ics.py:220`). `local_range` turns a slice into a cell range (whole axis without
   one). Never build the full grid and cut it: that is the multi-node deadlock in
   `src/luna/CLAUDE.md` ("Sharded data").
 - It returns the conserved state, energy last: `(3, Nx)` 1D, `(4, Nx, Ny)` 2D, `(5, Nx, Ny, Nz)` 3D.
 - Bad parameters are refused with a message naming them, never silently replaced (the project's
-  rule, `src/luna/setup/run_kind.py:31`). `Config.validate()` (`src/luna/template_config.py:314`)
+  rule, `src/luna/setup/run_kind.py:31`). `Config.validate()` (`src/luna/template_config.py:326`)
   is where checks on `Config` fields go.
 - Boundary conditions are not part of the problem: `BOUNDARY` is one code for every face, 0
-  periodic, 1 zero-gradient, 2 reflecting, 4 diode outflow (`src/luna/template_config.py:26`). A
+  periodic, 1 zero-gradient, 2 reflecting, 4 diode outflow (`src/luna/template_config.py:27`). A
   problem that needs another boundary (an inflow face) needs a new boundary code in the halo
   (`src/luna/utils/halo_local.py`), not an IC trick.
 
@@ -209,13 +252,26 @@ that sets its own grid (a thin tube) into `_RESOLVE_REGISTRY` (line 125).
 
 ```python
 """The registered Gaussian blob: python main.py blob_run.py problem.amp=0.5 Nx=32 Ny=32"""
+
 from dataclasses import replace
 
 from luna.template_config import Config
 
-Config = replace(Config(), test_problem="Gaussian-Blob-2D", SPATIAL_DIMENSION=2, Nx=64, Ny=64,
-                 BOUNDARY=0, enable_x64=True, t_end=1.0, time_bet_snaps=0.5, PLOT_AFTER_SIM=False,
-                 enable_checkpointing=False, output_dir="snapshots/blob", clear_output_dir=True)
+Config = replace(
+    Config(),
+    test_problem="Gaussian-Blob-2D",
+    SPATIAL_DIMENSION=2,
+    Nx=64,
+    Ny=64,
+    BOUNDARY=0,
+    enable_x64=True,
+    t_end=1.0,
+    time_bet_snaps=0.5,
+    PLOT_AFTER_SIM=False,
+    enable_checkpointing=False,
+    output_dir="snapshots/blob",
+    clear_output_dir=True,
+)
 ```
 
 ```bash
@@ -251,6 +307,7 @@ sharded mesh; it also checks mass, energy and momentum to round-off in a closed 
 
 ```python
 """Gaussian-Blob-2D: after one diagonal crossing of the periodic box the exact solution is the initial state."""
+
 import numpy as np
 
 from tests._helpers import accuracy_cfg, check, evolve
@@ -258,15 +315,18 @@ from tests._helpers import accuracy_cfg, check, evolve
 NS = (32, 64)
 # L1(rho) / amp after one crossing, CPU FP64 minmod HLLC, bound 1.3 x measured (measured 0.0187, 0.00627)
 L1_BOUND = {32: 0.024, 64: 0.0082}
-ORDER = (1.47, 1.87)      # fitted order over NS, measured 1.57; band -0.1 .. +0.3
+ORDER = (1.47, 1.87)  # fitted order over NS, measured 1.57; band -0.1 .. +0.3
 
 
 def l1(n, frac=1.0):
     """L1(rho(T) - rho(0)) / amp at frac of one crossing T = Lx / vx."""
     from luna.ic_generation.ic import initial_conditions
+
     cfg = accuracy_cfg(test_problem="Gaussian-Blob-2D", SPATIAL_DIMENSION=2, Nx=n, Ny=n, BOUNDARY=0)
     U0 = np.asarray(initial_conditions(cfg))
-    U, _ = evolve(cfg, U0, frac * cfg.Lx / cfg.problem.vx)     # periodic: mass, energy, momentum checked too
+    U, _ = evolve(
+        cfg, U0, frac * cfg.Lx / cfg.problem.vx
+    )  # periodic: mass, energy, momentum checked too
     return float(np.mean(np.abs(U[0] - U0[0]))) / cfg.problem.amp
 
 
@@ -295,7 +355,7 @@ Add a row to [CLAIMS.md](CLAIMS.md) only for a claim the README or docs make.
 
 A step is: each stage's `before(state, h, dt)` in order, the hydro step, each stage's
 `after(state, h, dt)` in reverse order, with `h = dt / 2` (Strang splitting;
-`src/luna/setup/evolve.py:36`, docs/ARCHITECTURE.md). The pieces:
+`src/luna/setup/evolve.py:44`, docs/ARCHITECTURE.md). The pieces:
 
 - `src/luna/sources/stages.py`: the stage classes. `CellLocal(name, apply)` (line 7) is the
   simplest: `apply(U, h)` is applied before and after the hydro; a stage may also define
@@ -303,7 +363,7 @@ A step is: each stage's `before(state, h, dt)` in order, the hydro step, each st
 - `src/luna/sources/<name>.py`: `setup_<name>(cfg, ...)` returns the stage's ingredients, or `None`
   when the feature is off; `setup_external_gravity` (`src/luna/sources/external_gravity.py:111`) is a
   short example.
-- `src/luna/setup/assemble.py:119` `build_stages`: appends each stage; the order of the list is the
+- `src/luna/setup/assemble.py:181` `build_stages`: appends each stage; the order of the list is the
   step order.
 - Its switch and parameters are `Config` fields (`src/luna/template_config.py`, one-line comment,
   checks in `validate()`), then `python scripts/gen_config_md.py`.

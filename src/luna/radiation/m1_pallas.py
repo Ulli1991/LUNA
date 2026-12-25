@@ -3,6 +3,7 @@
 Grey, 3-D, one group per call; the sweep is bitwise the XLA path, the ionization agrees to
 round-off (R within 1.1e-16 on an A100). See docs/RADIATION.md.
 """
+
 import functools
 
 import jax
@@ -10,12 +11,13 @@ import jax.numpy as jnp
 
 from luna.radiation.m1 import _closure, flux_limit_scale
 
-KERNEL = "auto"     # "auto" (Pallas on a GPU), "pallas", "xla"; setup_radiation sets it
+KERNEL = "auto"  # "auto" (Pallas on a GPU), "pallas", "xla"; setup_radiation sets it
 
 
 def _strong(x):
     """Return x as a strongly typed FP64 array (no-op cast)."""
     from jax._src.lax.lax import _convert_element_type
+
     return _convert_element_type(x, jnp.dtype("float64"), weak_type=False)
 
 
@@ -56,6 +58,7 @@ def _launch(tile, nvidia):
     if not nvidia:
         return None
     from jax.experimental.pallas import triton as plt
+
     return plt.CompilerParams(num_warps=max(1, tile[0] * tile[1] * tile[2] // 32))
 
 
@@ -95,15 +98,17 @@ def _floored(R0, fm, fp, lam, chat):
 
 def _loader(pl, rp_ref, d, sizes, n, clamp, boundary):
     """Return load(base, s): the four components of the tile at base shifted s cells along d."""
+
     def load(base, s):
         st = list(base)
-        if clamp:       # unpadded input, one plane along d: the ghost plane is an edge or wrapped index
+        if clamp:  # unpadded input, one plane along d: the ghost plane is an edge or wrapped index
             p = st[d] + s
             st[d] = (p + n) % n if boundary == 0 else jnp.minimum(jnp.maximum(p, 0), n - 1)
-        else:           # input with 2 ghosts along d
+        else:  # input with 2 ghosts along d
             st[d] = st[d] + 2 + s
         idx = tuple(pl.ds(st[a], sizes[a]) for a in range(3))
         return [rp_ref[(c,) + idx] for c in range(4)]
+
     return load
 
 
@@ -119,6 +124,7 @@ def _padded(shape, dn):
 def _sweep_call(shape, d, chat, interpret, mat, clamp=False, boundary=1, dn=None):
     """Fused sweep along d; input clamped (unpadded) or with 2 ghosts along d; output padded along dn."""
     from jax.experimental import pallas as pl
+
     if not interpret:
         select_triton()
     nvidia = _nvidia(interpret)
@@ -141,15 +147,20 @@ def _sweep_call(shape, d, chat, interpret, mat, clamp=False, boundary=1, dn=None
 
     # inside a shard_map the output varies over the mesh axes as the input does
     out = jax.ShapeDtypeStruct((4,) + _padded(shape, dn), jnp.float64, manual_axis_type=mat)
-    return pl.pallas_call(kernel, out_shape=out,
-                          grid=tuple(shape[a] // sizes[a] for a in range(3)), interpret=interpret,
-                          compiler_params=_launch(sizes, nvidia))
+    return pl.pallas_call(
+        kernel,
+        out_shape=out,
+        grid=tuple(shape[a] // sizes[a] for a in range(3)),
+        interpret=interpret,
+        compiler_params=_launch(sizes, nvidia),
+    )
 
 
 @functools.lru_cache(maxsize=None)
 def _ghost_call(oshape, dn, boundary, interpret, mat, nc=4):
     """Fill the 2 + 2 ghost planes along dn of an (nc, oshape) array in place (edge or periodic)."""
     from jax.experimental import pallas as pl
+
     if not interpret:
         select_triton()
     nvidia = _nvidia(interpret)
@@ -157,8 +168,11 @@ def _ghost_call(oshape, dn, boundary, interpret, mat, nc=4):
     others = [a for a in range(3) if a != dn]
     sizes = [1, 1, 1]
     sizes[others[1]] = _largest_pow2_divisor(oshape[others[1]], 128)
-    src = {0: n, 1: n + 1, n + 2: 2, n + 3: 3} if boundary == 0 else \
-        {0: 2, 1: 2, n + 2: n + 1, n + 3: n + 1}
+    src = (
+        {0: n, 1: n + 1, n + 2: 2, n + 3: 3}
+        if boundary == 0
+        else {0: 2, 1: 2, n + 2: n + 1, n + 3: n + 1}
+    )
 
     def kernel(a_ref, o_ref):
         base = [pl.program_id(a) * sizes[a] for a in range(3)]
@@ -172,14 +186,21 @@ def _ghost_call(oshape, dn, boundary, interpret, mat, nc=4):
 
     grid = tuple(1 if a == dn else oshape[a] // sizes[a] for a in range(3))
     out = jax.ShapeDtypeStruct((nc,) + tuple(oshape), jnp.float64, manual_axis_type=mat)
-    return pl.pallas_call(kernel, out_shape=out, grid=grid, input_output_aliases={0: 0},
-                          interpret=interpret, compiler_params=_launch(tuple(sizes), nvidia))
+    return pl.pallas_call(
+        kernel,
+        out_shape=out,
+        grid=grid,
+        input_output_aliases={0: 0},
+        interpret=interpret,
+        compiler_params=_launch(tuple(sizes), nvidia),
+    )
 
 
 @functools.lru_cache(maxsize=None)
 def _predict_call(shape, d, chat, interpret, mat, clamp, boundary):
     """Pass one of a two-kernel sweep: the predicted (minus, plus) states of cells -1..n along d, (8, ..n+2..)."""
     from jax.experimental import pallas as pl
+
     if not interpret:
         select_triton()
     nvidia = _nvidia(interpret)
@@ -187,7 +208,7 @@ def _predict_call(shape, d, chat, interpret, mat, clamp, boundary):
     M = list(shape)
     M[d] += 2
     alloc = list(M)
-    if d == 2:          # whole tiles along the contiguous axis
+    if d == 2:  # whole tiles along the contiguous axis
         alloc[2] = -(-M[2] // sizes[2]) * sizes[2]
 
     def kernel(k_ref, rp_ref, o_ref):
@@ -196,7 +217,7 @@ def _predict_call(shape, d, chat, interpret, mat, clamp, boundary):
         base = [jnp.minimum(pl.program_id(a) * sizes[a], M[a] - sizes[a]) for a in range(3)]
         load = _loader(pl, rp_ref, d, sizes, shape[d], clamp, boundary)
         cb = list(base)
-        cb[d] = cb[d] - 1          # output index j holds cell j-1
+        cb[d] = cb[d] - 1  # output index j holds cell j-1
         Rs = {s: load(cb, s) for s in (-1, 0, 1)}
         Pm, Pq = _predicted(Rs[-1], Rs[0], Rs[1], half, d, chat)
         idx = tuple(pl.ds(base[a], sizes[a]) for a in range(3))
@@ -205,14 +226,20 @@ def _predict_call(shape, d, chat, interpret, mat, clamp, boundary):
 
     out = jax.ShapeDtypeStruct((8,) + tuple(alloc), jnp.float64, manual_axis_type=mat)
     grid = tuple(-(-M[a] // sizes[a]) for a in range(3))
-    return pl.pallas_call(kernel, out_shape=out, grid=grid, interpret=interpret,
-                          compiler_params=_launch(sizes, nvidia))
+    return pl.pallas_call(
+        kernel,
+        out_shape=out,
+        grid=grid,
+        interpret=interpret,
+        compiler_params=_launch(sizes, nvidia),
+    )
 
 
 @functools.lru_cache(maxsize=None)
 def _faces_call(shape, d, chat, interpret, mat, clamp, boundary, dn):
     """Pass two: both faces of each cell from pass one, the update and the floor; output padded along dn."""
     from jax.experimental import pallas as pl
+
     if not interpret:
         select_triton()
     nvidia = _nvidia(interpret)
@@ -228,6 +255,7 @@ def _faces_call(shape, d, chat, interpret, mat, clamp, boundary, dn):
             st[d] = st[d] + j
             idx = tuple(pl.ds(st[a], sizes[a]) for a in range(3))
             return [p_ref[(c,) + idx] for c in range(8)]
+
         Q = {j: q(j) for j in (0, 1, 2)}
         fm, fp = _face(Q[0][4:], Q[1][:4], d, chat), _face(Q[1][4:], Q[2][:4], d, chat)
         out = _floored(R0, fm, fp, lam, chat)
@@ -239,9 +267,13 @@ def _faces_call(shape, d, chat, interpret, mat, clamp, boundary, dn):
             o_ref[(c,) + idx] = out[c]
 
     out = jax.ShapeDtypeStruct((4,) + _padded(shape, dn), jnp.float64, manual_axis_type=mat)
-    return pl.pallas_call(kernel, out_shape=out,
-                          grid=tuple(shape[a] // sizes[a] for a in range(3)), interpret=interpret,
-                          compiler_params=_launch(sizes, nvidia))
+    return pl.pallas_call(
+        kernel,
+        out_shape=out,
+        grid=tuple(shape[a] // sizes[a] for a in range(3)),
+        interpret=interpret,
+        compiler_params=_launch(sizes, nvidia),
+    )
 
 
 def sweep(Rp, dt, dx, d, *, chat, interpret=False):
@@ -259,7 +291,7 @@ def sweep(Rp, dt, dx, d, *, chat, interpret=False):
 SWEEPS = (0, 1, 2, 2, 1, 0)
 # Predictor once per cell (two kernels) up to this many cells per group and device: it keeps an
 # (8, N..) buffer of predicted states, +1.6 GiB at 256^3; above it one fused kernel per sweep.
-PREDICT_ONCE_MAX_CELLS = 2 ** 25
+PREDICT_ONCE_MAX_CELLS = 2**25
 
 
 def split_step(R, dt, dx, *, chat, boundary, pad=None, local=(0, 1, 2), interpret=False):
@@ -277,24 +309,34 @@ def split_step(R, dt, dx, *, chat, boundary, pad=None, local=(0, 1, 2), interpre
     h = 0.5 * dt
     k = jnp.stack([0.5 * h / dx, h / dx]).astype(jnp.float64)
     cur = [_strong(jnp.asarray(R[g], jnp.float64)) for g in range(G)]
-    cur_pad = None                      # the axis along which `cur` carries 2 + 2 ghosts
+    cur_pad = None  # the axis along which `cur` carries 2 + 2 ghosts
     for i, d in enumerate(SWEEPS):
         clamp = d in local and d != 2
-        if d not in local:              # a sharded axis: the halo exchange, for all groups at once
+        if d not in local:  # a sharded axis: the halo exchange, for all groups at once
             flat = pad(jnp.concatenate(cur), 2, axes=(d,))
-            cur = [flat[4 * g:4 * (g + 1)] for g in range(G)]
+            cur = [flat[4 * g : 4 * (g + 1)] for g in range(G)]
         elif not clamp and cur_pad != d:
-            cur = [jnp.pad(c, [(0, 0)] + [(2, 2) if a == d else (0, 0) for a in range(3)],
-                           mode="wrap" if boundary == 0 else "edge") for c in cur]
+            cur = [
+                jnp.pad(
+                    c,
+                    [(0, 0)] + [(2, 2) if a == d else (0, 0) for a in range(3)],
+                    mode="wrap" if boundary == 0 else "edge",
+                )
+                for c in cur
+            ]
         nxt = SWEEPS[i + 1] if i + 1 < len(SWEEPS) else None
         dn = nxt if (nxt == 2 and 2 in local) else None
         mat = getattr(jax.typeof(cur[0]), "mat", None)
         if once:
             pred = _predict_call(shape, d, float(chat), bool(interpret), mat, clamp, int(boundary))
-            call = _faces_call(shape, d, float(chat), bool(interpret), mat, clamp, int(boundary), dn)
+            call = _faces_call(
+                shape, d, float(chat), bool(interpret), mat, clamp, int(boundary), dn
+            )
             cur = [call(k, c, pred(k, c)) for c in cur]
         else:
-            call = _sweep_call(shape, d, float(chat), bool(interpret), mat, clamp, int(boundary), dn)
+            call = _sweep_call(
+                shape, d, float(chat), bool(interpret), mat, clamp, int(boundary), dn
+            )
             cur = [call(k, c) for c in cur]
         if dn is not None:
             ghost = _ghost_call(_padded(shape, dn), dn, int(boundary), bool(interpret), mat)
@@ -319,6 +361,7 @@ def interpret_mode():
 def select_triton():
     """Lower Pallas through Triton instead of Mosaic (CUDA-only)."""
     from jax.experimental import pallas  # noqa: F401  (defines the option)
+
     jax.config.update("jax_pallas_use_mosaic_gpu", False)
 
 
@@ -329,6 +372,7 @@ def _ionize_call(shape, chat, sigma, alpha_B, m_H, iters, early, interpret, mat)
     `early`: a tile stops once no cell's z or bracket moved (bitwise the full `iters`).
     """
     from jax.experimental import pallas as pl
+
     if not interpret:
         select_triton()
     nvidia = _nvidia(interpret)
@@ -351,7 +395,7 @@ def _ionize_call(shape, chat, sigma, alpha_B, m_H, iters, early, interpret, mat)
         def step(z, lo, hi):
             u = a * z
             y = 1.0 - z
-            r = 1.0 / (1.0 + u)                    # one division for g and g', as ionize_implicit
+            r = 1.0 / (1.0 + u)  # one division for g and g', as ionize_implicit
             Pr = P * r
             gz = y - x0 - Pr * u + b * y * y
             dg = -1.0 - Pr * a * r - 2.0 * b * y
@@ -362,9 +406,15 @@ def _ionize_call(shape, chat, sigma, alpha_B, m_H, iters, early, interpret, mat)
             return jnp.where(gz == 0.0, z, zn), lo, hi
 
         z0 = jnp.clip(1.0 - x0, Z_MIN, 1.0)
-        c0 = (jnp.int32(0), z0, jnp.full(sizes, Z_MIN, jnp.float64),
-              jnp.ones(sizes, jnp.float64), jnp.bool_(True))
+        c0 = (
+            jnp.int32(0),
+            z0,
+            jnp.full(sizes, Z_MIN, jnp.float64),
+            jnp.ones(sizes, jnp.float64),
+            jnp.bool_(True),
+        )
         if early:
+
             def cond(c):
                 return (c[0] < iters) & c[4]
 
@@ -375,11 +425,14 @@ def _ionize_call(shape, chat, sigma, alpha_B, m_H, iters, early, interpret, mat)
                 ch = (zn != z) | (ln != lo) | (hn != hi)
                 moved = jnp.max(ch.astype(jnp.int32)) > 0
                 return it + 1, zn, ln, hn, moved
+
             it, z, lo, hi, _ = jax.lax.while_loop(cond, body, c0)
         else:
+
             def body(i, c):
                 z, lo, hi = step(*c)
                 return z, lo, hi
+
             z, lo, hi = jax.lax.fori_loop(0, iters, body, c0[1:4])
             it = jnp.int32(iters)
         N1 = N0 / (1.0 + a * z)
@@ -390,15 +443,21 @@ def _ionize_call(shape, chat, sigma, alpha_B, m_H, iters, early, interpret, mat)
         xo_ref[idx] = jnp.where(jnp.abs(N0) < jnp.inf, 1.0 - jnp.clip(z, 0.0, 1.0), jnp.nan)
         it_ref[idx] = jnp.full(sizes, it, jnp.int32)
 
-    outs = (jax.ShapeDtypeStruct((4, Nx, Ny, Nz), jnp.float64, manual_axis_type=mat),
-            jax.ShapeDtypeStruct((Nx, Ny, Nz), jnp.float64, manual_axis_type=mat),
-            jax.ShapeDtypeStruct((Nx, Ny, Nz), jnp.int32, manual_axis_type=mat))
-    return pl.pallas_call(kernel, out_shape=outs, grid=(Nx // TX, Ny // TY, Nz // TZ),
-                          interpret=interpret, compiler_params=_launch(sizes, nvidia))
+    outs = (
+        jax.ShapeDtypeStruct((4, Nx, Ny, Nz), jnp.float64, manual_axis_type=mat),
+        jax.ShapeDtypeStruct((Nx, Ny, Nz), jnp.float64, manual_axis_type=mat),
+        jax.ShapeDtypeStruct((Nx, Ny, Nz), jnp.int32, manual_axis_type=mat),
+    )
+    return pl.pallas_call(
+        kernel,
+        out_shape=outs,
+        grid=(Nx // TX, Ny // TY, Nz // TZ),
+        interpret=interpret,
+        compiler_params=_launch(sizes, nvidia),
+    )
 
 
-def ionize(R, x, rho, dt, *, chat, sigma, alpha_B, m_H, iters=60, early=True,
-           return_iters=False):
+def ionize(R, x, rho, dt, *, chat, sigma, alpha_B, m_H, iters=60, early=True, return_iters=False):
     """`ionization.ionize_implicit` for a grey 3-D state R (1, 4, N..) as one kernel.
 
     `return_iters` also returns each cell's tile iteration count.
@@ -409,8 +468,17 @@ def ionize(R, x, rho, dt, *, chat, sigma, alpha_B, m_H, iters=60, early=True,
     k = jnp.stack([jnp.asarray(dt, jnp.float64), jnp.zeros((), jnp.float64)])
     shape = tuple(int(n) for n in x.shape)
     mat = getattr(jax.typeof(x), "mat", None)
-    call = _ionize_call(shape, float(chat), float(sigma), float(alpha_B), float(m_H), int(iters),
-                        bool(early), interpret_mode(), mat)
+    call = _ionize_call(
+        shape,
+        float(chat),
+        float(sigma),
+        float(alpha_B),
+        float(m_H),
+        int(iters),
+        bool(early),
+        interpret_mode(),
+        mat,
+    )
     Rn, xn, it = call(k, R4, x, rho)
     out = (Rn[None], xn)
     return out + (it,) if return_iters else out

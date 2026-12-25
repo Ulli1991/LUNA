@@ -25,7 +25,10 @@ def read(path):
 
 def check(table_path, output, case="all"):
     report = dict(
-        jax=jax.__version__, devices=list(map(str, jax.devices())), passed=False, runs=[],
+        jax=jax.__version__,
+        devices=list(map(str, jax.devices())),
+        passed=False,
+        runs=[],
         table_sha256=hashlib.sha256(table_path.read_bytes()).hexdigest(),
     )
     cases = ("he", "co", "white-dwarf", "white-dwarf-ignition") if case == "all" else (case,)
@@ -148,12 +151,16 @@ def check(table_path, output, case="all"):
                     )
                     assert entry["maximum_velocity"] > 0
                     # Sum changes before integrating to avoid subtracting bulk binding energies.
-                    energy_residual = float(
-                        np.dot(
-                            final[-1] - initial[-1] - binding @ (final[2:-1] - initial[2:-1]),
-                            volumes,
+                    energy_residual = (
+                        float(
+                            np.dot(
+                                final[-1] - initial[-1] - binding @ (final[2:-1] - initial[2:-1]),
+                                volumes,
+                            )
                         )
-                    ) + gravity_change - escape
+                        + gravity_change
+                        - escape
+                    )
                     thermal_gravity_scale = abs(float(np.dot(initial[-1], volumes))) + abs(
                         float(shell_gravity(initial[0], dx).binding_energy)
                     )

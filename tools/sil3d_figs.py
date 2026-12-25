@@ -11,6 +11,7 @@ rollout from t_from (in t_turn) on, each solver next to the reference.
 time: Mach number, sigma_s and the pointwise error against the reference
 vs time; the training horizon marked. slices: mid-plane ln rho.
 """
+
 import os
 import pickle
 import sys
@@ -47,6 +48,7 @@ def fig_stats(path, out, t_from=0.5, labels=None):
     import matplotlib.pyplot as plt
     from luna.utils.figstyle import apply_style, decorate
     from tools.sil3d import S_BINS
+
     d = _load(path)
     meta, res = d["meta"], d["res"]
     n_from = d["n0"] + int(round(float(t_from) * meta["t_turn"] / meta["dtc"]))
@@ -63,7 +65,7 @@ def fig_stats(path, out, t_from=0.5, labels=None):
         k = np.arange(1, len(pr) + 1)
         ls = "-" if name == "reference" else "--" if name == "coarse" else "-"
         ax[0].loglog(k, pr, ls, color=col, label=lab)
-        ax[1].loglog(k, pv * k ** 2, ls, color=col, label=lab)
+        ax[1].loglog(k, pv * k**2, ls, color=col, label=lab)
         sc = 0.5 * (S_BINS[1:] + S_BINS[:-1])
         ax[2].semilogy(sc, pdf, ls, color=col, label=lab)
         lags = [r for r in rows if "lags" in r][0]["lags"]
@@ -83,11 +85,12 @@ def fig_stats(path, out, t_from=0.5, labels=None):
 def fig_time(path, out, k_train=None):
     import matplotlib.pyplot as plt
     from luna.utils.figstyle import apply_style, decorate
+
     d = _load(path)
     meta, res = d["meta"], d["res"]
     apply_style()
     fig, ax = plt.subplots(1, 3, figsize=(3 * 4.6, 4.2))
-    tt = lambda n: (np.asarray(n) - d["n0"]) * meta["dtc"] / meta["t_turn"]   # noqa: E731
+    tt = lambda n: (np.asarray(n) - d["n0"]) * meta["dtc"] / meta["t_turn"]  # noqa: E731
     for name, rows in res.items():
         col = COLORS.get(_label(name))
         ok = [r for r in rows if "mach" in r]
@@ -113,6 +116,7 @@ def fig_time(path, out, k_train=None):
 
 def fig_slices(path, out, j=-1):
     import matplotlib.pyplot as plt
+
     d = _load(path)
     res = d["res"]
     ref = {r["n"]: r for r in res["reference"]}
@@ -133,6 +137,7 @@ def fig_slices(path, out, j=-1):
 def fig_hist(paths, out):
     import matplotlib.pyplot as plt
     from luna.utils.figstyle import apply_style, decorate
+
     apply_style()
     fig, ax = plt.subplots()
     for p in paths.split(","):
@@ -149,8 +154,7 @@ if __name__ == "__main__":
     mode, a, b = sys.argv[1:4]
     kv = _kv(sys.argv[4:])
     if mode == "stats":
-        fig_stats(a, b, kv.get("t_from", 0.5),
-                  kv["labels"].split(",") if "labels" in kv else None)
+        fig_stats(a, b, kv.get("t_from", 0.5), kv["labels"].split(",") if "labels" in kv else None)
     elif mode == "time":
         fig_time(a, b, kv.get("k_train"))
     elif mode == "slices":

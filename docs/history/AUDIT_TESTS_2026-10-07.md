@@ -8,7 +8,7 @@ Paper texts and extracts: the session scratchpad (`rtlit/`, `dl_*/`, `papers_rs/
 
 ## Ranked: fix first
 
-1. Moving Gresho bound uses the wrong grid's row (`test_hydro_hard_lw_gresho.py:107`).
+1. Moving Gresho bound uses the wrong grid's row (`test_hydro_hard_lw_gresho.py:198`).
 2. Linear tests that never check they are linear: RT (fixed, below), KH (flattens like RT did), sound waves.
 3. Self-referenced shock references (Shu-Osher, Titarev-Toro, Woodward-Colella) and published L1
    numbers left unused (LW Table 3.2, Greenough & Rider Table XIX).
@@ -44,13 +44,13 @@ Dropped:
 ## Riemann problems and shock tubes
 
 Checked:
-- `src/luna/hydro/exact_riemann.py:8` evolves Toro's exact-solver table (all x0 = 0.5, test 1 plain Sod to
+- `src/luna/hydro/exact_riemann.py:9` evolves Toro's exact-solver table (all x0 = 0.5, test 1 plain Sod to
   0.25). LW Table 3.1 uses the scheme-test set: test 1 (1, 0.75, 1 | 0.125, 0, 0.1) x0 0.3 T 0.2 (sonic
   point), 3a stationary contact u = -19.59745 x0 0.8, 4 = Toro 5 at x0 0.4, 5, 6, peak. LW Table 3.2 per
   scheme relative L1 % (test 1: PPM 0.5 .. CFLFh 1.5; 3a: WAFT 2.6 .. CFLFh 10.3) is then usable.
 - Einfeldt-Strong is Toro 2 (1, -2, 0.4 | 1, 2, 0.4): same states, identical bounds. Replace with
   LA-14379's vacuum case.
-- Wave speeds are Davis min/max in HLLC and HLL (`fluxes.py:56-57`, `:133-134`). Athena: Einfeldt for HLLE
+- Wave speeds are Davis min/max in HLLC and HLL (`fluxes.py:55-55`, `:133-134`). Athena: Einfeldt for HLLE
   (Stone 2008 eqs. 52-54), Batten et al. for HLLC. The flux tests pin the Davis choice.
 - Stone 2020: "the HLLE approximate Riemann solver is chosen in order to suppress the Carbuncle-like
   instability ... The H-correction scheme in the Athena code ... suppresses these instabilities".
@@ -58,7 +58,7 @@ Checked:
 
 For Uli:
 - Switch to Einfeldt (HLL) / Batten (HLLC) speeds? A solver change: roofline and weak ladder, all bounds move.
-- `test_hydro_hard_einfeldt.py:50` cites "Guo et al." with no reference anywhere. Which paper?
+- `test_hydro_hard_einfeldt.py:110` cites "Guo et al." with no reference anywhere. Which paper?
 - Quirk duct seed (alternating ±1e-6) and LW Noh to T = 2 on 400² (we stop at 0.6): not re-read by hand.
 
 ## Shock problems against a stored reference
@@ -81,9 +81,9 @@ For Uli:
 
 Checked:
 - Athena++ `hydro_linwave.py:104,112`: ratio err64/err32 <= 0.325 (HLLE 0.33, 0.34), i.e. order >= ~1.6,
-  plus absolute bounds and exact L/R equality. `test_hydro_accuracy_linear_waves.py:66-67` and
+  plus absolute bounds and exact L/R equality. `test_hydro_accuracy_linear_waves.py:86-89` and
   TEST_PLAN quote "ratio <= 0.25, order >= 2" (Athena's comment, not its threshold). Minmod 1D passes.
-- Galilean KH boost is along x, parallel to the interfaces (`test_hydro_hard_galilean.py:84`); Robertson
+- Galilean KH boost is along x, parallel to the interfaces (`test_hydro_hard_galilean.py:103`); Robertson
   and Springel boost across them. The interface-advection case is untested.
 
 For Uli (agent findings, not re-read by hand):
@@ -100,12 +100,12 @@ Checked:
 - LW Table 4.6 (moving Gresho), 160 × 40 worst of eight: vorticity 83 (CFLFh), density 0.77 (WAFT),
   TKE 30.9 (LL). Test (`:107`) uses (100, 1.12, 71.6): the 80 × 20 column, and 100 is JT not the worst.
   CLAW (MUSCL-type) at 160 × 40: 37, 0.29, 8.3. Static row (45, 0.23, 26.1) is right.
-- KH linear (`test_hydro_accuracy_kh.py:9-10`): 0.0296, 0.00957, 0.00625 at 64/128/256, orders 1.63, 0.61.
+- KH linear (`test_hydro_accuracy_kh.py:10-11`): 0.0296, 0.00957, 0.00625 at 64/128/256, orders 1.63, 0.61.
   Seed is not the eigenmode, no linearity check. Likely the RT cure applies (not run).
-- Low-Mach GPU variant runs t = 1, 0.8 revolution (`test_hydro_hard_low_mach.py:72`).
-- Miczek et al. 2015 eq. 14: p0 = ρ0 u²/(γ M²) − 1/2; `gresho_vortex.py:24` omits the −1/2.
+- Low-Mach GPU variant runs t = 1, 0.8 revolution (`test_hydro_hard_low_mach.py:123`).
+- Miczek et al. 2015 eq. 14: p0 = ρ0 u²/(γ M²) − 1/2; `gresho_vortex.py:25` omits the −1/2.
   Miczek Table 1 (Roe, 40²): KE kept 94.47 / 74.52 / 49.24 % at M = 0.1 / 0.01 / 0.001.
-- Taylor-Green starts at ρ = 1 (`tests/_tg_reference.py:53`); HiOCFD C3.5: "The initial temperature
+- Taylor-Green starts at ρ = 1 (`tests/_tg_reference.py:59`); HiOCFD C3.5: "The initial temperature
   field is taken uniform".
 
 For Uli:
@@ -120,8 +120,8 @@ Checked:
   flux-based "below 10−8"; flux-based crashed at 32³ without a positivity limiter.
 - Berberich et al. 2019 (Comput. Fluids) sec. 8.3, isothermal atmosphere, 128 cells, t = 2, Std-O2:
   ρ 4.60e-4, ρu 7.24e-4, E 3.20e-3. The second-order reference A6 should cite.
-- AMR Jeans flag uses the adiabatic sound speed (`amr/driver.py:203`); Truelove is isothermal.
-- Polytrope sits in a uniform ambient (`test_hydro_hard_well_balanced.py:12`), not hydrostatic.
+- AMR Jeans flag uses the adiabatic sound speed (`amr/driver.py:207`); Truelove is isothermal.
+- Polytrope sits in a uniform ambient (`test_hydro_hard_well_balanced.py:13`), not hydrostatic.
 
 For Uli (agent findings, not re-read by hand):
 - Evrard periodic L = 4R vs isolated: the agent's "6.5 % force at R, 2.2x initial energy".
@@ -133,8 +133,8 @@ For Uli (agent findings, not re-read by hand):
 Checked:
 - Standard pancake (Springel 2010, Hopkins 2015, Trac & Pen 2004): zi = 100, zc = 1, λ = 64 h⁻¹ Mpc,
   Ti = 100 K, shown after the caustic; Springel eq. 130 adiabatic T(x, z).
-- `test_cosmo.py:34` runs a = 0.3 -> 0.6 (caustic at 1.5), one resolution, `LIMITER=1` (MC).
-- `cosmo_p_floor = cs0²/γ` (`test_cosmo.py:45`, `run_pancake.py:40`) is enforced on P (`cosmo_floors.py`),
+- `test_cosmo.py:36` runs a = 0.3 -> 0.6 (caustic at 1.5), one resolution, `LIMITER=1` (MC).
+- `cosmo_p_floor = cs0²/γ` (`test_cosmo.py:59`, `run_pancake.py:46`) is enforced on P (`cosmo_floors.py`),
   lifting every underdense cell above its adiabat: the temperature check cannot be made (derived, not run).
 
 Dropped:
@@ -153,10 +153,10 @@ Checked:
 - The "converged" runs 144³/3 pc and 240³/5 pc share dx = 0.0208 pc; Bisbas 3D: 128³ octant over
   4 R_St, dx = 0.0098 pc.
 - Strömgren parameters match Bisbas sec. 4.1; the test is one equilibrium radius with an unresolved front.
-- Sink Jeans check: E_th = Σ e_int dV (`species/sinks.py:389`), 1.5 P dV for γ = 5/3; separation default
+- Sink Jeans check: E_th = Σ e_int dV (`species/sinks.py:454`), 1.5 P dV for γ = 5/3; separation default
   4 dx = 2 r_acc (`:64`, `:66`); E_grav uses the total potential (`:392`).
 - `test_coupling_sink_formation.py` is skipped wholesale (points at the deleted `sources/sinks.py`).
-- `test_wall_m3_ic.py:24` uses T = 40 K; runs and docs use 46 K.
+- `test_wall_m3_ic.py:41` uses T = 40 K; runs and docs use 46 K.
 
 For Uli:
 - `docs/TORCH.md` says the sink rules follow FLASH's code. Does `Particles_sinkCreateAccrete.F90` use

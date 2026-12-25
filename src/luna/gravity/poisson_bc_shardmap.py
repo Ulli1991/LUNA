@@ -13,8 +13,10 @@ def sharded_ghosts(mesh, periodic, width):
     def ghosts(core, axis):
         if n[axis] == 1:
             return (wrap_ghosts if periodic else edge_ghosts)(core, axis, width)
-        return _axis_ghosts(core, axis=axis, axis_name=AXES[axis], n_proc=n[axis],
-                            periodic=periodic, width=width)
+        return _axis_ghosts(
+            core, axis=axis, axis_name=AXES[axis], n_proc=n[axis], periodic=periodic, width=width
+        )
+
     return ghosts
 
 

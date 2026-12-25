@@ -14,6 +14,7 @@ the twelve codes in the benchmark found: the codes track Hosokawa-Inutsuka
 early and fall towards Spitzer late, and STARBENCH's own fit lies between
 them.
 """
+
 import json
 import os
 import sys
@@ -21,9 +22,12 @@ import sys
 import numpy as np
 
 
-from luna.file_io.read_snapshot import read_snapshot          # noqa: E402
-from luna.radiation.ionization import (hosokawa_inutsuka_radius,  # noqa: E402
-                                       spitzer_radius, starbench_units)
+from luna.file_io.read_snapshot import read_snapshot  # noqa: E402
+from luna.radiation.ionization import (
+    hosokawa_inutsuka_radius,  # noqa: E402
+    spitzer_radius,
+    starbench_units,
+)
 
 
 def series(outdir, phase="early"):
@@ -39,9 +43,13 @@ def series(outdir, phase="early"):
         x = (P / rho - cs2_o) / (cs2_i - cs2_o)
         cell = snap["dx"] * snap["dy"] * snap["dz"]
         volume = float(np.sum(x > 0.5)) * cell
-        rows.append((float(snap["t"]),
-                     (3.0 * volume / (4.0 * np.pi)) ** (1.0 / 3.0),
-                     float(np.sum(x) * cell)))
+        rows.append(
+            (
+                float(snap["t"]),
+                (3.0 * volume / (4.0 * np.pi)) ** (1.0 / 3.0),
+                float(np.sum(x) * cell),
+            )
+        )
     return u, sorted(rows)
 
 
@@ -55,20 +63,32 @@ def main(argv):
     sp = spitzer_radius(t, R_St, c_i)
     hi = hosokawa_inutsuka_radius(t, R_St, c_i)
 
-    print(f"{'t [Myr]':>10} {'R [pc]':>9} {'Spitzer':>9} {'HI':>9} "
-          f"{'R/Sp':>7} {'R/HI':>7}")
+    print(f"{'t [Myr]':>10} {'R [pc]':>9} {'Spitzer':>9} {'HI':>9} {'R/Sp':>7} {'R/HI':>7}")
     for i in range(len(t)):
-        print(f"{t[i]:10.5f} {R[i]:9.4f} {sp[i]:9.4f} {hi[i]:9.4f} "
-              f"{R[i] / sp[i]:7.3f} {R[i] / hi[i]:7.3f}")
+        print(
+            f"{t[i]:10.5f} {R[i]:9.4f} {sp[i]:9.4f} {hi[i]:9.4f} "
+            f"{R[i] / sp[i]:7.3f} {R[i] / hi[i]:7.3f}"
+        )
     with open(os.path.join(outdir, "starbench_radius.json"), "w") as f:
-        json.dump({"R_St": R_St, "c_i": c_i, "phase": phase,
-                   "t": t.tolist(), "R": R.tolist(),
-                   "spitzer": sp.tolist(), "hosokawa_inutsuka": hi.tolist()},
-                  f, indent=1)
+        json.dump(
+            {
+                "R_St": R_St,
+                "c_i": c_i,
+                "phase": phase,
+                "t": t.tolist(),
+                "R": R.tolist(),
+                "spitzer": sp.tolist(),
+                "hosokawa_inutsuka": hi.tolist(),
+            },
+            f,
+            indent=1,
+        )
 
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     fig, (a, b) = plt.subplots(1, 2, figsize=(9.5, 3.9))
     a.plot(t, hi, "k--", lw=1.2, label="Hosokawa-Inutsuka")
     a.plot(t, sp, "k:", lw=1.2, label="Spitzer")
@@ -77,11 +97,9 @@ def main(argv):
     a.set_xlabel("t [Myr]")
     a.set_ylabel("ionization front radius [pc]")
     a.legend(fontsize=8)
-    m = t > 0.0                    # t = 0 has no front yet, and no ratio
-    b.plot(t[m], (R / sp)[m], "o-", ms=3.5, color="tab:blue",
-           label="R / Spitzer")
-    b.plot(t[m], (R / hi)[m], "s-", ms=3.5, color="tab:green",
-           label="R / Hosokawa-Inutsuka")
+    m = t > 0.0  # t = 0 has no front yet, and no ratio
+    b.plot(t[m], (R / sp)[m], "o-", ms=3.5, color="tab:blue", label="R / Spitzer")
+    b.plot(t[m], (R / hi)[m], "s-", ms=3.5, color="tab:green", label="R / Hosokawa-Inutsuka")
     b.axhline(1.0, color="0.7", lw=0.8)
     b.set_xlabel("t [Myr]")
     b.set_ylabel("ratio")

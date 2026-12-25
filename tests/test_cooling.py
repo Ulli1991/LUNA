@@ -11,8 +11,12 @@ Checks, on a hot isochoric parcel with the n_e n_H normalization:
 import numpy as np
 
 
-from luna.sources.cooling import (sutherland_dopita_cie, ExplicitCoolingSolver,
-                           PROTON_MASS_CGS, BOLTZMANN_CGS)
+from luna.sources.cooling import (
+    sutherland_dopita_cie,
+    ExplicitCoolingSolver,
+    PROTON_MASS_CGS,
+    BOLTZMANN_CGS,
+)
 
 GAMMA = 5.0 / 3.0
 X_H, NE_PER_NH, MU = 0.7154, 1.189, 0.6
@@ -37,7 +41,7 @@ def main():
     n_e = NE_PER_NH * n_H
 
     t_cool = 1.5 * n_tot * BOLTZMANN_CGS * T0 / (n_e * n_H * lam(T0, table))
-    print(f"t_cool(T0={T0:.1e}K, n_H={n_H}) = {t_cool:.3e} s = {t_cool/3.15e13:.3f} Myr")
+    print(f"t_cool(T0={T0:.1e}K, n_H={n_H}) = {t_cool:.3e} s = {t_cool / 3.15e13:.3f} Myr")
 
     # reference: fine RK4 over 0.3 t_cool (stays above the 1e4 floor)
     total = 0.3 * t_cool
@@ -46,17 +50,18 @@ def main():
     T = T0
     for _ in range(n_ref):
         k1 = rate(T, n_e, n_H, n_tot, table)
-        k2 = rate(T + 0.5*h*k1, n_e, n_H, n_tot, table)
-        k3 = rate(T + 0.5*h*k2, n_e, n_H, n_tot, table)
-        k4 = rate(T + h*k3, n_e, n_H, n_tot, table)
-        T += (h/6.0)*(k1 + 2*k2 + 2*k3 + k4)
+        k2 = rate(T + 0.5 * h * k1, n_e, n_H, n_tot, table)
+        k3 = rate(T + 0.5 * h * k2, n_e, n_H, n_tot, table)
+        k4 = rate(T + h * k3, n_e, n_H, n_tot, table)
+        T += (h / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
     T_rk4 = T
 
     # (1) initial cooling time: -T0/(dT/dt) should equal (3/2)/(gamma-1)*t_cool
     tc_from_rate = -T0 / rate(T0, n_e, n_H, n_tot, table)
     rel_tc = abs(tc_from_rate - t_cool) / t_cool
-    print(f"(1) cooling time from rate={tc_from_rate:.3e}s vs textbook={t_cool:.3e}s "
-          f"rel={rel_tc:.2e}")
+    print(
+        f"(1) cooling time from rate={tc_from_rate:.3e}s vs textbook={t_cool:.3e}s rel={rel_tc:.2e}"
+    )
     assert rel_tc < 1e-12, "cooling-rate normalization mismatch"
 
     # (2) explicit forward-Euler sub-cycling converges to RK4
@@ -91,8 +96,9 @@ def test_apply_cooling_tracks_fast_cooling_with_adaptive_substeps():
     from luna.template_config import Config
     from luna.units import UnitSystem
 
-    units = UnitSystem(UnitLength_in_cm=3.085678e21, UnitMass_in_g=1.989e43,
-                       UnitVelocity_in_cm_per_s=1.0e5)              # Arepo-like
+    units = UnitSystem(
+        UnitLength_in_cm=3.085678e21, UnitMass_in_g=1.989e43, UnitVelocity_in_cm_per_s=1.0e5
+    )  # Arepo-like
     cfg = replace(Config(), units=units, gamma=GAMMA, SPATIAL_DIMENSION=3)
     table = sutherland_dopita_cie("solar")
     T0, n_H = 3.0e6, 0.1
@@ -130,24 +136,30 @@ def test_apply_cooling_tracks_fast_cooling_with_adaptive_substeps():
     # bind) against the single-step limit, not a fixed 2% at dt_frac = 0.1.
     rels = []
     for frac in (0.2, 0.05, 0.0125):
-        solver = ExplicitCoolingSolver(table=table, mu=MU, n_sub=8192, dt_frac=frac,
-                                       X_H=X_H, ne_per_nH=NE_PER_NH)
+        solver = ExplicitCoolingSolver(
+            table=table, mu=MU, n_sub=8192, dt_frac=frac, X_H=X_H, ne_per_nH=NE_PER_NH
+        )
         U_c = apply_cooling(U, dt_code, cfg, solver)
         # cooling changes the energy only (its budget is the RK4 gate below): rho and momentum bitwise
         np.testing.assert_array_equal(np.asarray(U_c[:4]), np.asarray(U[:4]))
         T_ad = T_of(U_c)
         rels.append(abs(T_ad - T_ref) / T_ref)
-        print(f"dt = 0.6 t_cool, dt_frac={frac}: adaptive {T_ad:.4e} K vs RK4 {T_ref:.4e} K "
-              f"(rel {rels[-1]:.2e})")
+        print(
+            f"dt = 0.6 t_cool, dt_frac={frac}: adaptive {T_ad:.4e} K vs RK4 {T_ref:.4e} K "
+            f"(rel {rels[-1]:.2e})"
+        )
     need = float(cooling_substeps_needed(U, dt_code, cfg, solver))
-    one_step = ExplicitCoolingSolver(table=table, mu=MU, n_sub=1, dt_frac=1.0e9,
-                                     X_H=X_H, ne_per_nH=NE_PER_NH)
+    one_step = ExplicitCoolingSolver(
+        table=table, mu=MU, n_sub=1, dt_frac=1.0e9, X_H=X_H, ne_per_nH=NE_PER_NH
+    )
     T_1 = T_of(apply_cooling(U, dt_code, cfg, one_step))
     rel_1 = abs(T_1 - T_ref) / T_ref
-    print(f"single Euler step {T_1:.4e} K (rel {rel_1:.2e}); sub-steps needed at "
-          f"dt_frac=0.0125: {need:.0f}")
-    assert need >= 48                                     # 0.6 / 0.0125, more as t_cool shrinks
-    assert rels[0] > rels[1] > rels[2], rels               # converges with dt_frac
+    print(
+        f"single Euler step {T_1:.4e} K (rel {rel_1:.2e}); sub-steps needed at "
+        f"dt_frac=0.0125: {need:.0f}"
+    )
+    assert need >= 48  # 0.6 / 0.0125, more as t_cool shrinks
+    assert rels[0] > rels[1] > rels[2], rels  # converges with dt_frac
     assert rels[2] < 5e-2, rels
     assert rel_1 > rels[0]
 

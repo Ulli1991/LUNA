@@ -1,6 +1,7 @@
 """Evrard collapse energy budget (Evrard 1988; as Springel 2010 sec. 9.1): M = R = G = 1, rho = M / (2 pi R^2 r),
 u = 0.05, gamma 5/3, here in a periodic box L = 4R. A cell-centred gravity source does not conserve energy
 exactly: |E(t) - E(0)| / |E(0)| and its decrease with N (AREPO: ~50 % at 24464 cells, <1e-3 conservative)."""
+
 import functools
 
 import numpy as np
@@ -10,7 +11,7 @@ from luna.ic_generation import evrard3d
 from tests._helpers import accuracy_cfg, check, evolve_staged, gpu_only, self_gravity_energies
 
 L, G, GAM = 4.0, 1.0, 5.0 / 3.0
-TIMES = tuple(0.25 * k for k in range(1, 13))           # to t = 3, as Springel's Fig. 42
+TIMES = tuple(0.25 * k for k in range(1, 13))  # to t = 3, as Springel's Fig. 42
 # {(scheme, N): |dE / E0| at TIMES}, 1.3x measured. First order (cusp, then the accretion shock):
 # order at t = 3 measured 0.96 (hllc), 0.89 (hll). hllc-mc 32 went to p < 0 at the bounce until the C8 face fix.
 BOUNDS = {
@@ -31,9 +32,15 @@ BOUNDS = {
 # commuting with L), so the drift is the warm solve's tolerance (1e-4 rms residual) acting on the asymmetric part.
 # Minmod stays mirror-symmetric: round-off (measured <= 4.6e-15, A100 and CPU). hllc-mc 64 loses the symmetry at
 # the bounce: 4.3e-8 at t = 1.5 (A100 = CPU), 1.6e-12 with gravity_warm_tol 1e-9, so the solve, not a bug.
-P_TOL = {("hllc-minmod", 32): 1e-14, ("hllc-minmod", 64): 1e-14, ("hll-minmod", 32): 1e-14,
-         ("hll-minmod", 64): 1e-14, ("hllc-mc", 32): 1e-14, ("hllc-mc", 64): 6e-8}
-ORDER = {"hllc-minmod": (0.86, 1.26), "hll-minmod": (0.79, 1.19)}   # of the t = 3 error, 32 -> 64
+P_TOL = {
+    ("hllc-minmod", 32): 1e-14,
+    ("hllc-minmod", 64): 1e-14,
+    ("hll-minmod", 32): 1e-14,
+    ("hll-minmod", 64): 1e-14,
+    ("hllc-mc", 32): 1e-14,
+    ("hllc-mc", 64): 6e-8,
+}
+ORDER = {"hllc-minmod": (0.86, 1.26), "hll-minmod": (0.79, 1.19)}  # of the t = 3 error, 32 -> 64
 
 
 # hllc-mc's predicted faces go non-physical at the bounce (audit C8): it allows the first-order face state and
@@ -42,11 +49,30 @@ FACES_MC = {32: (5520, 5520), 64: (12216, 12216), 128: (94368, 94368), 256: (944
 
 
 def cfg_for(n, scheme="hllc-mc"):
-    solver, limiter = {"hllc-minmod": ("hllc", 0), "hll-minmod": ("hll", 0), "hllc-mc": ("hllc", 1)}[scheme]
-    return accuracy_cfg(test_problem="Evrard-Collapse-3D", SPATIAL_DIMENSION=3, Nx=n, Ny=n, Nz=n, Lx=L, Ly=L, Lz=L,
-                        BOUNDARY=0, gamma=GAM, riemann_solver=solver, LIMITER=limiter, SELF_GRAVITY=True, gravity_energy="kick",
-                        GRAVITATIONAL_G=G, problem=evrard3d.Params(M=1.0, R=1.0, u=0.05),
-                        allow_first_order_faces=scheme == "hllc-mc")      # MC: C8 at the bounce, FACES_MC
+    solver, limiter = {
+        "hllc-minmod": ("hllc", 0),
+        "hll-minmod": ("hll", 0),
+        "hllc-mc": ("hllc", 1),
+    }[scheme]
+    return accuracy_cfg(
+        test_problem="Evrard-Collapse-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=n,
+        Ny=n,
+        Nz=n,
+        Lx=L,
+        Ly=L,
+        Lz=L,
+        BOUNDARY=0,
+        gamma=GAM,
+        riemann_solver=solver,
+        LIMITER=limiter,
+        SELF_GRAVITY=True,
+        gravity_energy="kick",
+        GRAVITATIONAL_G=G,
+        problem=evrard3d.Params(M=1.0, R=1.0, u=0.05),
+        allow_first_order_faces=scheme == "hllc-mc",
+    )  # MC: C8 at the bounce, FACES_MC
 
 
 def energies(U, n):
@@ -57,6 +83,7 @@ def energies(U, n):
 def run_budget(n, scheme, times=TIMES):
     """[(t, E_kin, E_th, W, |E - E0| / |E0|, max_d |dP_d| / sqrt(M E_gas))] at `times`."""
     from luna.ic_generation.ic import initial_conditions
+
     cfg = cfg_for(n, scheme)
     U0 = np.asarray(initial_conditions(cfg))
     e0 = sum(energies(U0, n))
@@ -97,7 +124,10 @@ def test_bound_catches_an_uncentred_kick(monkeypatch):
     def kick(U, g, s, dt, extra=None):
         gx, gy, gz = g[0] * s, g[1] * s, g[2] * s
         E = U[-1] + dt * (U[1] * gx + U[2] * gy + U[3] * gz)
-        return jnp.stack([U[0], U[1] + dt * U[0] * gx, U[2] + dt * U[0] * gy, U[3] + dt * U[0] * gz, E])
+        return jnp.stack(
+            [U[0], U[1] + dt * U[0] * gx, U[2] + dt * U[0] * gy, U[3] + dt * U[0] * gz, E]
+        )
+
     monkeypatch.setattr(backend, "kick_gas_body", kick)
     assert run_budget(32, "hllc-minmod", times=TIMES[:2])[1][4] > BOUNDS["hllc-minmod", 32][1]
 

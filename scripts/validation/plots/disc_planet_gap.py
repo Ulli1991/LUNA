@@ -7,6 +7,7 @@ carves at its orbital radius a=1.
 
 Env: LUNA_DP_SNAP (snapshot dir, default snapshots/disc_planet_Nx512).
 """
+
 import os
 import glob
 import numpy as np
@@ -23,16 +24,20 @@ def load_2d(snapdir):
         return None
     with h5py.File(files[0], "r") as h:
         a = h["cells"].attrs
-        Nx = int(a["Nx_global"]); Ny = int(a["Ny_global"])
-        L = float(a["Lx"]); dx = float(a["dx"]); t = float(a["time"])
+        Nx = int(a["Nx_global"])
+        Ny = int(a["Ny_global"])
+        L = float(a["Lx"])
+        dx = float(a["dx"])
+        t = float(a["time"])
     rho = np.empty((Nx, Ny), dtype=np.float64)
     for f in files:
         with h5py.File(f, "r") as h:
             c = h["cells"]
-            xs = int(c.attrs["x_start"]); ys = int(c.attrs["y_start"])
+            xs = int(c.attrs["x_start"])
+            ys = int(c.attrs["y_start"])
             d = c["density"][:]
             d = d.reshape(d.shape[0], d.shape[1])
-            rho[xs:xs + d.shape[0], ys:ys + d.shape[1]] = d
+            rho[xs : xs + d.shape[0], ys : ys + d.shape[1]] = d
     coord = (np.arange(Nx) + 0.5) * dx - 0.5 * L
     return dict(rho=rho, coord=coord, L=L, t=t, dx=dx)
 
@@ -67,6 +72,7 @@ def main():
 
     m = ""
     import re
+
     mm = re.search(r"Nx(\d+)", snapdir)
     if mm:
         m = f"_Nx{mm.group(1)}"
@@ -75,11 +81,14 @@ def main():
 
     # (a) surface-density map at the final time, planet marked at (a, 0).
     ext = [-0.5 * last["L"], 0.5 * last["L"], -0.5 * last["L"], 0.5 * last["L"]]
-    im = ax[0].imshow(np.log10(last["rho"].T + 1e-6), origin="lower",
-                      extent=ext, cmap="magma", aspect="equal")
+    im = ax[0].imshow(
+        np.log10(last["rho"].T + 1e-6), origin="lower", extent=ext, cmap="magma", aspect="equal"
+    )
     ax[0].plot(1.0, 0.0, marker="o", ms=6, mfc="none", mec="cyan", mew=1.5)
-    ax[0].set_xlim(-2.6, 2.6); ax[0].set_ylim(-2.6, 2.6)
-    ax[0].set_xlabel(r"$x/a$"); ax[0].set_ylabel(r"$y/a$")
+    ax[0].set_xlim(-2.6, 2.6)
+    ax[0].set_ylim(-2.6, 2.6)
+    ax[0].set_xlabel(r"$x/a$")
+    ax[0].set_ylabel(r"$y/a$")
     ax[0].grid(False)
     cb = fig.colorbar(im, ax=ax[0], shrink=0.85)
     cb.set_label(r"$\log_{10}\,\Sigma$")
@@ -88,10 +97,10 @@ def main():
     c0, p0 = azimuthal_sigma(first)
     c1, p1 = azimuthal_sigma(last)
     ax[1].plot(c0, p0, "-", color="C0", lw=2.0, label=r"$t=0$")
-    ax[1].plot(c1, p1, "-", color="C3", lw=2.0,
-               label=fr"$t={n_orb_last:.0f}\,P_{{\rm orb}}$")
+    ax[1].plot(c1, p1, "-", color="C3", lw=2.0, label=rf"$t={n_orb_last:.0f}\,P_{{\rm orb}}$")
     ax[1].axvline(1.0, color="0.5", ls="--", lw=1.0, label=r"planet $R=a$")
-    ax[1].set_xlabel(r"$R/a$"); ax[1].set_ylabel(r"$\langle\Sigma\rangle_\phi$")
+    ax[1].set_xlabel(r"$R/a$")
+    ax[1].set_ylabel(r"$\langle\Sigma\rangle_\phi$")
     ax[1].set_xlim(0.0, 2.6)
     ax[1].legend(loc="best")
     decorate(ax[1])

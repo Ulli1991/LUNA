@@ -5,6 +5,7 @@ and scale factor, the potential of the last gravity solve with the force it
 gives the gas, one `Particles` per species, and each source's own carry. The
 loop passes it whole; every stage returns a new one with `dataclasses.replace`.
 """
+
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
@@ -19,34 +20,35 @@ class Particles:
     the step for the opening half-kick. `active` marks the live slots of a
     fixed-capacity buffer (all ones when the buffer is exact). `ids` are the
     persistent particle IDs, moved with every exchange and resort."""
+
     pos: Any
     p: Any
     mass: Any
     active: Any = None
     g: Any = None
-    extra: Any = None             # per-species extras, a dict of (N, ...) arrays;
-                                  # None for species that carry none. Sinks use
-                                  # it for the accreted-gas moments a sink->star
-                                  # prescription needs (species/sinks.py).
-    ids: Any = None               # (N,) integer IDs; None for species without them
+    extra: Any = None  # per-species extras, a dict of (N, ...) arrays;
+    # None for species that carry none. Sinks use
+    # it for the accreted-gas moments a sink->star
+    # prescription needs (species/sinks.py).
+    ids: Any = None  # (N,) integer IDs; None for species without them
 
 
 @dataclass
 class State:
-    U: Any = None                 # gas grid, sharded; None for dark matter only
-    t: float = 0.0                # the clock's time (tau for comoving)
-    a: float = 1.0                # clock.scale(t), kept so no stage interpolates
+    U: Any = None  # gas grid, sharded; None for dark matter only
+    t: float = 0.0  # the clock's time (tau for comoving)
+    a: float = 1.0  # clock.scale(t), kept so no stage interpolates
     step: int = 0
-    psi: Any = None               # potential of the last solve, unit coefficient
-    psi_prev: Any = None          # the solve before it, kept only to extrapolate the next seed
-    dt_prev: float = 0.0          # the step that took psi_prev to psi
-    g_gas: Any = None             # -grad psi on the grid, unscaled
-    s_kick: float = 1.0           # kick scale of the last solve, clock.kick_scale(a)
-    mass_flux: Any = None         # gravity_energy='flux': this step's face mass fluxes (Fx, Fy, Fz)
-    kick_work: Any = None         # gravity_energy='flux': the energy the opening half-kick added
-    species: dict = field(default_factory=dict)   # name -> Particles
-    sources: dict = field(default_factory=dict)   # name -> that source's carry
-    stats: dict = field(default_factory=dict)     # host floats of the last solve
+    psi: Any = None  # potential of the last solve, unit coefficient
+    psi_prev: Any = None  # the solve before it, kept only to extrapolate the next seed
+    dt_prev: float = 0.0  # the step that took psi_prev to psi
+    g_gas: Any = None  # -grad psi on the grid, unscaled
+    s_kick: float = 1.0  # kick scale of the last solve, clock.kick_scale(a)
+    mass_flux: Any = None  # gravity_energy='flux': this step's face mass fluxes (Fx, Fy, Fz)
+    kick_work: Any = None  # gravity_energy='flux': the energy the opening half-kick added
+    species: dict = field(default_factory=dict)  # name -> Particles
+    sources: dict = field(default_factory=dict)  # name -> that source's carry
+    stats: dict = field(default_factory=dict)  # host floats of the last solve
 
     def update(self, **kw):
         return replace(self, **kw)

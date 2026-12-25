@@ -1,12 +1,14 @@
 """Torch's Kroupa (2001) IMF sampler, vectorised, quirks kept (docs/TORCH.md)."""
+
 import numpy as np
 
 
 def _kroupa(m, a):
     """Kroupa segments as Torch writes them (piecewise, unnormalised by `a`)."""
     m = np.asarray(m, dtype=np.float64)
-    k = np.where(m < 0.08, a * m ** -0.3,
-                 np.where(m < 0.5, a * 0.08 * m ** -1.3, a * 0.08 * 0.5 * m ** -2.3))
+    k = np.where(
+        m < 0.08, a * m**-0.3, np.where(m < 0.5, a * 0.08 * m**-1.3, a * 0.08 * 0.5 * m**-2.3)
+    )
     return np.where(m < 0.001, 0.0, k)
 
 
@@ -29,11 +31,16 @@ def poisson_counts(rng, sink_mass, m_min, m_max, num_bins):
     norm = 1.0 / _integrate(_kroupa, m_min, m_max, 1.0)
     bins = np.logspace(np.log10(m_min), np.log10(m_max), num_bins + 1)
     avg_mass = _integrate(_mkroupa, m_min, m_max, norm)
-    mass_per_bin = np.array([_integrate(_mkroupa, bins[i], bins[i + 1], norm)
-                             / _integrate(_kroupa, bins[i], bins[i + 1], norm)
-                             for i in range(num_bins)])
-    frac_per_bin = np.array([_integrate(_mkroupa, bins[i], bins[i + 1], norm) / avg_mass
-                             for i in range(num_bins)])
+    mass_per_bin = np.array(
+        [
+            _integrate(_mkroupa, bins[i], bins[i + 1], norm)
+            / _integrate(_kroupa, bins[i], bins[i + 1], norm)
+            for i in range(num_bins)
+        ]
+    )
+    frac_per_bin = np.array(
+        [_integrate(_mkroupa, bins[i], bins[i + 1], norm) / avg_mass for i in range(num_bins)]
+    )
     lam = sink_mass * frac_per_bin / mass_per_bin
     return rng.poisson(lam), bins, lam, norm
 
@@ -55,11 +62,19 @@ def collect_small_stars_mass(masses, m_small=1.0):
     return np.append(masses, small)
 
 
-def sample_stellar_mass(rng, sample_imf_mass, num_bins=10, min_samp_mass=1.0,
-                        max_samp_mass=150.0, sum_small=False, m_small=1.0):
+def sample_stellar_mass(
+    rng,
+    sample_imf_mass,
+    num_bins=10,
+    min_samp_mass=1.0,
+    max_samp_mass=150.0,
+    sum_small=False,
+    m_small=1.0,
+):
     """Stellar masses adding up to about `sample_imf_mass`, Torch's way."""
-    n_stars, bins, _, norm = poisson_counts(rng, sample_imf_mass, min_samp_mass,
-                                            max_samp_mass, num_bins)
+    n_stars, bins, _, norm = poisson_counts(
+        rng, sample_imf_mass, min_samp_mass, max_samp_mass, num_bins
+    )
     out = []
     for i, n in enumerate(n_stars):
         got = []

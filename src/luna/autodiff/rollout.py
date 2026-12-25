@@ -2,6 +2,7 @@
 
 Take every gradient of `simulate` under jax.jit. See docs/AUTODIFF.md.
 """
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -14,7 +15,7 @@ def snapshots_for(cfg, state_shape):
         return int(cfg.autodiff_snapshots)
     shards = int(np.prod(cfg.MESH_SHAPE or (1,)))
     per_dev = sum(x.size * x.dtype.itemsize for x in jax.tree.leaves(state_shape)) / shards
-    return max(1, int(gib * 2 ** 30 // per_dev) - 1)
+    return max(1, int(gib * 2**30 // per_dev) - 1)
 
 
 def build_simulate(init, cfg, physics, is_main_process=True, forcing_theta=False):
@@ -37,43 +38,62 @@ def build_simulate(init, cfg, physics, is_main_process=True, forcing_theta=False
     t_end = float(cfg.t_end) if adaptive else 0.0
     U0_ref = init.U
     cc85 = next((s for s in physics.stages if getattr(s, "name", "") == "cc85"), None)
-    eta_true = (jnp.array([cfg.cc85_eta_M, cfg.cc85_eta_E], dtype=U0_ref.dtype)
-                if cc85 is not None else jnp.zeros(2, dtype=U0_ref.dtype))
+    eta_true = (
+        jnp.array([cfg.cc85_eta_M, cfg.cc85_eta_E], dtype=U0_ref.dtype)
+        if cc85 is not None
+        else jnp.zeros(2, dtype=U0_ref.dtype)
+    )
 
     if cfg.sinks_enabled or cfg.particles_enabled:
         raise NotImplementedError(
             "autodiff_mode does not support sinks_enabled/particles_enabled "
-            "(their per-step state is not threaded through the scan carry)")
+            "(their per-step state is not threaded through the scan carry)"
+        )
 
     forcing = next((s for s in physics.stages if getattr(s, "name", "") == "forcing"), None)
     if forcing_theta:
         if forcing is None or cc85 is not None:
             raise ValueError("forcing_theta needs ou_config and no CC85 stage")
         from luna.sources.stages import ForcingTheta
-        eta_true = jnp.concatenate([jnp.asarray(forcing.ou["driver"].weight, U0_ref.dtype),
-                                    jnp.asarray([cfg.ou_config.solenoidal_weight], U0_ref.dtype)])
+
+        eta_true = jnp.concatenate(
+            [
+                jnp.asarray(forcing.ou["driver"].weight, U0_ref.dtype),
+                jnp.asarray([cfg.ou_config.solenoidal_weight], U0_ref.dtype),
+            ]
+        )
         if forcing_theta == "tac":
-            eta_true = jnp.concatenate([eta_true, jnp.asarray([cfg.ou_config.autocorrelation_time],
-                                                              U0_ref.dtype)])
+            eta_true = jnp.concatenate(
+                [eta_true, jnp.asarray([cfg.ou_config.autocorrelation_time], U0_ref.dtype)]
+            )
 
     def physics_for(theta):
         """The production physics with the CC85 (or, forcing_theta, the OU) stage parameterised by theta."""
         if forcing_theta:
-            stages = [ForcingTheta(forcing.ou, theta, tac=forcing_theta == "tac") if s is forcing else s
-                      for s in physics.stages]
+            stages = [
+                ForcingTheta(forcing.ou, theta, tac=forcing_theta == "tac") if s is forcing else s
+                for s in physics.stages
+            ]
             return _replace(physics, stages=stages)
         if cc85 is None:
             return physics
-        stages = [CellLocal("cc85", lambda U, h: cc85.apply_eta(U, h, theta)) if s is cc85 else s
-                  for s in physics.stages]
+        stages = [
+            CellLocal("cc85", lambda U, h: cc85.apply_eta(U, h, theta)) if s is cc85 else s
+            for s in physics.stages
+        ]
         return _replace(physics, stages=stages)
 
     def carry0(U0):
-        st = initial_state(_replace(init, U=U0), physics_for(eta_true) if forcing_theta else physics)
+        st = initial_state(
+            _replace(init, U=U0), physics_for(eta_true) if forcing_theta else physics
+        )
         if physics.gravity is not None:
             st = physics.gravity.init(st)
-        return st.update(t=jnp.asarray(0.0, U0.dtype), a=jnp.asarray(1.0, U0.dtype),
-                         step=jnp.asarray(0, jnp.int32))
+        return st.update(
+            t=jnp.asarray(0.0, U0.dtype),
+            a=jnp.asarray(1.0, U0.dtype),
+            step=jnp.asarray(0, jnp.int32),
+        )
 
     def step_once(state, theta):
         if adaptive:
@@ -93,19 +113,22 @@ def build_simulate(init, cfg, physics, is_main_process=True, forcing_theta=False
 
     remat = cfg.autodiff_checkpoint
     if remat == "revolve" and cfg.autodiff_grad_mode == "forward":
-        remat = "step"                  # a custom_vjp has no forward mode
+        remat = "step"  # a custom_vjp has no forward mode
     if remat == "revolve":
         from luna.time_integration.revolve import revolve_rollout
+
         snaps = snapshots_for(cfg, jax.eval_shape(carry0, U0_ref))
         rollout = revolve_rollout(step_once, n_steps, snaps)
 
         def simulate(theta, U0):
             return rollout(theta, carry0(U0)).U
     else:
+
         def simulate(theta, U0):
             @jax.checkpoint
             def body(carry, _):
                 return step_once(carry, theta), None
+
             final, _ = jax.lax.scan(body, carry0(U0), None, length=n_steps)
             return final.U
 
@@ -118,6 +141,7 @@ def build_simulate(init, cfg, physics, is_main_process=True, forcing_theta=False
 def example_task(name):
     """The `task` of scripts/examples/autodiff/<name>.py; needs the repository root on sys.path."""
     import importlib
+
     module = f"scripts.examples.autodiff.{name}"
     try:
         return importlib.import_module(module).task
@@ -127,4 +151,5 @@ def example_task(name):
         raise ModuleNotFoundError(
             f"autodiff_task={name!r} is the example scripts/examples/autodiff/{name}.py, "
             "which is not importable from here: run from the repository root, or "
-            "pass the task yourself, luna.main.run(cfg, task)") from e
+            "pass the task yourself, luna.main.run(cfg, task)"
+        ) from e

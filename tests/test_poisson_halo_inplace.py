@@ -1,6 +1,7 @@
 """The in-place Poisson halos (one padded buffer, ghosts written x -> y -> z) give the bits of the concatenating halos
 they replaced, corners included: dense periodic, Neumann, odd and extrapolated faces, the 4th-order gradient's
 2-cell pad, and on device meshes the scalar shard_map halo, the isolated pads and the block-PM halo."""
+
 from functools import partial
 
 import numpy as np
@@ -61,17 +62,31 @@ def test_odd_halo_equals_concatenation():
 @pytest.mark.parametrize("width", [1, 2])
 def test_extrap_pad_equals_concatenation(width):
     phi = _field()
-    _same(isolated.extrap_pad(phi, width),
-          _concat_pad(phi, lambda a, ax: isolated._extrap_ghosts(a, ax, width)))
+    _same(
+        isolated.extrap_pad(phi, width),
+        _concat_pad(phi, lambda a, ax: isolated._extrap_ghosts(a, ax, width)),
+    )
 
 
 @pytest.mark.parametrize("boundary,mode", [(0, "wrap"), (1, "edge")])
 def test_gradient_pad2_equals_jnp_pad(boundary, mode):
     from luna.gravity.particle_mesh import ParticleMeshGravity
     from tests._helpers import _build_cfg_for_test
-    cfg = _build_cfg_for_test(test_problem="Soundwave-3D", SPATIAL_DIMENSION=3, Nx=8, Ny=8, Nz=8,
-                              Lx=1.0, Ly=1.0, Lz=1.0, BOUNDARY=0 if boundary == 0 else 4,
-                              POISSON_BOUNDARY=boundary, SELF_GRAVITY=True, enable_x64=True)
+
+    cfg = _build_cfg_for_test(
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=8,
+        Ny=8,
+        Nz=8,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        BOUNDARY=0 if boundary == 0 else 4,
+        POISSON_BOUNDARY=boundary,
+        SELF_GRAVITY=True,
+        enable_x64=True,
+    )
     phi = _field((8, 8, 8))
     _same(ParticleMeshGravity(cfg)._pad2(phi), jnp.pad(phi, 2, mode=mode))
 
@@ -102,9 +117,16 @@ def test_sharded_scalar_halo_equals_pad_axis(shape, boundary, width):
 
     def ref(p):
         for a, name in enumerate(AXES):
-            p = _pad_axis(p, axis=a, axis_name=name, n_proc=int(mesh.shape[name]),
-                          periodic=boundary == 0, width=width)
+            p = _pad_axis(
+                p,
+                axis=a,
+                axis_name=name,
+                n_proc=int(mesh.shape[name]),
+                periodic=boundary == 0,
+                width=width,
+            )
         return p
+
     _same(_sharded(lambda p: halo(p, width), mesh, phi), _sharded(ref, mesh, phi))
 
 
@@ -117,8 +139,9 @@ def test_pad_sharded_equals_concatenation(shape, boundary, width):
     def ref(p):
         for ax, name in enumerate(AXES):
             n = int(mesh.shape[name])
-            lo, hi = _axis_ghosts(p, axis=ax, axis_name=name, n_proc=n,
-                                  periodic=boundary in (0, 3), width=width)
+            lo, hi = _axis_ghosts(
+                p, axis=ax, axis_name=name, n_proc=n, periodic=boundary in (0, 3), width=width
+            )
             if boundary == 3:
                 elo, ehi = isolated._extrap_ghosts(p, ax, width)
                 idx = jax.lax.axis_index(name)
@@ -126,8 +149,13 @@ def test_pad_sharded_equals_concatenation(shape, boundary, width):
                 hi = jnp.where(idx == n - 1, ehi, hi)
             p = jnp.concatenate([lo, p, hi], axis=ax)
         return p
-    _same(_sharded(partial(isolated.pad_sharded, mesh=mesh, width=width, boundary=boundary), mesh, phi),
-          _sharded(ref, mesh, phi))
+
+    _same(
+        _sharded(
+            partial(isolated.pad_sharded, mesh=mesh, width=width, boundary=boundary), mesh, phi
+        ),
+        _sharded(ref, mesh, phi),
+    )
 
 
 @pytest.mark.parametrize("shape", MESHES)
@@ -144,6 +172,7 @@ def test_odd_pad_sharded_equals_concatenation(shape):
             hi = jnp.where(idx == n - 1, -isolated._take(p, ax, -1), hi)
             p = jnp.concatenate([lo, p, hi], axis=ax)
         return p
+
     _same(_sharded(lambda p: isolated._odd_pad(p, mesh), mesh, phi), _sharded(ref, mesh, phi))
 
 
@@ -154,6 +183,9 @@ def test_blocks_halo_equals_pad_axis(shape):
 
     def ref(p):
         for a, name in enumerate(AXES):
-            p = _pad_axis(p, axis=a, axis_name=name, n_proc=int(mesh.shape[name]), periodic=True, width=2)
+            p = _pad_axis(
+                p, axis=a, axis_name=name, n_proc=int(mesh.shape[name]), periodic=True, width=2
+            )
         return p
+
     _same(_sharded(lambda p: blocks_halo(p, mesh, 2), mesh, phi), _sharded(ref, mesh, phi))

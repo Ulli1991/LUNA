@@ -12,6 +12,7 @@ boundary and right in every unit test.
 
 Needs amuse, not a running worker: the specifications are built at import.
 """
+
 import inspect
 
 import pytest
@@ -47,8 +48,7 @@ def test_every_implementation_takes_the_parameters_it_declares():
         impl = getattr(LunaImplementation, name, None)
         if impl is None:
             continue
-        taken = list(inspect.signature(impl).parameters)[1:]      # drop self
+        taken = list(inspect.signature(impl).parameters)[1:]  # drop self
         if taken != declared:
             wrong.append((name, declared, taken))
-    assert wrong == [], "\n".join(
-        "{}: declares {} but takes {}".format(*w) for w in wrong)
+    assert wrong == [], "\n".join("{}: declares {} but takes {}".format(*w) for w in wrong)

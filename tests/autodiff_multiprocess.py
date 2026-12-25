@@ -20,6 +20,7 @@ for the hydro alone, the gravity IC inversion's physics (Jeans box, FMG
 adjoint) and the cooling one (OU forcing + radiative cooling). All to
 1e-11, the identity tests' bound.
 """
+
 import os
 import socket
 import subprocess
@@ -33,10 +34,14 @@ STEPS = 4
 
 def _env(n_dev, n_proc=1, rank=0, port=0):
     env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
-    env.update(JAX_PLATFORMS="cpu", PYTHONUNBUFFERED="1",
-               XLA_FLAGS=f"--xla_force_host_platform_device_count={n_dev}",
-               SLURM_NTASKS=str(n_proc), SLURM_PROCID=str(rank),
-               JAX_COORDINATOR_ADDRESS=f"127.0.0.1:{port}")
+    env.update(
+        JAX_PLATFORMS="cpu",
+        PYTHONUNBUFFERED="1",
+        XLA_FLAGS=f"--xla_force_host_platform_device_count={n_dev}",
+        SLURM_NTASKS=str(n_proc),
+        SLURM_PROCID=str(rank),
+        JAX_COORDINATOR_ADDRESS=f"127.0.0.1:{port}",
+    )
     return env
 
 
@@ -49,11 +54,26 @@ def _free_port():
 def _run(mode, problem, nx, n_dev, n_proc, extra, timeout=900):
     """Launch `n_proc` processes of the tool; return rank 0's stdout."""
     port = _free_port()
-    args = [sys.executable, TOOL, mode, f"problem={problem}", f"nx={nx}",
-            f"n_steps={STEPS}", *extra]
-    procs = [subprocess.Popen(args, cwd=ROOT, env=_env(n_dev, n_proc, r, port),
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True) for r in range(n_proc)]
+    args = [
+        sys.executable,
+        TOOL,
+        mode,
+        f"problem={problem}",
+        f"nx={nx}",
+        f"n_steps={STEPS}",
+        *extra,
+    ]
+    procs = [
+        subprocess.Popen(
+            args,
+            cwd=ROOT,
+            env=_env(n_dev, n_proc, r, port),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        for r in range(n_proc)
+    ]
     outs = [p.communicate(timeout=timeout)[0] for p in procs]
     for p, o in zip(procs, outs):
         assert p.returncode == 0, f"{mode} rank failed (rc {p.returncode}):\n{o[-3000:]}"
@@ -63,9 +83,9 @@ def _run(mode, problem, nx, n_dev, n_proc, extra, timeout=900):
 def check_across_processes(problem, tmp_path, nx=32, mesh="4,1,2"):
     """Run `problem` on 8 processes against 1 device; assert the tool's CHECK passes."""
     ref = tmp_path / "ref.npz"
-    fp64 = "gravity_proper_mixed=0"     # 1e-11 layout independence needs FP64 cycles; FP32 rounds per layout
+    fp64 = "gravity_proper_mixed=0"  # 1e-11 layout independence needs FP64 cycles; FP32 rounds per layout
     _run("ref", problem, nx, 1, 1, [f"out={ref}", "mesh=1,1,1", fp64])
     out = _run("check", problem, nx, 1, 8, [f"mesh={mesh}", f"ref={ref}", fp64])
-    print(out[out.find("CHECK "):])
+    print(out[out.find("CHECK ") :])
     assert "processes=8" in out and "devices=8" in out, out[-2000:]
-    assert "CHECK PASS" in out, out[out.find("CHECK "):]
+    assert "CHECK PASS" in out, out[out.find("CHECK ") :]

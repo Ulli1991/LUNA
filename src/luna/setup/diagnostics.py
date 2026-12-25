@@ -1,4 +1,5 @@
 """The periodic diagnostic reductions of a gas run."""
+
 from functools import partial
 
 import jax
@@ -22,9 +23,20 @@ def diag_reductions(U, gamma, mesh=None):
     mach2 = speed2 / cs2
     if mesh is not None:
         from luna.utils.mesh_reduce import grid_reduce
-        return (grid_reduce(mesh, "min", rho), grid_reduce(mesh, "min", P),
-                jnp.sqrt(grid_reduce(mesh, "max", speed2)),
-                jnp.sqrt(grid_reduce(mesh, "max", mach2)),
-                grid_reduce(mesh, "sum", rho), grid_reduce(mesh, "sum", U[-1]))
-    return (jnp.min(rho), jnp.min(P), jnp.sqrt(jnp.max(speed2)),
-            jnp.sqrt(jnp.max(mach2)), jnp.sum(rho), jnp.sum(U[-1]))
+
+        return (
+            grid_reduce(mesh, "min", rho),
+            grid_reduce(mesh, "min", P),
+            jnp.sqrt(grid_reduce(mesh, "max", speed2)),
+            jnp.sqrt(grid_reduce(mesh, "max", mach2)),
+            grid_reduce(mesh, "sum", rho),
+            grid_reduce(mesh, "sum", U[-1]),
+        )
+    return (
+        jnp.min(rho),
+        jnp.min(P),
+        jnp.sqrt(jnp.max(speed2)),
+        jnp.sqrt(jnp.max(mach2)),
+        jnp.sum(rho),
+        jnp.sum(U[-1]),
+    )

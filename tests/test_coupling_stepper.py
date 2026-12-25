@@ -11,6 +11,7 @@ target, do nothing when the target is in the past, and survive being called
 again and again with advancing targets, which is how a bridge drives it. So
 that is what is tested, against the evolve primitives it is built from.
 """
+
 import os
 import sys
 
@@ -20,9 +21,9 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from amuse_luna.stepper import build                          # noqa: E402
-from luna.setup.evolve import step as evolve_step             # noqa: E402
-from luna.setup.evolve import timestep                        # noqa: E402
+from amuse_luna.stepper import build  # noqa: E402
+from luna.setup.evolve import step as evolve_step  # noqa: E402
+from luna.setup.evolve import timestep  # noqa: E402
 
 
 def _sod_cfg():
@@ -31,10 +32,23 @@ def _sod_cfg():
     the suite's 8 virtual devices. The worker is 3D-only anyway."""
     from dataclasses import replace
     from luna.template_config import Config
+
     return replace(
-        Config(), test_problem="Soundwave-3D", SPATIAL_DIMENSION=3,
-        Nx=16, Ny=16, Nz=16, Lx=1.0, Ly=1.0, Lz=1.0, BOUNDARY=0,
-        gamma=1.4, ORDER=1, LIMITER=0, t_end=0.02, enable_x64=True,
+        Config(),
+        test_problem="Soundwave-3D",
+        SPATIAL_DIMENSION=3,
+        Nx=16,
+        Ny=16,
+        Nz=16,
+        Lx=1.0,
+        Ly=1.0,
+        Lz=1.0,
+        BOUNDARY=0,
+        gamma=1.4,
+        ORDER=1,
+        LIMITER=0,
+        t_end=0.02,
+        enable_x64=True,
     )
 
 
@@ -84,7 +98,7 @@ def test_evolve_to_incremental_targets():
 def test_a_dt_below_the_clock_resolution_raises_instead_of_spinning():
     """Late in a run t + dt can round to t; the loop must stop loudly, not step forever at the same t."""
     state = build(_sod_cfg())
-    t0 = 1.0e20                              # ulp 16384, far above the CFL dt
+    t0 = 1.0e20  # ulp 16384, far above the CFL dt
     state._s = state._s.update(t=t0)
     assert t0 + state.compute_dt() == t0
     with pytest.raises(RuntimeError, match="below the clock's resolution"):

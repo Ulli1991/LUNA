@@ -12,17 +12,20 @@ def setup_comoving_energy(cfg, clock, is_main=True):
     if clock is None or not clock.comoving or abs(gamma - 5.0 / 3.0) < 1e-12:
         return None
     from luna.sources.stages import ComovingEnergy
+
     ndim = int(cfg.SPATIAL_DIMENSION)
     exponent = 5.0 - 3.0 * gamma
 
     @jax.jit
     def scale(U, factor):
         """Scale the internal energy of conserved U by `factor`."""
-        mom = U[1:1 + ndim]
+        mom = U[1 : 1 + ndim]
         ke = 0.5 * jnp.sum(mom * mom, axis=0) / U[0]
         return U.at[-1].set(ke + factor * (U[-1] - ke))
 
     if is_main:
-        print(f"  comoving energy term: gamma = {gamma:.6g}, eps~ ~ a^{exponent:.6g} (Martel & Shapiro 1998)",
-              flush=True)
+        print(
+            f"  comoving energy term: gamma = {gamma:.6g}, eps~ ~ a^{exponent:.6g} (Martel & Shapiro 1998)",
+            flush=True,
+        )
     return ComovingEnergy(clock, exponent, scale)
