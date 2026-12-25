@@ -22,8 +22,11 @@ import sys
 import numpy as np
 import pytest
 
-from amuse.units import units
-from amuse.units.quantities import as_vector_quantity
+try:
+    from amuse.units import units
+    from amuse.units.quantities import as_vector_quantity
+except ModuleNotFoundError:  # the tests then fail in the fixture, naming what is missing
+    units = as_vector_quantity = None
 
 TORCH_SRC = os.environ.get("TORCH_SRC", "")
 NEED = "a Torch clone with the batched sink read (torch_sf._sink_state, branch luna-hydro-code) at $TORCH_SRC"
@@ -32,6 +35,8 @@ NEED = "a Torch clone with the batched sink read (torch_sf._sink_state, branch l
 @pytest.fixture(scope="module")
 def torch_sf():
     """Torch's torch_sf with the batched read, else the test fails naming what is missing."""
+    if units is None:
+        pytest.fail(f"amuse is not installed; needs amuse and {NEED}")
     if not os.path.isfile(os.path.join(TORCH_SRC, "torch_sf.py")):
         pytest.fail(f"no Torch clone at $TORCH_SRC={TORCH_SRC!r}; needs {NEED}")
     sys.path.insert(0, TORCH_SRC)

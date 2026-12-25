@@ -284,7 +284,7 @@ print(res.t, res.n_steps)  # final state in res.extra["U"]
 
 ```bash
 pip install -e ".[plot,test]"  # in the clone
-python tools/run_tests.py      # the fast tier on CPU, as CI runs it
+python tools/run_tests.py --exclude tests/ci_exclude.json   # the fast tier on CPU, as CI runs it
 ```
 
 The tests need the clone and the reference solutions below; how to run them and the

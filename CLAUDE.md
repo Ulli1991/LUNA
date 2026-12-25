@@ -11,7 +11,8 @@ Differentiable astrophysical hydrodynamics in JAX (no MHD yet), one CPU to thous
 - Measure before claiming: hardware, size, precision (`docs/history/CODE_NOTES.md`).
 - One-line docstrings: `src/luna/time_integration/integrators.py:12`.
 - Commits: one short plain sentence (~50 characters), no prefix; details go in the PR or docs.
-- Before any push: `python tools/run_tests.py` green (a run script without a two-step case reached main this way).
+- Before any push: `python tools/run_tests.py` green (a run script without a two-step case reached main this way);
+  add `--exclude tests/ci_exclude.json` where $LUNA_DATA, Torch or AMUSE are missing.
   An open `ci-red` issue means main is red: fix that first.
 
 ## Where to read next
@@ -26,7 +27,8 @@ Differentiable astrophysical hydrodynamics in JAX (no MHD yet), one CPU to thous
 
 ```bash
 pip install -e ".[test]"                    # jax 0.10.x, CPU
-python tools/run_tests.py                   # fast tier, ~2 min, as CI
+python tools/run_tests.py                   # fast tier, ~2 min
+python tools/run_tests.py --exclude tests/ci_exclude.json   # as CI: without $LUNA_DATA, Torch, AMUSE
 python tools/run_tests.py --devices 2       # + halo paths
 ruff check .
 ruff format .                               # the formatter; CI checks it

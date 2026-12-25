@@ -2,6 +2,7 @@
 
 ```bash
 python tools/run_tests.py                 # the fast tier, ~2 minutes
+python tools/run_tests.py --exclude tests/ci_exclude.json   # without $LUNA_DATA, Torch or AMUSE (as CI)
 python tools/run_tests.py --tier full     # everything
 pytest -m "not slow"                      # the same fast tier, one process
 pytest tests/test_cli.py                  # one file

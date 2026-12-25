@@ -25,7 +25,8 @@ in the commit that needs the new data.
 ## Run the tests
 
 ```bash
-python tools/run_tests.py                 # the fast tier on CPU, about 2 minutes, as CI runs it
+python tools/run_tests.py                 # the fast tier on CPU, about 2 minutes
+python tools/run_tests.py --exclude tests/ci_exclude.json   # as CI runs it: leaves out the files that need $LUNA_DATA, Torch or AMUSE
 python tools/run_tests.py --devices 2     # the same on two virtual devices: the halo exchange
 python tools/run_tests.py --tier full     # everything (meant for a GPU node)
 ruff check .
