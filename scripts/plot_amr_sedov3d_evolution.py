@@ -111,5 +111,5 @@ cb = fig.colorbar(im, ax=ax, fraction=0.02, pad=0.01)
 cb.set_label(r"$\log_{10}\,\rho$  (M$_\odot$ pc$^{-3}$)", fontsize=11)
 
 os.makedirs("code_paper_figs", exist_ok=True)
-fig.savefig("code_paper_figs/amr_sedov3d_evolution.png", dpi=200, bbox_inches="tight")
-print("wrote code_paper_figs/amr_sedov3d_evolution.png")
+fig.savefig("docs/images/amr_sedov3d_evolution.png", dpi=200, bbox_inches="tight")
+print("wrote docs/images/amr_sedov3d_evolution.png")

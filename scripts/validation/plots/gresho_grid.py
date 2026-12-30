@@ -1,15 +1,19 @@
 """Gresho vortex radial v_phi diagnostic.
 
-Two-panel plot: v_phi(r) at an early time (t ≈ 0.5) and a late time
-(t = 3.0) for the Gresho HLLC resolution scan (Nx ∈ {256, 512, 1024, 2048}).
+v_phi(r) at t = 3.0 for the Gresho HLLC resolution scan (Nx ∈ {256, 512, 1024, 2048});
+the black line is the steady analytic profile, which is also the initial condition.
 The analytic Gresho profile is piecewise-linear with a peak at r=0.2 and
 v_phi=0 outside r=0.4; HLLC dissipates this peak due to its low-Mach
 over-dissipation. Resolution sweep shows convergence behaviour.
 
-Output: figures/gresho_vphi_vs_radius.{pdf,png}
+    python -m scripts.validation.plots.gresho_grid [root=snapshots] [nx=256,512,1024,2048]
+
+Output: code_paper_figs/gresho_vphi_vs_radius.{pdf,png}
 """
 
 import os
+import sys
+
 import numpy as np
 import matplotlib.pyplot as plt
 from luna.file_io.read_snapshot import read_snapshot
@@ -21,7 +25,6 @@ apply_style()
 
 RESOLUTIONS = [256, 512, 1024, 2048]
 # t_end=3.0, time_bet_snaps=0.3 -> snapdir_NN at t = 0.3*NN
-SNAP_EARLY = 2  # t = 0.6 (closest to t=0.5)
 SNAP_LATE = 10  # t = 3.0
 
 
@@ -63,40 +66,38 @@ def _vphi_analytic(r):
     return np.where(r < 0.2, 5.0 * r, np.where(r < 0.4, 2.0 - 5.0 * r, 0.0))
 
 
-def _plot_panel(ax, snap_idx, title):
-    cmap = plt.cm.viridis(np.linspace(0.15, 0.85, len(RESOLUTIONS)))
-    r_fine = np.linspace(0, 0.5, 200)
-    ax.plot(r_fine, _vphi_analytic(r_fine), color="0.5", ls="-", lw=1.0, label="analytic")
-    for i, Nx in enumerate(RESOLUTIONS):
-        d = _load_vphi(Nx, snap_idx)
+def _plot_panel(ax, snap_idx, resolutions, root):
+    cmap = plt.cm.viridis(np.linspace(0.0, 0.85, len(resolutions)))
+    r_fine = np.linspace(0, 0.5, 400)
+    ax.plot(r_fine, _vphi_analytic(r_fine), color="k", ls="-", lw=1.2, label="analytic", zorder=5)
+    t = None
+    for i, Nx in enumerate(resolutions):
+        d = _load_vphi(Nx, snap_idx, root)
         if d is None:
             print(f"  no data: Nx={Nx} snap={snap_idx}")
             continue
-        ax.plot(d["r"], d["vphi_mean"], color=cmap[i], lw=2, label=f"Nx={Nx}")
+        t = d["t"]
+        ax.plot(d["r"], d["vphi_mean"], color=cmap[i], lw=2, label=rf"$N_x={Nx}$")
         ax.fill_between(
             d["r"],
             d["vphi_mean"] - d["vphi_std"],
             d["vphi_mean"] + d["vphi_std"],
             color=cmap[i],
             alpha=0.15,
+            lw=0,
         )
     ax.set_xlim(0, 0.5)
-    ax.set_xlabel("r")
+    ax.set_xlabel("$r$")
     ax.set_ylabel(r"$v_\phi$")
-    # time label as in-axes text (top-left is empty for small r), not a title
-    ax.text(0.04, 0.96, title, transform=ax.transAxes, va="top", ha="left", fontsize=10)
-    ax.legend(loc="upper right", fontsize=9, handlelength=1.4, labelspacing=0.3)
+    if t is not None:  # time as in-axes text, not a title
+        ax.text(0.04, 0.95, rf"$t = {t:.1f}$", transform=ax.transAxes, va="top", ha="left")
+    ax.legend(loc="upper right")
     decorate(ax)
 
 
-def main(outpath_stem="code_paper_figs/gresho_vphi_vs_radius"):
-    fig, axes = plt.subplots(1, 2, figsize=(FIGSIZE[0] * 2, FIGSIZE[1]), constrained_layout=True)
-    d_early = _load_vphi(RESOLUTIONS[0], SNAP_EARLY)
-    d_late = _load_vphi(RESOLUTIONS[0], SNAP_LATE)
-    t_early = f"{d_early['t']:.2f}" if d_early else "?"
-    t_late = f"{d_late['t']:.2f}" if d_late else "?"
-    _plot_panel(axes[0], SNAP_EARLY, f"t = {t_early} (early)")
-    _plot_panel(axes[1], SNAP_LATE, f"t = {t_late} (late)")
+def main(outpath_stem="code_paper_figs/gresho_vphi_vs_radius", root="snapshots", resolutions=None):
+    fig, ax = plt.subplots(figsize=FIGSIZE, constrained_layout=True)
+    _plot_panel(ax, SNAP_LATE, list(resolutions or RESOLUTIONS), root)
 
     for ext in ("pdf", "png"):
         path = f"{outpath_stem}.{ext}"
@@ -106,4 +107,9 @@ def main(outpath_stem="code_paper_figs/gresho_vphi_vs_radius"):
 
 
 if __name__ == "__main__":
-    main()
+    kw = dict(a.split("=", 1) for a in sys.argv[1:])
+    main(
+        outpath_stem=kw.get("out", "code_paper_figs/gresho_vphi_vs_radius"),
+        root=kw.get("root", "snapshots"),
+        resolutions=[int(n) for n in kw["nx"].split(",")] if "nx" in kw else None,
+    )

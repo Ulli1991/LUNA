@@ -6,7 +6,7 @@ from collections import defaultdict
 from scripts.validation.plots._plotkit import mpl, save
 
 DATA = "scaling/jupiter/jupiter_numbers.csv"
-OUT = "code_paper_figs/scaling_jupiter.png"
+OUT = "docs/images/scaling_jupiter.png"
 # fp32 at 2048^3 on 4096 GPUs is a dying job's last window (RESULTS.md, note 1): not plotted.
 NOT_CLEAN = {("fp32", 2048, 4096)}
 STYLE = {

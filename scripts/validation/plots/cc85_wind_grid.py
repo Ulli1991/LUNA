@@ -226,7 +226,7 @@ def _plot_radial_profiles(runs, snapshots_root="snapshots"):
         decorate(ax)
 
     for ext in ("pdf", "png"):
-        path = f"code_paper_figs/m82_wind_radial_profiles.{ext}"
+        path = f"docs/images/m82_wind_radial_profiles.{ext}"
         save(fig, path, dpi=180, bbox_inches="tight")
         print(f"wrote {path}")
     plt.close(fig)
@@ -259,7 +259,7 @@ def main(snapshots_root="snapshots"):
         n_lo,
         n_hi,
         r"$\log_{10}\, n_{\rm H}\ [{\rm cm}^{-3}]$",
-        "code_paper_figs/m82_wind_density",
+        "docs/images/m82_wind_density",
         runs,
     )
     _plot_grid(

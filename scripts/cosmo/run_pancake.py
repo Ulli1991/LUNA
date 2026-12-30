@@ -130,7 +130,7 @@ def main_run():
             apply_style()
         except Exception:
             pass
-        from luna.utils.figstyle import decorate
+        from luna.utils.figstyle import FIGSIZE, decorate
 
         x = fin["x"]
         os.makedirs("code_paper_figs", exist_ok=True)
@@ -146,15 +146,13 @@ def main_run():
             l1r=l1r,
             l1v=l1v,
         )
-        # compact layout: density | velocity on top, L1-vs-z spanning the bottom
-        fig = plt.figure(figsize=(10.4, 7.2))
-        gs = fig.add_gridspec(2, 2, height_ratios=[1.05, 1.0], hspace=0.30, wspace=0.33)
-        axd = fig.add_subplot(gs[0, 0])
-        axv = fig.add_subplot(gs[0, 1])
-        axl = fig.add_subplot(gs[1, :])
+        # density | velocity at z=0; the L1-vs-z ladder is printed above and kept in the npz
+        fig, (axd, axv) = plt.subplots(
+            1, 2, figsize=(FIGSIZE[0] * 2, FIGSIZE[1]), constrained_layout=True
+        )
         # density at z=0 (legend lives here only)
         axd.plot(x, fin["rho_ana"], "k-", lw=2.4, label="Zel'dovich (exact)")
-        axd.plot(x, fin["rho_num"], "--", color="C3", lw=1.9, label="LUNA (main + FMG)")
+        axd.plot(x, fin["rho_num"], "--", color="C3", lw=1.9, label="Luna")
         axd.set_yscale("log")
         axd.set_ylabel(r"$\tilde\rho$  (comoving density)")
         axd.set_xlabel("$x$")
@@ -166,15 +164,6 @@ def main_run():
         axv.set_ylabel(r"$\tilde v$  (peculiar velocity)")
         axv.set_xlabel("$x$")
         decorate(axv)
-        # L1 error vs analytic through the collapse (z high -> 0), clean lines
-        axl.plot(z_arr, l1r, "-", color="C0", lw=2.4, label=r"$L_1(\tilde\rho)$")
-        axl.plot(z_arr, l1v, "--", color="C3", lw=2.4, label=r"$L_1(\tilde v)$")
-        axl.set_yscale("log")
-        axl.invert_xaxis()
-        axl.set_xlabel("redshift $z$")
-        axl.set_ylabel(r"$L_1$ vs analytic")
-        axl.legend(frameon=False, loc="upper left")
-        decorate(axl)
         fig.savefig("code_paper_figs/zeldovich_pancake_main.pdf", bbox_inches="tight")
         fig.savefig("code_paper_figs/zeldovich_pancake_main.png", dpi=200, bbox_inches="tight")
         print("# wrote code_paper_figs/zeldovich_pancake_main.{pdf,png}")
