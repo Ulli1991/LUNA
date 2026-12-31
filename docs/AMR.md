@@ -6,7 +6,7 @@ JAX (jit/vmap/scan/shard_map).
 
 **Validation — Kelvin-Helmholtz to t=5, AMR (128² base → 1024² effective) vs uniform 1024²:**
 
-![KH: fixed grid vs block-AMR with refinement mesh overlaid](../code_paper_figs/amr_kh_prototype.png)
+![KH: fixed grid vs block-AMR with refinement mesh overlaid](images/amr_kh_prototype.png)
 
 Refinement mesh overlaid on the AMR panels (block edges colored by level). The AMR
 refines the shear sheets while the flow is laminar (t=1), then **dynamically tracks
@@ -17,7 +17,7 @@ large-scale structures consistent.
 
 **Validation — 3D Sedov-Taylor SN blast in physical units (AREPO: pc, km s⁻¹, M⊙; 10⁵¹ erg into an n=1 cm⁻³, 10⁴ K ISM), AMR (64³ base → 512³ effective) vs uniform 64³:**
 
-![3D Sedov: fixed 64³ vs block-AMR with refinement mesh overlaid](../code_paper_figs/amr_sedov3d_evolution.png)
+![3D Sedov: fixed 64³ vs block-AMR with refinement mesh overlaid](images/amr_sedov3d_evolution.png)
 
 Central z=Lz/2 density slice (log scale) at 2500 / 5000 / 7500 / 10000 yr. The uniform
 64³ shock is a blocky Cartesian diamond; the AMR — identical base resolution and physics
@@ -30,7 +30,7 @@ de-refines back to the coarse levels as the remnant expands. Shell density jump 
 
 **Validation — self-gravitating collapse on AMR: Evrard spherical collapse, 64³ base → 512³ effective:**
 
-![Evrard collapse: radial density profile (dense vs AMR) + refinement mesh](../code_paper_figs/evrard_amr_t075.png)
+![Evrard collapse: radial density profile (dense vs AMR) + refinement mesh](images/evrard_amr_t075.png)
 
 Cold spherical cloud in free-fall self-gravity, at t = 0.75 (~0.68 t_ff). **Left:** the
 spherically-averaged density profile — the AMR run (orange) matches the dense 64³ reference

@@ -5,7 +5,7 @@
 Every number is read from a file: AthenaK npz in luna-reference-solutions athenak/ (job ids from their provenance), LUNA's json
 from `tools/athenak_refs.py luna` under ROOT (job id in its meta), or the 'measured' comment of a test's GPU bounds
 (file and line). A missing file stops the script. Writes OUT/summary.md, OUT/summary.json and
-OUT/athenak_group_a.{png,pdf}; paper=1 also writes code_paper_figs/athenak_group_a.png.
+OUT/athenak_group_a.{png,pdf}; paper=1 also writes docs/images/athenak_group_a.png.
 """
 
 import json

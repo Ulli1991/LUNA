@@ -70,9 +70,9 @@ figures, not asserted by a test; **experimental** = under development, not final
 
 <table>
 <tr>
-<td width="50%"><img src="code_paper_figs/kh_8192_luna_vs_athenak.png" alt="Kelvin-Helmholtz at 8192², LUNA and AthenaK"><br>
+<td width="50%"><img src="docs/images/kh_8192_luna_vs_athenak.png" alt="Kelvin-Helmholtz at 8192², LUNA and AthenaK"><br>
 <sub><b>Kelvin-Helmholtz at 8192²</b>, density at t = 0 to 5: LUNA (top, second order) and AthenaK (bottom, fourth-order WENOZ) as the reference. Shown: an accuracy comparison by eye, not an asserted test.</sub></td>
-<td width="50%"><img src="code_paper_figs/sedov3d_Nx1024.png" alt="3D Sedov-Taylor blast wave"><br>
+<td width="50%"><img src="docs/images/sedov3d_Nx1024.png" alt="3D Sedov-Taylor blast wave"><br>
 <sub><b>3D Sedov-Taylor blast</b> in an ISM-like medium: shock radius against the self-similar solution, and column density. The 2D off-axis Sedov tests pin LUNA's error against the exact solution (a regression pin); this 3D run is shown.</sub></td>
 </tr>
 <tr>
@@ -82,13 +82,13 @@ figures, not asserted by a test; **experimental** = under development, not final
 <sub><b>Dark-matter power spectrum</b>, LUNA (particle-mesh) and Arepo (TreePM) from identical 512³ initial conditions: equal on large scales, LUNA lower above k ≈ 5 h/Mpc where the grid softens the force. Shown: compared in a figure; no test gates it yet.</sub></td>
 </tr>
 <tr>
-<td><img src="code_paper_figs/coupled_collapse_512.png" alt="Molecular cloud collapse with sinks and stars"><br>
+<td><img src="docs/images/coupled_collapse_512.png" alt="Molecular cloud collapse with sinks and stars"><br>
 <sub><b>Collapsing molecular cloud</b> (2000 M⊙, 512³) to one free-fall time, with sink particles; stars and their N-body dynamics through Torch/AMUSE. Experimental.</sub></td>
-<td><img src="code_paper_figs/m82_wind_density.png" alt="M82-like starburst wind"><br>
+<td><img src="docs/images/m82_wind_density.png" alt="M82-like starburst wind"><br>
 <sub><b>M82-like starburst wind</b> leaving a rotating disk (CC85 injection, Schneider et al. 2018 setup), log n_H at 60 Myr. Shown.</sub></td>
 </tr>
 <tr>
-<td><img src="code_paper_figs/amr_sedov3d_evolution.png" alt="3D Sedov with block AMR"><br>
+<td><img src="docs/images/amr_sedov3d_evolution.png" alt="3D Sedov with block AMR"><br>
 <sub><b>Block AMR</b>: 3D Sedov on a fixed 64³ grid and with block refinement, refinement mesh overlaid. Experimental.</sub></td>
 <td><img src="code_paper_figs/autodiff_LUNA_emergence_Nx256.png" alt="Initial conditions optimised so that the word LUNA emerges"><br>
 <sub><b>Differentiating through the solver</b>: initial conditions optimised with reverse-mode gradients so that the word LUNA emerges from an explosion (top) and from turbulence (bottom). A demonstration, shown.</sub></td>
@@ -234,7 +234,7 @@ single-GPU throughput on an NVIDIA A100-SXM4-40GB reaches 2.96–3.02 Gcell-upda
 2.15–2.36 Gcell-updates/s (`hydro_recon32`), and 1.62 Gcell-updates/s (FP64 at 384³), ~2.3–2.5×
 faster than the XLA path on the same GPU (see [docs/GALLERY.md](docs/GALLERY.md)).
 
-<img src="code_paper_figs/scaling_jupiter.png" alt="LUNA weak and strong scaling on JUPITER GH200">
+<img src="docs/images/scaling_jupiter.png" alt="LUNA weak and strong scaling on JUPITER GH200">
 
 ## Interactive use (Jupyter)
 
